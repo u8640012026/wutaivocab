@@ -13,6 +13,7 @@ import {
   doesLeaderboardEntryMatchStudent,
   getRandomFunNickname,
   isGuestStudent,
+  isNonRegularStudent,
   pad2
 } from '../utils/studentIdHelper';
 import { getTransferPinFromProfile, isValidTransferPin } from '../services/accountTransferHelper';
@@ -788,7 +789,7 @@ export const StudentProfileModal = () => {
             </div>
 
             {/* 軌道二：正式學生 4 碼換機密碼與升年級／換座號自主繼承工具列 */}
-            {currentStudent?.student_id && !isGuestStudent(currentStudent.student_id) && (
+            {currentStudent?.student_id && !isNonRegularStudent(currentStudent.student_id) && (
               <div className="w-full space-y-2">
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
@@ -890,7 +891,7 @@ export const StudentProfileModal = () => {
                         onChange={(e) => setOldGrade(e.target.value)}
                         className="px-2 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-xs font-black text-white"
                       >
-                        {GRADE_OPTIONS.filter(g => !g.isGuest).map(g => (
+                        {GRADE_OPTIONS.filter(g => !g.isGuest && !g.isTeacher).map(g => (
                           <option key={g.id} value={g.id}>原 {g.zh}</option>
                         ))}
                       </select>
@@ -1033,7 +1034,7 @@ export const StudentProfileModal = () => {
                     2 碼：{selectedGrade}
                   </span>
                 </label>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                   {GRADE_OPTIONS.map((g) => {
                     const isSelected = selectedGrade === g.id;
                     return (
@@ -1045,14 +1046,19 @@ export const StudentProfileModal = () => {
                           if (g.id === '99') {
                             setSelectedClass('99');
                             setSelectedSeat('99');
-                          } else if (selectedGrade === '99') {
+                          } else if (g.id === '98') {
+                            setSelectedClass('00');
+                            setSelectedSeat('00');
+                          } else if (selectedGrade === '99' || selectedGrade === '98') {
                             setSelectedClass('01');
                             setSelectedSeat('01');
                           }
                         }}
                         className={`py-2 px-1 rounded-xl text-xs font-black transition-all border ${
                           isSelected
-                            ? 'bg-emerald-500 text-white border-emerald-600 shadow-md scale-102'
+                            ? g.id === '98'
+                              ? 'bg-amber-500 text-white border-amber-600 shadow-md scale-102'
+                              : 'bg-emerald-500 text-white border-emerald-600 shadow-md scale-102'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
                         }`}
                       >
@@ -1063,6 +1069,14 @@ export const StudentProfileModal = () => {
                 </div>
               </div>
 
+              {selectedGrade === '98' && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/50 text-[11px] font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
+                  🏫 教師一般登入角色與學生／訪客相同權限，不具備課堂控制特權；須另行於右上角教師後台輸入密碼驗證後，才解鎖 3D 小鎮擺設、派發任務與管理功能。
+                </div>
+              )}
+
+              {selectedGrade !== '98' && selectedGrade !== '99' && (
+                <>
               {/* 步驟 2: 選擇班級 */}
               <div className="space-y-1.5">
                 <label className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-between">
@@ -1125,6 +1139,8 @@ export const StudentProfileModal = () => {
                   </div>
                 </div>
               </div>
+                </>
+              )}
 
               {/* 6 碼動態身分識別預覽 */}
               <div className="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border-2 border-dashed border-emerald-400 dark:border-emerald-600 flex items-center justify-between">
@@ -1196,7 +1212,13 @@ export const StudentProfileModal = () => {
                   icon={Sparkles}
                   className="w-full shadow-lg"
                 >
-                  {isLoading ? '正在連結雲端漫遊檔案...' : (selectedGrade === '99' ? '開始訪客體驗 🚀 (免選班級座號)' : t.roamingLaunchBtn)}
+                  {isLoading
+                    ? '正在連結雲端漫遊檔案...'
+                    : selectedGrade === '99'
+                    ? '開始訪客體驗 🚀 (免選班級座號)'
+                    : selectedGrade === '98'
+                    ? '以教師一般角色登入 🏫'
+                    : t.roamingLaunchBtn}
                 </Button3D>
               </div>
 

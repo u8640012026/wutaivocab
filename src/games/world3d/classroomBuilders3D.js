@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { createStylizedCharacter } from './townBuilders3D';
 
 /**
- * Procedural 3D Classroom Interior Builder (霧臺國小教室).
- * Uses inward-facing single-sided walls so 3rd-person orbit camera
- * can always see into the room cleanly without wall occlusion.
+ * Procedural 3D Classroom Interior Builder (霧臺國小 30 人英語教室).
+ * Uses THREE.InstancedMesh for all 30 student desks & chairs (6 draw calls total)
+ * so classroom iPads maintain smooth 30–60 FPS even with 30 classmates online.
  */
 
 function createBlackboardTexture() {
@@ -13,11 +13,9 @@ function createBlackboardTexture() {
   canvas.height = 320;
   const ctx = canvas.getContext('2d');
 
-  // Slate chalkboard green
   ctx.fillStyle = '#14532d';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle chalk smudge
   ctx.fillStyle = 'rgba(255,255,255,0.04)';
   ctx.fillRect(40, 30, 944, 260);
 
@@ -32,7 +30,7 @@ function createBlackboardTexture() {
 
   ctx.fillStyle = '#a7f3d0';
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillText('★ Listen, Speak & Explore Wutai Town! ★', 512, 238);
+  ctx.fillText('★ Sit at your desk & explore Wutai Town! ★', 512, 238);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -49,11 +47,11 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
   const halfW = rw / 2;
   const halfD = rd / 2;
 
-  // Classroom overhead point lights (bright in day, cozy warm glow at night)
-  const roomLightA = new THREE.PointLight(0xfffbeb, isDark ? 2.4 : 1.1, 24, 1.2);
-  roomLightA.position.set(-2.8, rh - 0.5, -1.5);
-  const roomLightB = new THREE.PointLight(0xfffbeb, isDark ? 2.4 : 1.1, 24, 1.2);
-  roomLightB.position.set(2.8, rh - 0.5, 2.0);
+  // Classroom overhead point lights
+  const roomLightA = new THREE.PointLight(0xfffbeb, isDark ? 2.4 : 1.1, 28, 1.15);
+  roomLightA.position.set(-3.5, rh - 0.5, -2.5);
+  const roomLightB = new THREE.PointLight(0xfffbeb, isDark ? 2.4 : 1.1, 28, 1.15);
+  roomLightB.position.set(3.5, rh - 0.5, 2.5);
   group.add(roomLightA, roomLightB);
   envRefs.lampLights.push(roomLightA, roomLightB);
 
@@ -67,16 +65,15 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
   group.add(floor);
   groundTargets.push(floor);
 
-  // Subtle wood plank lines
   const plankMat = new THREE.MeshBasicMaterial({ color: 0xb47b44, transparent: true, opacity: 0.35 });
-  for (let z = -halfD + 1; z < halfD; z += 1.4) {
+  for (let z = -halfD + 1; z < halfD; z += 1.5) {
     const line = new THREE.Mesh(new THREE.PlaneGeometry(rw - 0.2, 0.04), plankMat);
     line.rotation.x = -Math.PI / 2;
     line.position.set(0, 0.008, z);
     group.add(line);
   }
 
-  // 2. Inward-facing single-sided walls (never block 3rd-person orbit camera!)
+  // 2. Inward-facing single-sided walls (3rd-person camera never gets occluded)
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0xf1f5f9,
     roughness: 0.88,
@@ -97,19 +94,18 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
 
     const lower = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.1), wainscotMat);
     lower.position.set(pos[0], 0.55, pos[2]);
-    // Nudge 1cm inward so there's zero z-fighting
     lower.position.x += Math.sin(rotY) * 0.015;
     lower.position.z += Math.cos(rotY) * 0.015;
     lower.rotation.y = rotY;
     group.add(lower);
   };
 
-  addInwardWall(rw, rh, [0, 0, -halfD], 0);              // North (Blackboard wall)
-  addInwardWall(rw, rh, [0, 0, halfD], Math.PI);         // South (Exit door wall)
-  addInwardWall(rd, rh, [-halfW, 0, 0], Math.PI / 2);    // West (Window wall)
-  addInwardWall(rd, rh, [halfW, 0, 0], -Math.PI / 2);    // East (Bulletin wall)
+  addInwardWall(rw, rh, [0, 0, -halfD], 0);
+  addInwardWall(rw, rh, [0, 0, halfD], Math.PI);
+  addInwardWall(rd, rh, [-halfW, 0, 0], Math.PI / 2);
+  addInwardWall(rd, rh, [halfW, 0, 0], -Math.PI / 2);
 
-  // 3. Large Classroom Windows on Left Wall (Sky-reactive Day/Night)
+  // 3. Large Classroom Windows on Left Wall
   const paneMat = new THREE.MeshStandardMaterial({
     color: 0xbae6fd,
     emissive: isDark ? 0x1e3a8a : 0x7dd3fc,
@@ -121,22 +117,19 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
 
   manifest.windows.forEach((win) => {
     const wGroup = new THREE.Group();
-    wGroup.position.set(-halfW + 0.05, 2.45, win.z);
+    wGroup.position.set(-halfW + 0.05, 2.5, win.z);
     wGroup.rotation.y = Math.PI / 2;
 
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.75, 0.08), paneMat);
-    wGroup.add(glass);
-
-    // Mullion bars & sill
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.14, 0.28), frameMat);
-    sill.position.y = -0.92;
-    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.75, 0.12), frameMat);
-    const barH = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.12), frameMat);
-    wGroup.add(sill, barV, barH);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.85, 0.08), paneMat);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.14, 0.28), frameMat);
+    sill.position.y = -0.98;
+    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.85, 0.12), frameMat);
+    const barH = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.12), frameMat);
+    wGroup.add(glass, sill, barV, barH);
     group.add(wGroup);
   });
 
-  // 4. Front Blackboard (Clickable to hear greeting!)
+  // 4. Front Blackboard + Wall Clock
   const bb = manifest.blackboard;
   const bbFrame = new THREE.Mesh(
     new THREE.BoxGeometry(bb.width + 0.28, bb.height + 0.28, 0.14),
@@ -156,33 +149,31 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
   group.add(bbFace);
   interactiveMeshes.push(bbFace);
 
-  // Chalk Tray
   const tray = new THREE.Mesh(new THREE.BoxGeometry(bb.width * 0.7, 0.08, 0.22), frameMat);
   tray.position.set(bb.position[0], bb.position[1] - bb.height / 2 - 0.05, bb.position[2] + 0.16);
   group.add(tray);
 
-  // Wall Clock above Blackboard
   const clockFrame = new THREE.Mesh(
     new THREE.CylinderGeometry(0.42, 0.42, 0.1, 20),
     new THREE.MeshStandardMaterial({ color: 0x334155 })
   );
   clockFrame.rotation.x = Math.PI / 2;
-  clockFrame.position.set(0, 3.95, -halfD + 0.08);
+  clockFrame.position.set(0, 4.15, -halfD + 0.08);
   const clockFace = new THREE.Mesh(
     new THREE.CircleGeometry(0.35, 20),
     new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
-  clockFace.position.set(0, 3.95, -halfD + 0.14);
+  clockFace.position.set(0, 4.15, -halfD + 0.14);
   const handHour = new THREE.Mesh(
     new THREE.BoxGeometry(0.04, 0.18, 0.02),
     new THREE.MeshBasicMaterial({ color: 0x0f172a })
   );
-  handHour.position.set(0, 4.01, -halfD + 0.15);
+  handHour.position.set(0, 4.21, -halfD + 0.15);
   const handMin = new THREE.Mesh(
     new THREE.BoxGeometry(0.03, 0.26, 0.02),
     new THREE.MeshBasicMaterial({ color: 0xef4444 })
   );
-  handMin.position.set(0.08, 3.95, -halfD + 0.155);
+  handMin.position.set(0.08, 4.15, -halfD + 0.155);
   handMin.rotation.z = -Math.PI / 2;
   group.add(clockFrame, clockFace, handHour, handMin);
 
@@ -210,7 +201,6 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
     maxZ: deskPos[1] + deskSize[2] / 2
   });
 
-  // Props on Teacher's Desk (Book stack + Red Apple + Mini Globe)
   const bookStack = new THREE.Mesh(
     new THREE.BoxGeometry(0.36, 0.16, 0.28),
     new THREE.MeshStandardMaterial({ color: 0x2563eb })
@@ -228,7 +218,7 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
   globe.position.set(deskPos[0] + 0.1, stageSize[1] + deskSize[1] + 0.22, deskPos[1] - 0.1);
   group.add(bookStack, apple, globe);
 
-  // 6. Classroom Bookshelf (Back-right corner)
+  // 6. Classroom Bookshelf
   const bs = manifest.bookshelf;
   const shelfMesh = new THREE.Mesh(
     new THREE.BoxGeometry(bs.size[0], bs.size[1], bs.size[2]),
@@ -244,9 +234,7 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
     maxZ: bs.position[1] + bs.size[2] / 2
   });
 
-  // Colorful books inside shelf
-  const bookColors = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x8b5cf6];
-  bookColors.forEach((col, i) => {
+  [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0x8b5cf6].forEach((col, i) => {
     const bMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.24, 0.34, 0.24),
       new THREE.MeshStandardMaterial({ color: col })
@@ -255,57 +243,79 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
     group.add(bMesh);
   });
 
-  // 7. Right Wall Bulletin Board with Colorful Posters
+  // 7. Right Wall Bulletin Board (Interactive Class Quest Wall!)
   const bb2 = manifest.bulletinBoard;
   const corkBoard = new THREE.Mesh(
     new THREE.BoxGeometry(0.1, bb2.height, bb2.width),
     new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.9 })
   );
   corkBoard.position.set(bb2.position[0], bb2.position[1], bb2.position[2]);
+  corkBoard.userData = { actionType: 'quest_wall' };
   group.add(corkBoard);
+  interactiveMeshes.push(corkBoard);
 
   [0x38bdf8, 0xf472b6, 0x34d399].forEach((pCol, idx) => {
     const poster = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.9, 0.85),
+      new THREE.BoxGeometry(0.12, 0.95, 0.95),
       new THREE.MeshStandardMaterial({ color: pCol })
     );
-    poster.position.set(bb2.position[0] - 0.02, bb2.position[1] + (idx === 1 ? -0.1 : 0.1), -1.2 + idx * 1.2);
+    poster.position.set(bb2.position[0] - 0.02, bb2.position[1] + (idx === 1 ? -0.1 : 0.1), -1.4 + idx * 1.4);
+    poster.userData = { actionType: 'quest_wall' };
     group.add(poster);
+    interactiveMeshes.push(poster);
   });
 
-  // 8. 9 Student Desks + Interactive Seats
+  // 8. 30 Student Desks + Interactive Chairs via InstancedMesh (6 draw calls total)
+  const deskCount = manifest.desks.length;
+  const refSize = manifest.desks[0]?.deskSize || [1.48, 0.76, 0.84];
+  const [dw, dh, dd] = refSize;
+  const seatH = manifest.desks[0]?.seatHeight || 0.46;
+
   const woodTopMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.65 });
   const metalLegMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
+  const notebookMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 });
   const chairSeatMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.7 });
+
+  const deskTops = new THREE.InstancedMesh(new THREE.BoxGeometry(dw, 0.09, dd), woodTopMat, deskCount);
+  deskTops.castShadow = true;
+  deskTops.receiveShadow = true;
+
+  const deskLegs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, dh, 0.07), metalLegMat, deskCount * 4);
+  const notebooks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.04, 0.26), notebookMat, deskCount);
+
+  const chairSeats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.54, 0.08, 0.5), chairSeatMat, deskCount);
+  chairSeats.castShadow = true;
+  const chairBacks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.54, 0.46, 0.08), chairSeatMat, deskCount);
+  const chairLegs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.055, seatH, 0.055), metalLegMat, deskCount * 4);
+
   const seats = [];
+  const dummy = new THREE.Object3D();
 
-  manifest.desks.forEach((d) => {
+  manifest.desks.forEach((d, i) => {
     const [dx, dz] = d.deskPos;
-    const [dw, dh, dd] = d.deskSize;
+    const [sx, sz] = d.seatPos;
 
-    // Desk top
-    const top = new THREE.Mesh(new THREE.BoxGeometry(dw, 0.1, dd), woodTopMat);
-    top.position.set(dx, dh, dz);
-    top.castShadow = true;
-    top.receiveShadow = true;
-    group.add(top);
+    dummy.position.set(dx, d.deskSize[1], dz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    deskTops.setMatrixAt(i, dummy.matrix);
 
-    // 4 Desk legs
-    [[-dw * 0.42, -dd * 0.38], [dw * 0.42, -dd * 0.38], [-dw * 0.42, dd * 0.38], [dw * 0.42, dd * 0.38]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, dh, 0.08), metalLegMat);
-      leg.position.set(dx + lx, dh / 2, dz + lz);
-      group.add(leg);
+    dummy.position.set(dx - 0.14, d.deskSize[1] + 0.065, dz);
+    dummy.updateMatrix();
+    notebooks.setMatrixAt(i, dummy.matrix);
+
+    const dLegOffsets = [
+      [-dw * 0.42, -dd * 0.38],
+      [dw * 0.42, -dd * 0.38],
+      [-dw * 0.42, dd * 0.38],
+      [dw * 0.42, dd * 0.38]
+    ];
+    dLegOffsets.forEach(([lx, lz], lIdx) => {
+      dummy.position.set(dx + lx, d.deskSize[1] / 2, dz + lz);
+      dummy.updateMatrix();
+      deskLegs.setMatrixAt(i * 4 + lIdx, dummy.matrix);
     });
 
-    // Textbook prop on desk
-    const notebook = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.04, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
-    );
-    notebook.position.set(dx - 0.15, dh + 0.07, dz);
-    group.add(notebook);
-
-    // Desk collider (keep chair clearance free so player can approach & sit)
     boxColliders.push({
       minX: dx - dw / 2,
       maxX: dx + dw / 2,
@@ -313,31 +323,22 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
       maxZ: dz + dd / 2
     });
 
-    // Student Chair
-    const [sx, sz] = d.seatPos;
-    const chairGroup = new THREE.Group();
-    chairGroup.position.set(sx, 0, sz);
+    // Chair seat + backrest + 4 legs
+    dummy.position.set(sx, d.seatHeight, sz);
+    dummy.updateMatrix();
+    chairSeats.setMatrixAt(i, dummy.matrix);
 
-    const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.52), chairSeatMat);
-    seatMesh.position.y = d.seatHeight;
-    seatMesh.castShadow = true;
-    seatMesh.userData = { seatId: d.id };
-    chairGroup.add(seatMesh);
-    interactiveMeshes.push(seatMesh);
+    dummy.position.set(sx, d.seatHeight + 0.24, sz + 0.23);
+    dummy.updateMatrix();
+    chairBacks.setMatrixAt(i, dummy.matrix);
 
-    const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.08), chairSeatMat);
-    backrest.position.set(0, d.seatHeight + 0.25, 0.24);
-    backrest.userData = { seatId: d.id };
-    chairGroup.add(backrest);
-    interactiveMeshes.push(backrest);
-
-    [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]].forEach(([clx, clz]) => {
-      const cLeg = new THREE.Mesh(new THREE.BoxGeometry(0.06, d.seatHeight, 0.06), metalLegMat);
-      cLeg.position.set(clx, d.seatHeight / 2, clz);
-      chairGroup.add(cLeg);
+    const cLegOffsets = [[-0.21, -0.19], [0.21, -0.19], [-0.21, 0.19], [0.21, 0.19]];
+    cLegOffsets.forEach(([clx, clz], lIdx) => {
+      dummy.position.set(sx + clx, d.seatHeight / 2, sz + clz);
+      dummy.updateMatrix();
+      chairLegs.setMatrixAt(i * 4 + lIdx, dummy.matrix);
     });
 
-    group.add(chairGroup);
     seats.push({
       id: d.id,
       label: d.label,
@@ -347,13 +348,22 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
     });
   });
 
-  // 9. Classroom Exit Door (inward-facing plane so 3rd-person camera behind wall is never occluded) + Glowing Floor Mat
+  [deskTops, deskLegs, notebooks, chairSeats, chairBacks, chairLegs].forEach((inst) => {
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  });
+
+  chairSeats.userData = { instancedSeatMap: seats };
+  chairBacks.userData = { instancedSeatMap: seats };
+  interactiveMeshes.push(chairSeats, chairBacks);
+
+  // 9. Classroom Exit Door (inward-facing plane so 3rd-person camera is never blocked)
   const exit = manifest.exitDoor;
   const doorFrame = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.2, 2.75),
+    new THREE.PlaneGeometry(2.3, 2.8),
     new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75, side: THREE.FrontSide })
   );
-  doorFrame.position.set(exit.position[0], 1.375, halfD - 0.025);
+  doorFrame.position.set(exit.position[0], 1.4, halfD - 0.025);
   doorFrame.rotation.y = Math.PI;
   doorFrame.userData = { actionType: 'exit_indoor' };
   group.add(doorFrame);
@@ -363,22 +373,22 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
     new THREE.CircleGeometry(0.08, 12),
     new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.FrontSide })
   );
-  doorKnob.position.set(exit.position[0] - 0.78, 1.28, halfD - 0.03);
+  doorKnob.position.set(exit.position[0] - 0.82, 1.3, halfD - 0.03);
   doorKnob.rotation.y = Math.PI;
   group.add(doorKnob);
 
-  const exitMatGeo = new THREE.RingGeometry(0.85, 1.3, 28);
+  const exitMatGeo = new THREE.RingGeometry(0.9, 1.35, 28);
   exitMatGeo.rotateX(-Math.PI / 2);
   const exitMat = new THREE.Mesh(
     exitMatGeo,
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.8, side: THREE.DoubleSide })
   );
   exitMat.position.set(exit.position[0], 0.05, exit.position[1]);
   exitMat.userData = { actionType: 'exit_indoor' };
   group.add(exitMat);
   interactiveMeshes.push(exitMat);
 
-  // 10. Patrolling Principal NPC inside the classroom
+  // 10. Patrolling Principal NPC
   const pCfg = manifest.principalNpc;
   const principalGroup = new THREE.Group();
   principalGroup.position.set(pCfg.startPosition[0], 0, pCfg.startPosition[1]);

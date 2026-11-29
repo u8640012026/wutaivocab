@@ -120,6 +120,11 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+**2026-11-30 霧臺小鎮 3D 30 座位教室擴建、教師一般登入 (`98`) 與 30/50 人連線架構 (`?view=town-3d`)**
+- **30 座位教室與 iPad 效能優化 (`wutaiSchoolIndoor.js` / `classroomBuilders3D.js` / `remotePlayers3D.js`)**：教室擴建至 `20m × 18m`、配置 `6 × 5 = 30 組` 課桌椅並改用 `THREE.InstancedMesh`（合計 6 次 Draw Calls）支援 `instanceId` 點擊入座與座位互斥；30 位遠端同學共用低模幾何體、使用腳底半透明圓形假陰影貼片並採快取 `CanvasTexture + Sprite` 頭頂徽章（僅於移動時插值）。
+- **教師一般登入身分 (`98`) ＋ 單筆原子購買 (`studentIdHelper.js` / `StudentProfileModal.jsx` / `teacherAuthService.js` / `supabase.js` / `ShopModal.jsx`)**：新增無管理特權之 `教師 (98)` 角色（自動排除於學生榜單與升年級名單），須另於教師後台輸入密碼取得伺服器 HMAC-SHA256 憑證後才解鎖 3D 控台與擺設模式；商店改為單筆交易 `purchaseStudentShopItem` 同步寫入 `coins` 與 `inventory` 消除舊快取覆蓋競態。
+- **Cloudflare Worker + Durable Objects 30/50 連線與 5 分鐘課堂任務 (`workers/wutai-town-do/` / `classQuestsCatalog.js` / `useTownMultiplayer.js`)**：採用 WebSocket Hibernation API (`ctx.acceptWebSocket`) 與 SQLite；設定學生/訪客硬上限 **30 人**、全鎮總連線硬上限 **50 人**（環境變數 `SUPERUSER_PASSCODE_HASH` 超級使用者不限）、滿員進入輕量 12 秒輪詢排隊視窗、以 DO `setAlarm()` 實現 **20 分鐘 Idle 自動移出**、老師從課本超市清單派發 **5 分鐘限時全場廣播任務**（結合教室右牆公佈欄「全班任務牆」與個人座位進度，且僅採認 3D 現場購買收據防跳 2D 速通），並內建「模擬 30 人測試」模式；Worker 尚未部署至雲端（待本機 `wrangler login` 後 `wrangler deploy` 並設定 `VITE_TOWN_3D_WS_URL`）。
+
 **2026-11-27 霧臺小鎮 3D 沉浸式體驗原型 (`?view=town-3d`) ＋ 霧臺國小真實 3D 教室 (`wutai_school_indoor`)**
 - **資料驅動 3D 世界架構 (`src/games/world3d/`)**：基於專案既有 `three` 建立 `wutaiWorld.js`（9 大地標座標、風格與道路資料包）、`townBuilders3D.js`（低模山林／石板廣場／9 座地標建築／人物動態／日夜燈光連動 `ThemeContext`）與 `World3DCanvas.jsx`（支援第三人稱追隨與 `V` 鍵切換第一人稱、WASD／觸控虛擬搖桿／點擊地面或地標自動走過去、對話過肩特寫運鏡、懸浮雙語標籤與小地圖雷達）。
 - **霧臺國小 3D 教室與室外↔室內進出切換 (`wutaiSchoolIndoor.js` / `classroomBuilders3D.js`)**：支援從霧臺國小大門淡入淡出進入室內教室並由教室門墊／「回街道」精準返回門口；教室內建單面內向剔除牆與大門（第三人稱鏡頭零遮擋）、採光窗戶、點擊朗讀英語黑板、講台講桌、書櫃公佈欄、9 組可實際彎腿入座與起身的課桌椅，以及於教室走道巡迴踱步、靠近停步面對玩家對話的校長 NPC。

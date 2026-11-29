@@ -10,6 +10,7 @@ export const GRADE_OPTIONS = [
   { id: '04', zh: '四年級', en: 'Grade 4', shortZh: '4年', books: ['3', '4'], descZh: '四年級第3~4冊進階' },
   { id: '05', zh: '五年級', en: 'Grade 5', shortZh: '5年', books: ['5', '6'], descZh: '五年級第5~6冊高年級' },
   { id: '06', zh: '六年級', en: 'Grade 6', shortZh: '6年', books: ['7', '8', '9'], descZh: '六年級第7~8冊畢業會考與國一先修' },
+  { id: '98', zh: '教師體驗', en: 'Teacher Role', shortZh: '教師', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isTeacher: true, descZh: '教師一般登入角色（無特權，須另進後台驗證密碼）' },
   { id: '99', zh: '訪客體驗', en: 'Guest Mode', shortZh: '訪客', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isGuest: true, descZh: '全校自由體驗與遊客試玩' }
 ];
 
@@ -46,29 +47,39 @@ export const pad2 = (val) => {
  */
 export const formatStudentId = (grade, classNum, seat) => {
   if (String(grade) === '99') return '999999';
+  if (String(grade) === '98') return '980000';
   return `${pad2(grade)}${pad2(classNum)}${pad2(seat)}`;
 };
 
 /**
  * 解析 6 碼學生識別碼
  * @param {string} studentId
- * @returns {{ grade: string, classNum: string, seat: string, isValid: boolean, isGuest: boolean }}
+ * @returns {{ grade: string, classNum: string, seat: string, isValid: boolean, isGuest: boolean, isTeacher: boolean }}
  */
 export const parseStudentId = (studentId) => {
   if (!studentId || typeof studentId !== 'string' || studentId.length !== 6) {
-    return { grade: '00', classNum: '00', seat: '00', isValid: false, isGuest: false };
+    return { grade: '00', classNum: '00', seat: '00', isValid: false, isGuest: false, isTeacher: false };
   }
   const grade = studentId.substring(0, 2);
   const classNum = studentId.substring(2, 4);
   const seat = studentId.substring(4, 6);
   const isGuest = studentId === '999999' || grade === '99';
-  return { grade, classNum, seat, isValid: true, isGuest };
+  const isTeacher = grade === '98';
+  return { grade, classNum, seat, isValid: true, isGuest, isTeacher };
 };
 
 /**
- * 取得格式化顯示名稱
- * e.g. "4年乙班 09號 (小明)" 或 "[訪客] 神秘訪客勇士"
+ * 判斷是否為「教師一般登入角色」(98xxxx) — 注意：僅為普通角色，不代表已通過教師後台密碼驗證
  */
+export const isTeacherRoleStudent = (studentOrId) => {
+  if (!studentOrId) return false;
+  if (typeof studentOrId === 'object') {
+    const sId = String(studentOrId.student_id || studentOrId.id || '');
+    const grade = String(studentOrId.grade || '');
+    return sId.startsWith('98') || grade === '98';
+  }
+  return String(studentOrId).startsWith('98');
+};
 
 /**
  * 全平台標準訪客判定唯一真理來源 (Single Source of Truth)
@@ -87,12 +98,20 @@ export const isGuestStudent = (studentOrId) => {
   return str === '999999' || str.startsWith('99') || str === 'guest';
 };
 
+export const isNonRegularStudent = (studentOrId) => {
+  return isGuestStudent(studentOrId) || isTeacherRoleStudent(studentOrId);
+};
+
 export const formatStudentDisplayName = (student, lang = 'zh-TW') => {
   if (!student) return lang === 'zh-TW' ? '訪客學生' : 'Guest Student';
   const sId = String(student.student_id || '');
+  const isTeacher = isTeacherRoleStudent(student);
   const isGuest = sId === '999999' || pad2(student.grade) === '99';
-  const nickname = student.nickname || (lang === 'zh-TW' ? (isGuest ? '訪客勇士' : '好學生') : (isGuest ? 'Guest' : 'Learner'));
+  const nickname = student.nickname || (lang === 'zh-TW' ? (isTeacher ? '老師' : isGuest ? '訪客勇士' : '好學生') : (isTeacher ? 'Teacher' : isGuest ? 'Guest' : 'Learner'));
 
+  if (isTeacher) {
+    return lang === 'zh-TW' ? `[教師] ${nickname}` : `[Teacher] ${nickname}`;
+  }
   if (isGuest) {
     return lang === 'zh-TW' ? `[訪客] ${nickname}` : `[Guest] ${nickname}`;
   }
@@ -101,7 +120,7 @@ export const formatStudentDisplayName = (student, lang = 'zh-TW') => {
   const classObj = CLASS_OPTIONS.find(c => c.id === pad2(student.classNum || student.class)) || CLASS_OPTIONS[0];
   const seatNum = parseInt(student.seat, 10) || 0;
 
-  if (gradeObj.id === '00' || gradeObj.id === '99') {
+  if (gradeObj.id === '00' || gradeObj.id === '99' || gradeObj.id === '98') {
     return `${gradeObj[lang === 'zh-TW' ? 'zh' : 'en']} (${nickname})`;
   }
 
@@ -114,11 +133,14 @@ export const formatStudentDisplayName = (student, lang = 'zh-TW') => {
 
 /**
  * 取得精簡標籤
- * e.g. "4乙 09號" 或 "[訪客]"
+ * e.g. "4乙 09號", "[教師]", or "[訪客]"
  */
 export const formatStudentBadge = (student, lang = 'zh-TW') => {
   if (!student) return lang === 'zh-TW' ? '訪客' : 'Guest';
   const sId = String(student.student_id || '');
+  if (isTeacherRoleStudent(student)) {
+    return lang === 'zh-TW' ? '[教師]' : '[Teacher]';
+  }
   if (sId === '999999' || pad2(student.grade) === '99' || pad2(student.grade) === '00') {
     return lang === 'zh-TW' ? '[訪客]' : '[Guest]';
   }
@@ -126,7 +148,7 @@ export const formatStudentBadge = (student, lang = 'zh-TW') => {
   const classObj = CLASS_OPTIONS.find(c => c.id === pad2(student.classNum || student.class));
   const seatNum = parseInt(student.seat, 10) || 0;
 
-  if (!gradeObj || gradeObj.id === '00' || gradeObj.id === '99') return lang === 'zh-TW' ? '[訪客]' : '[Guest]';
+  if (!gradeObj || gradeObj.id === '00' || gradeObj.id === '99' || gradeObj.id === '98') return lang === 'zh-TW' ? '[訪客]' : '[Guest]';
   const seatText = seatNum > 0 ? `${seatNum}號` : '';
   return `${gradeObj.shortZh}${classObj ? classObj.shortZh : ''} ${seatText}`.trim();
 };
@@ -176,7 +198,7 @@ export const isAlphabetGameMode = (mode, book) => {
  */
 export const isBookInOwnGrade = (book, grade, mode = null) => {
   const cleanGrade = pad2(grade);
-  if (cleanGrade === '00' || cleanGrade === '99') return true; // 訪客全開放
+  if (cleanGrade === '00' || cleanGrade === '98' || cleanGrade === '99') return true; // 教師與訪客全開放
 
   // 課本題庫檢定館：一年級嚴格對應 g1 (大寫字母)、二年級嚴格對應 g2 (大小寫字母)
   if (mode === 'mcq-exam') {

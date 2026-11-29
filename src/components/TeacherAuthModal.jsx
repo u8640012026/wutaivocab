@@ -4,18 +4,7 @@ import { Button3D } from './ui/Button3D';
 import { Lock, KeyRound, X, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { soundEngine } from '../services/audio';
-
-// 教師工作台通行密鑰 SHA-256 雜湊碼 (前端不儲存明文密碼，徹底防護原始碼檢索)
-const TEACHER_AUTH_HASH = '16d704d1e4a6f3e1e6c8c1c2d8fa29c9d5e21e66a00de8aae48b04dcf752a7f4';
-
-async function computeSha256(str) {
-  try {
-    const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-    return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
-  } catch (e) {
-    return '';
-  }
-}
+import { verifyTeacherPasscode } from '../services/teacherAuthService';
 
 export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
   const { lang } = useI18n();
@@ -47,14 +36,13 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
 
     setIsVerifying(true);
     try {
-      const hashed = await computeSha256(password);
-      if (hashed === TEACHER_AUTH_HASH) {
+      const res = await verifyTeacherPasscode(password);
+      if (res.success) {
         soundEngine.correct();
-        sessionStorage.setItem('wutai_teacher_authed', 'true');
         onSuccess();
       } else {
         soundEngine.wrong();
-        setErrorMsg(lang === 'zh-TW' ? '密碼錯誤，請重新輸入' : 'Incorrect password');
+        setErrorMsg(lang === 'zh-TW' ? (res.error || '密碼錯誤，請重新輸入') : 'Incorrect password');
         setPassword('');
         inputRef.current?.focus();
       }

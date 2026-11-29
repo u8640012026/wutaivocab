@@ -1,0 +1,441 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { getTeacherToken, resolveTownWorkerHttpUrl, resolveTownWorkerWsUrl } from '../../services/teacherAuthService';
+import { CLASS_QUEST_DURATION_MS, CLASS_QUEST_TEMPLATES } from './classQuestsCatalog';
+
+/**
+ * Multiplayer & 5-Minute Timed Quest Sync Hook for Wutai Town 3D.
+ * - Connects to Cloudflare Worker Durable Object WebSocket when VITE_TOWN_3D_WS_URL / ?townWs= is set.
+ * - Handles 30-student / 50-total caps with lightweight 12s HTTP waiting queue polling.
+ * - Sends 3Hz throttled movement packets only while moving (supports 20-min DO idle alarm).
+ * - Handles 5-minute broadcast quests & 30-bot local simulation mode.
+ */
+
+const SIM_BOT_NAMES = [
+  '1甲01 雲豹', '1甲02 百合', '2甲01 山豬', '2乙02 飛鼠', '3甲01 琉璃',
+  '3甲02 黑熊', '3甲03 老鷹', '3甲04 穿山甲', '3甲05 小米', '3甲06 微風',
+  '3乙01 青蛙', '3乙02 松鼠', '3乙03 彩虹', '4甲01 太陽', '4甲02 星星',
+  '4甲03 月亮', '4甲04 白雲', '4甲05 山嵐', '4甲06 陶壺', '4甲07 溪水',
+  '5甲01 勇士', '5甲02 獵人', '5甲03 歌者', '5乙01 百步蛇', '5乙02 小鹿',
+  '6甲01 隊長', '6甲02 先鋒', '6甲03 守護', '6乙01 探險', '6乙02 領航'
+];
+
+export function useTownMultiplayer({
+  studentId,
+  displayName,
+  isTeacherVerified,
+  onQuestBonusPoints,
+  onKickedOut
+}) {
+  const wsUrl = resolveTownWorkerWsUrl();
+  const httpUrl = resolveTownWorkerHttpUrl();
+
+  const [wsStatus, setWsStatus] = useState(wsUrl ? 'connecting' : 'offline_ready');
+  const [rejectionReason, setRejectionReason] = useState(null);
+  const [queueInfo, setQueueInfo] = useState(null); // { ticket, position, queueLength, studentCount, maxStudents }
+  const [remotePlayers, setRemotePlayers] = useState([]);
+  const [furniture, setFurniture] = useState([]);
+  const [activeQuest, setActiveQuest] = useState(null);
+  const [questSecondsLeft, setQuestSecondsLeft] = useState(0);
+  const [myQuestStatus, setMyQuestStatus] = useState('none');
+  const [lockClass, setLockClass] = useState(null);
+  const [isSim30Active, setIsSim30Active] = useState(false);
+
+  const wsRef = useRef(null);
+  const lastMoveSentRef = useRef({ ts: 0, x: null, z: null, sceneId: null });
+  const simBotsRef = useRef([]);
+  const queueTicketRef = useRef('');
+  const [reconnectNonce, setReconnectNonce] = useState(0);
+
+  // Live 1s countdown for active 5-minute broadcast quest
+  useEffect(() => {
+    if (!activeQuest?.expiresAt) {
+      setQuestSecondsLeft(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((activeQuest.expiresAt - Date.now()) / 1000));
+      setQuestSecondsLeft(rem);
+      if (rem === 0) {
+        setActiveQuest(null);
+        setMyQuestStatus('none');
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [activeQuest]);
+
+  // Connect to Cloudflare Worker Durable Object WebSocket if configured
+  useEffect(() => {
+    if (!wsUrl) {
+      setWsStatus('offline_ready');
+      return;
+    }
+
+    let isDisposed = false;
+    let reconnectTimer = null;
+
+    const connect = () => {
+      if (isDisposed) return;
+      setWsStatus('connecting');
+      const token = isTeacherVerified ? getTeacherToken() : '';
+      const params = new URLSearchParams({
+        studentId: String(studentId || '999999'),
+        name: String(displayName || '探索者'),
+        ...(token ? { teacherToken: token } : {}),
+        ...(queueTicketRef.current ? { queueTicket: queueTicketRef.current } : {})
+      });
+      const sep = wsUrl.includes('?') ? '&' : '?';
+      const sock = new WebSocket(`${wsUrl}${sep}${params.toString()}`);
+      wsRef.current = sock;
+
+      sock.onopen = () => {
+        if (!isDisposed) setWsStatus('connected');
+      };
+
+      sock.onmessage = (evt) => {
+        if (isDisposed) return;
+        let msg;
+        try {
+          msg = JSON.parse(evt.data);
+        } catch {
+          return;
+        }
+
+        if (msg.type === 'room_snapshot') {
+          const selfId = msg.self?.id;
+          setRemotePlayers((msg.players || []).filter((p) => p.id !== selfId));
+          setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
+          setActiveQuest(msg.activeQuest || null);
+          setMyQuestStatus(msg.self?.questStatus || 'none');
+          setLockClass(msg.lockClass || null);
+          setRejectionReason(null);
+          setQueueInfo(null);
+          queueTicketRef.current = '';
+        } else if (msg.type === 'player_joined') {
+          setRemotePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
+        } else if (msg.type === 'player_moved') {
+          setRemotePlayers((prev) =>
+            prev.map((p) =>
+              p.id === msg.id ? { ...p, x: msg.x, z: msg.z, yaw: msg.yaw, sceneId: msg.sceneId, seatId: null } : p
+            )
+          );
+        } else if (msg.type === 'player_updated') {
+          setRemotePlayers((prev) => prev.map((p) => (p.id === msg.player.id ? msg.player : p)));
+        } else if (msg.type === 'player_left') {
+          setRemotePlayers((prev) => prev.filter((p) => p.id !== msg.id));
+        } else if (msg.type === 'quest_issued') {
+          setActiveQuest(msg.quest || null);
+          setMyQuestStatus('accepted');
+          if (Array.isArray(msg.players)) {
+            setRemotePlayers((prev) => {
+              const byId = new Map(msg.players.map((p) => [p.id, p]));
+              return prev.map((p) => byId.get(p.id) || p);
+            });
+          }
+        } else if (msg.type === 'quest_ended') {
+          setActiveQuest(null);
+          setMyQuestStatus('none');
+        } else if (msg.type === 'quest_submit_ack') {
+          setMyQuestStatus('completed');
+          if (!msg.alreadyCompleted && msg.bonusPoints) {
+            onQuestBonusPoints?.(msg.bonusPoints);
+          }
+        } else if (msg.type === 'furniture_updated') {
+          setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
+        } else if (msg.type === 'lock_updated') {
+          setLockClass(msg.lockClass || null);
+        } else if (msg.type === 'idle_kicked') {
+          setWsStatus('rejected');
+          setRejectionReason('idle_timeout');
+          onKickedOut?.('你已超過 20 分鐘未操作，系統已自動讓出 3D 小鎮座位與名額');
+        } else if (msg.type === 'rejected' || msg.type === 'kicked' || msg.type === 'evicted_duplicate') {
+          setWsStatus('rejected');
+          setRejectionReason(msg.reason || msg.type);
+          if (msg.queue) {
+            queueTicketRef.current = msg.queue.ticket || '';
+            setQueueInfo(msg.queue);
+          }
+          if (msg.type === 'kicked') {
+            onKickedOut?.('老師已暫時將你移出 3D 課堂小鎮');
+          }
+        }
+      };
+
+      sock.onclose = () => {
+        if (isDisposed) return;
+        setWsStatus((prev) => {
+          if (prev === 'rejected') return prev;
+          reconnectTimer = setTimeout(connect, 3500);
+          return 'connecting';
+        });
+      };
+    };
+
+    connect();
+    return () => {
+      isDisposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      try {
+        wsRef.current?.close();
+      } catch {}
+    };
+  }, [wsUrl, studentId, displayName, isTeacherVerified, reconnectNonce, onQuestBonusPoints, onKickedOut]);
+
+  // Lightweight 12s HTTP polling while in Waiting Queue (room_full / total_full)
+  useEffect(() => {
+    if (!httpUrl || (rejectionReason !== 'room_full' && rejectionReason !== 'total_full')) return;
+
+    const poll = async () => {
+      try {
+        const token = isTeacherVerified ? getTeacherToken() : '';
+        const qs = new URLSearchParams({
+          studentId: String(studentId || '999999'),
+          ...(queueTicketRef.current ? { ticket: queueTicketRef.current } : {}),
+          ...(token ? { teacherToken: token } : {})
+        });
+        const resp = await fetch(`${httpUrl}/api/town-queue?${qs.toString()}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.ticket) queueTicketRef.current = data.ticket;
+        setQueueInfo(data);
+        if (data.canEnter) {
+          setRejectionReason(null);
+          setReconnectNonce((n) => n + 1);
+        }
+      } catch {}
+    };
+
+    const timer = setInterval(poll, 12000);
+    return () => clearInterval(timer);
+  }, [httpUrl, rejectionReason, studentId, isTeacherVerified]);
+
+  // Local 30-student classroom stress-test simulation
+  useEffect(() => {
+    if (!isSim30Active) {
+      if (!wsUrl) setRemotePlayers([]);
+      simBotsRef.current = [];
+      return;
+    }
+
+    const cols = [-7.0, -4.5, -2.0, 2.0, 4.5, 7.0];
+    const rows = [-3.4, -1.2, 1.0, 3.2, 5.4];
+    const bots = [];
+    let idx = 0;
+    rows.forEach((rz) => {
+      cols.forEach((cx) => {
+        const seatNum = idx + 1;
+        bots.push({
+          id: `sim_bot_${seatNum}`,
+          studentId: `0301${String(seatNum).padStart(2, '0')}`,
+          displayName: SIM_BOT_NAMES[idx] || `學生${seatNum}`,
+          isVerifiedTeacher: false,
+          sceneId: 'wutai_school_indoor',
+          x: cx,
+          z: rz + 0.72,
+          yaw: Math.PI,
+          seatId: `desk_${seatNum}`,
+          questStatus: activeQuest ? 'accepted' : 'none',
+          hasApple: false,
+          _homeX: cx,
+          _homeZ: rz + 0.72
+        });
+        idx += 1;
+      });
+    });
+
+    simBotsRef.current = bots;
+    setRemotePlayers(bots);
+
+    const timer = setInterval(() => {
+      const targetCoords = activeQuest?.shopCoords || [11.6, -17.8];
+      simBotsRef.current = simBotsRef.current.map((b, i) => {
+        if (!activeQuest) {
+          return {
+            ...b,
+            sceneId: 'wutai_school_indoor',
+            x: b._homeX,
+            z: b._homeZ,
+            yaw: Math.PI,
+            seatId: `desk_${i + 1}`,
+            questStatus: 'none',
+            hasApple: false
+          };
+        }
+
+        if (b.questStatus === 'accepted' && Math.random() < 0.25) {
+          return {
+            ...b,
+            sceneId: 'wutai',
+            seatId: null,
+            x: targetCoords[0] + (Math.random() - 0.5) * 4,
+            z: targetCoords[1] + (Math.random() - 0.5) * 4,
+            yaw: Math.random() * Math.PI * 2,
+            questStatus: 'bought_apple',
+            hasApple: true
+          };
+        }
+        if (b.questStatus === 'bought_apple' && Math.random() < 0.28) {
+          return {
+            ...b,
+            sceneId: 'wutai_school_indoor',
+            seatId: `desk_${i + 1}`,
+            x: b._homeX,
+            z: b._homeZ,
+            yaw: Math.PI,
+            questStatus: 'completed',
+            hasApple: false
+          };
+        }
+        return b;
+      });
+      setRemotePlayers(simBotsRef.current);
+    }, 1800);
+
+    return () => clearInterval(timer);
+  }, [isSim30Active, wsUrl, activeQuest]);
+
+  const sendPacket = useCallback((payload) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  }, []);
+
+  const sendMove = useCallback((x, z, yaw, sceneId) => {
+    const now = performance.now();
+    const prev = lastMoveSentRef.current;
+    if (now - prev.ts < 330) return;
+    if (prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.1) {
+      return;
+    }
+    lastMoveSentRef.current = { ts: now, x, z, sceneId };
+    sendPacket({ type: 'move', x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), yaw: Number(yaw.toFixed(2)) });
+  }, [sendPacket]);
+
+  const sendSceneChange = useCallback((sceneId, x, z, yaw) => {
+    lastMoveSentRef.current = { ts: performance.now(), x, z, sceneId };
+    sendPacket({ type: 'scene_change', sceneId, x, z, yaw });
+  }, [sendPacket]);
+
+  const sendSeatClaim = useCallback((seat) => {
+    if (!seat) return;
+    sendPacket({ type: 'seat_claim', seatId: seat.id, x: seat.position[0], z: seat.position[1], yaw: seat.yaw });
+  }, [sendPacket]);
+
+  const sendSeatRelease = useCallback(() => {
+    sendPacket({ type: 'seat_release' });
+  }, [sendPacket]);
+
+  const issueClassQuest = useCallback((template = CLASS_QUEST_TEMPLATES[0]) => {
+    const sent = sendPacket({
+      type: 'quest_issue',
+      title: template.title,
+      targetItemId: template.targetItemId,
+      targetShopId: template.shopId,
+      sentenceEn: template.sentenceEn
+    });
+    if (!sent) {
+      const now = Date.now();
+      setActiveQuest({
+        id: `local_${now}`,
+        title: template.title,
+        targetItemId: template.targetItemId,
+        targetShopId: template.shopId,
+        sentenceEn: template.sentenceEn,
+        icon: template.icon,
+        shopCoords: template.shopCoords,
+        issuedBy: displayName,
+        issuedAt: now,
+        expiresAt: now + CLASS_QUEST_DURATION_MS
+      });
+      setMyQuestStatus('accepted');
+    }
+  }, [sendPacket, displayName]);
+
+  const endClassQuest = useCallback(() => {
+    const sent = sendPacket({ type: 'quest_end' });
+    if (!sent) {
+      setActiveQuest(null);
+      setMyQuestStatus('none');
+    }
+  }, [sendPacket]);
+
+  const notifyBoughtItem = useCallback((item) => {
+    if (!item || !activeQuest) return;
+    if (item.id !== activeQuest.targetItemId) return;
+    const sent = sendPacket({ type: 'quest_bought_item', itemId: item.id });
+    if (!sent) {
+      setMyQuestStatus('bought_apple');
+    }
+  }, [sendPacket, activeQuest]);
+
+  const submitClassQuest = useCallback(() => {
+    if (!activeQuest || Date.now() > activeQuest.expiresAt) return;
+    const sent = sendPacket({ type: 'quest_submit' });
+    if (!sent && myQuestStatus === 'bought_apple') {
+      setMyQuestStatus('completed');
+      onQuestBonusPoints?.(5);
+    }
+  }, [sendPacket, activeQuest, myQuestStatus, onQuestBonusPoints]);
+
+  const placeFurniture = useCallback((propType, sceneId, x, z, rotY = 0) => {
+    const sent = sendPacket({ type: 'furniture_place', propType, x, z, rotY });
+    if (!sent) {
+      setFurniture((prev) => [
+        ...prev,
+        { id: `local_f_${Date.now()}`, sceneId, type: propType, x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2, rotY }
+      ]);
+    }
+  }, [sendPacket]);
+
+  const removeFurniture = useCallback((id) => {
+    const sent = sendPacket({ type: 'furniture_remove', id });
+    if (!sent) {
+      setFurniture((prev) => prev.filter((item) => item.id !== id));
+    }
+  }, [sendPacket]);
+
+  const kickPlayer = useCallback((targetId) => {
+    const sent = sendPacket({ type: 'admin_kick', targetId });
+    if (!sent) {
+      simBotsRef.current = simBotsRef.current.filter((b) => b.id !== targetId);
+      setRemotePlayers((prev) => prev.filter((p) => p.id !== targetId));
+    }
+  }, [sendPacket]);
+
+  const toggleClassLock = useCallback((nextLockClass) => {
+    const sent = sendPacket({ type: 'admin_set_lock', lockClass: nextLockClass });
+    if (!sent) {
+      setLockClass(nextLockClass || null);
+    }
+  }, [sendPacket]);
+
+  return {
+    wsStatus,
+    rejectionReason,
+    queueInfo,
+    remotePlayers,
+    furniture,
+    activeQuest,
+    questSecondsLeft,
+    myQuestStatus,
+    lockClass,
+    isSim30Active,
+    setIsSim30Active,
+    sendMove,
+    sendSceneChange,
+    sendSeatClaim,
+    sendSeatRelease,
+    issueClassQuest,
+    endClassQuest,
+    notifyBoughtItem,
+    submitClassQuest,
+    placeFurniture,
+    removeFurniture,
+    kickPlayer,
+    toggleClassLock
+  };
+}

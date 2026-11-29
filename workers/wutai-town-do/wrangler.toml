@@ -1,0 +1,13 @@
+name = "wutai-town-do"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+account_id = "4cd48161aad48dd1884b350e37ba7c75"
+
+[durable_objects]
+bindings = [
+  { name = "WUTAI_TOWN_ROOM", class_name = "WutaiTownRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WutaiTownRoom"]

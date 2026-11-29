@@ -10,8 +10,8 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-export const ShopModal = ({ locationId, onClose, onQuestProgress }) => {
-  const { currentStudent, coins, spendCoins, inventory, updateInventory, isLoggedIn, openModal } = useStudent();
+export const ShopModal = ({ locationId, onClose, onQuestProgress, onPurchaseSuccess }) => {
+  const { coins, purchaseShopItem, spendCoins, inventory, updateInventory, isLoggedIn } = useStudent();
   const [isBuying, setIsBuying] = useState(false);
   const [purchaseToast, setPurchaseToast] = useState(null);
   const [errorToast, setErrorToast] = useState(null);
@@ -38,29 +38,31 @@ export const ShopModal = ({ locationId, onClose, onQuestProgress }) => {
 
     setIsBuying(true);
     try {
-      const success = await spendCoins(item.price);
+      let success = false;
+      if (purchaseShopItem) {
+        success = await purchaseShopItem(item);
+      } else {
+        success = await spendCoins(item.price);
+        if (success) {
+          const newInventory = [...(inventory || []), { ...item, purchasedAt: new Date().toISOString() }];
+          await updateInventory(newInventory);
+        }
+      }
+
       if (success) {
         soundEngine.correct();
         try {
           confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
         } catch (e) {}
 
-        // 將道具存入背包
-        const newInventory = [
-          ...(inventory || []),
-          {
-            ...item,
-            purchasedAt: new Date().toISOString()
-          }
-        ];
-        await updateInventory(newInventory);
-
         setPurchaseToast(`成功購買「${item.nameZh} (${item.nameEn})」！已收入背包。`);
         setTimeout(() => setPurchaseToast(null), 3000);
 
-        // 觸發任務比對 (Action: buy)
         if (onQuestProgress) {
           onQuestProgress('buy', item.category, item.id);
+        }
+        if (onPurchaseSuccess) {
+          onPurchaseSuccess(item);
         }
       }
     } finally {

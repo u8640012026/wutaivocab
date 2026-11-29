@@ -1,4 +1,4 @@
-import { formatStudentId, parseStudentId, pad2, GRADE_OPTIONS, CLASS_OPTIONS, isGuestStudent } from '../utils/studentIdHelper.js';
+import { formatStudentId, parseStudentId, pad2, GRADE_OPTIONS, CLASS_OPTIONS, isGuestStudent, isNonRegularStudent } from '../utils/studentIdHelper.js';
 import { getCurrentSemesterId } from '../utils/semesterHelper.js';
 import {
   mergeGrimoireProgress,
@@ -184,7 +184,7 @@ export const detectPromotionConflicts = (plannedRows = [], allCloudProfiles = []
   // 納入未出現在本次計畫表內的其他現役雲端學生（例如只展開一年級升級到二年級時，偵測是否撞到未移動的現有二年級）
   (Array.isArray(allCloudProfiles) ? allCloudProfiles : []).forEach((profile) => {
     const sid = String(profile?.student_id || '');
-    if (!sid || sid.length !== 6 || isGuestStudent(sid)) return;
+    if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) return;
     if (isProfileArchived(profile)) return;
     if (plannedBySource.has(sid)) return;
 

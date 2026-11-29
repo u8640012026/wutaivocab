@@ -20,7 +20,7 @@ import {
 import { computeGrimoireSummaryFromData } from '../utils/grimoireHelper';
 import { GRADE_OPTIONS, CLASS_OPTIONS, pad2 } from '../utils/studentIdHelper';
 
-const REGULAR_GRADES = GRADE_OPTIONS.filter(g => !g.isGuest);
+const REGULAR_GRADES = GRADE_OPTIONS.filter(g => !g.isGuest && !g.isTeacher);
 const SEAT_OPTIONS = Array.from({ length: 35 }, (_, i) => pad2(i + 1));
 
 export const TeacherPromotionZone = ({ onNotify }) => {

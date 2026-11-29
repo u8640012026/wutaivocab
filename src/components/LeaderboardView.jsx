@@ -12,7 +12,7 @@ import {
 import { getCurrentSemesterId, getSemesterDisplayName } from '../utils/semesterHelper';
 import { soundEngine } from '../services/audio';
 import { useEasterEgg } from '../hooks/useEasterEgg';
-import { pad2, formatStudentBadge, formatStudentDisplayName, isGuestStudent, parseStudentId } from '../utils/studentIdHelper';
+import { pad2, formatStudentBadge, formatStudentDisplayName, isGuestStudent, isNonRegularStudent, isTeacherRoleStudent, parseStudentId } from '../utils/studentIdHelper';
 import { loadStudentMastery, SAA_TOTAL_ITEMS } from '../utils/masteryHelper';
 import { CANONICAL_STATS } from '../data/exam/canonicalMapping';
 import {
@@ -239,6 +239,12 @@ export const CONSOLIDATED_GAME_MODES = [
 // ── 格式化學生顯示：暱稱優先、座號後括號「英勇穿山甲 (6甲3號)」──
 export const parseStudentFormat = (entry, lang = 'zh-TW') => {
   if (!entry) return { nickname: '好學生', badge: '', full: '好學生' };
+
+  if (isTeacherRoleStudent(entry)) {
+    const rawNick = entry.name || entry.nickname || '老師';
+    const cleanNick = rawNick.replace(/^\[(?:教師|Teacher)\]\s*/i, '').trim() || '老師';
+    return { nickname: cleanNick, badge: '[教師]', full: `${cleanNick} [教師]` };
+  }
 
   if (isGuestStudent(entry)) {
     const rawNick = entry.name || entry.nickname || '訪客勇士';
@@ -538,7 +544,9 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
                 fetchedList = fetchedList.filter(row => row.time && Number(row.time) > 0);
               }
               if (isPast) {
-                fetchedList = fetchedList.filter(row => !isGuestStudent(row));
+                fetchedList = fetchedList.filter(row => !isNonRegularStudent(row));
+              } else {
+                fetchedList = fetchedList.filter(row => !isTeacherRoleStudent(row));
               }
               if (!isAll) {
                 // 精準過濾年級
@@ -580,6 +588,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
         if (!Array.isArray(list)) return;
 
         list.slice(0, 50).forEach((entry, idx) => {
+          if (isTeacherRoleStudent(entry)) return;
           if (isPastWeek && isGuestStudent(entry)) return;
           const parsed = parseStudentFormat(entry, lang);
           const nameKey = parsed.nickname;

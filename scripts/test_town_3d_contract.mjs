@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = process.cwd();
+
+// 1. Verify 30-seat classroom manifest
+const schoolMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/worlds/wutaiSchoolIndoor.js')).href);
+const school = schoolMod.WUTAI_SCHOOL_INDOOR;
+assert.equal(school.desks.length, 30, 'Classroom must have exactly 30 student desks/seats');
+const seatIds = new Set(school.desks.map((d) => d.id));
+assert.equal(seatIds.size, 30, 'All 30 seat IDs must be unique');
+assert.ok(school.principalNpc.waypoints.length >= 4, 'Principal must have classroom patrol waypoints');
+
+// 2. Verify Teacher Role ('98') helper behavior
+const helper = await import(pathToFileURL(path.join(root, 'src/utils/studentIdHelper.js')).href);
+assert.equal(helper.formatStudentId('98', '01', '05'), '980000');
+assert.equal(helper.isTeacherRoleStudent('980000'), true);
+assert.equal(helper.isGuestStudent('980000'), false);
+assert.equal(helper.isNonRegularStudent('980000'), true);
+assert.equal(helper.isNonRegularStudent('040209'), false);
+assert.ok(helper.formatStudentDisplayName({ student_id: '980000', grade: '98', nickname: 'Mark老師' }, 'zh-TW').includes('[教師]'));
+
+// 3. Verify Supermarket textbook quest catalog & Worker DO rules
+const questMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/classQuestsCatalog.js')).href);
+assert.equal(questMod.CLASS_QUEST_DURATION_MS, 5 * 60 * 1000, 'Class quest must expire in 5 minutes');
+assert.ok(questMod.CLASS_QUEST_TEMPLATES.length >= 6, 'Supermarket textbook quest catalog must have >= 6 items');
+
+const fs = await import('node:fs');
+const workerSrc = fs.readFileSync(path.join(root, 'workers/wutai-town-do/src/index.js'), 'utf8');
+assert.ok(workerSrc.includes('acceptWebSocket'), 'Worker DO must use WebSocket Hibernation API');
+assert.ok(workerSrc.includes('MAX_STUDENTS = 30'), 'Worker DO must enforce 30-student cap');
+assert.ok(workerSrc.includes('MAX_TOTAL_USERS = 50'), 'Worker DO must enforce 50-total-user cap');
+assert.ok(workerSrc.includes('IDLE_TIMEOUT_MS = 20 * 60 * 1000'), 'Worker DO must enforce 20-minute idle timeout');
+assert.ok(workerSrc.includes('setAlarm'), 'Worker DO must use setAlarm instead of setInterval');
+assert.ok(workerSrc.includes('waiting_queue'), 'Worker DO must implement waiting queue');
+assert.ok(workerSrc.includes('SUPERUSER_PASSCODE_HASH'), 'Worker must support superuser passcode');
+assert.ok(workerSrc.includes('isVerifiedTeacher'), 'Worker DO must enforce server-verified teacher token');
+assert.ok(workerSrc.includes('quest_bought_item') && workerSrc.includes('quest_submit'), 'Worker DO must validate timed quest lifecycle');
+
+console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

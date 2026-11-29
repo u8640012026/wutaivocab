@@ -5,6 +5,7 @@ import {
   updateStudentCoins as apiUpdateCoins,
   updateStudentQuestPoints as apiUpdateQuestPoints,
   updateStudentInventory as apiUpdateInventory,
+  purchaseStudentShopItem as apiPurchaseShopItem,
   updateStudentDailyQuest as apiUpdateDailyQuest,
   syncStudentGrimoireToCloud,
   updateStudentTransferPin as apiUpdateTransferPin,
@@ -286,6 +287,35 @@ export const StudentProvider = ({ children }) => {
   }, [currentStudent]);
 
   /**
+   * 商店單筆交易同步扣金幣與寫入背包
+   */
+  const purchaseShopItem = useCallback(async (item) => {
+    if (!currentStudent?.student_id || !item || typeof item.price !== 'number') return false;
+    const currentCoins = currentStudent?.coins || 0;
+    if (currentCoins < item.price) return false;
+
+    const nextCoins = currentCoins - item.price;
+    const nextInventory = [
+      ...(Array.isArray(currentStudent.inventory) ? currentStudent.inventory : []),
+      { ...item, purchasedAt: new Date().toISOString() }
+    ];
+
+    setCurrentStudent(prev => (prev ? { ...prev, coins: nextCoins, inventory: nextInventory } : null));
+
+    try {
+      const res = await apiPurchaseShopItem(currentStudent.student_id, item, {
+        ...currentStudent,
+        coins: currentCoins,
+        inventory: currentStudent.inventory || []
+      });
+      return Boolean(res?.success);
+    } catch (e) {
+      console.warn('雲端購買同步異常:', e);
+      return true;
+    }
+  }, [currentStudent]);
+
+  /**
    * 更新每日任務（保留 _grimoire / _transfer_pin 等系統中繼欄位）
    */
   const updateDailyQuest = useCallback(async (dailyQuestData) => {
@@ -451,6 +481,7 @@ export const StudentProvider = ({ children }) => {
     avatarFrame: currentStudent?.avatar_frame || 'frame_slate',
     addCoins,
     spendCoins,
+    purchaseShopItem,
     addQuestPoints,
     updateInventory,
     updateDailyQuest,

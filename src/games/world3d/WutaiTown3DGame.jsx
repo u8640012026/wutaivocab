@@ -1,6 +1,9 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useStudent } from '../../context/StudentContext';
+import { formatStudentDisplayName, isTeacherRoleStudent } from '../../utils/studentIdHelper';
+import { isSuperuserSession, isTeacherSessionVerified } from '../../services/teacherAuthService';
+import { TeacherAuthModal } from '../../components/TeacherAuthModal';
 import { TOWN_LOCATIONS } from '../town/townData';
 import { useTownEconomy } from '../town/useTownEconomy';
 import { ShopModal } from '../town/ShopModal';
@@ -12,9 +15,14 @@ import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
 import { World3DCanvas } from './World3DCanvas';
 import { Town3DDialogueHud } from './Town3DDialogueHud';
+import { useTownMultiplayer } from './useTownMultiplayer';
+import { TEACHER_FURNITURE_CATALOG } from './teacherFurnitureCatalog';
+import { CLASS_QUEST_TEMPLATES } from './classQuestsCatalog';
 import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
-  Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen
+  Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
+  Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
+  ClipboardList, Clock, Volume2, X
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -22,10 +30,17 @@ const WORLD_REGISTRY = {
   wutai_school_indoor: WUTAI_SCHOOL_INDOOR
 };
 
+const formatCountdown = (sec) => {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+
 /**
- * Full-screen 3D Immersive Wutai Town Prototype (?view=town-3d).
- * Supports seamless Outdoor <-> Indoor classroom transitions, patrolling Principal,
- * interactive sitting at student desks, and 100% shared Town Economy & Dialogue HUD.
+ * Full-screen 3D Immersive Wutai Town (?view=town-3d).
+ * - 30-student / 50-total caps with lightweight waiting queue & 20-min idle eviction
+ * - 5-minute timed class quests (Supermarket textbook items) + Classroom Quest Wall
+ * - Verified Teacher controls & Superuser support
  */
 export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
   const { isDark, toggleTheme } = useTheme();
@@ -64,6 +79,14 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     return map;
   }, []);
 
+  const [isTeacherVerified, setIsTeacherVerified] = useState(() => isTeacherSessionVerified());
+  const [isSuperuser, setIsSuperuser] = useState(() => isSuperuserSession());
+  const [isTeacherAuthOpen, setIsTeacherAuthOpen] = useState(false);
+  const [isTeacherPanelOpen, setIsTeacherPanelOpen] = useState(false);
+  const [isQuestWallOpen, setIsQuestWallOpen] = useState(false);
+  const [selectedQuestTemplateId, setSelectedQuestTemplateId] = useState(CLASS_QUEST_TEMPLATES[0].id);
+  const [teacherBuildProp, setTeacherBuildProp] = useState(null);
+
   const [activeSceneId, setActiveSceneId] = useState('wutai');
   const [outdoorReturnSpawn, setOutdoorReturnSpawn] = useState(null);
   const [transitionBanner, setTransitionBanner] = useState(null);
@@ -71,6 +94,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
   const [seatedInfo, setSeatedInfo] = useState(null);
   const [standUpSignal, setStandUpSignal] = useState(0);
   const [chalkToast, setChalkToast] = useState(null);
+  const [kickBanner, setKickBanner] = useState(null);
 
   const [activeDialogueLocation, setActiveDialogueLocation] = useState(null);
   const [activeDialogueIsTeacher, setActiveDialogueIsTeacher] = useState(false);
@@ -91,6 +115,59 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
   const activeWorldManifest = WORLD_REGISTRY[activeSceneId] || WUTAI_3D_WORLD;
   const isIndoor = activeWorldManifest.sceneType === 'indoor';
 
+  const displayName = useMemo(() => {
+    if (!currentStudent) return '探索訪客';
+    return formatStudentDisplayName(currentStudent, 'zh-TW');
+  }, [currentStudent]);
+
+  const handleQuestBonusPoints = useCallback((pts) => {
+    if (addQuestPoints && pts > 0) {
+      addQuestPoints(pts);
+    }
+    soundEngine.win();
+    setChalkToast(`完成 5 分鐘課堂任務！獲得探索積分 +${pts}！`);
+    setTimeout(() => setChalkToast(null), 4000);
+  }, [addQuestPoints]);
+
+  const handleKickedOut = useCallback((msg) => {
+    setKickBanner(msg || '你已被暫時移出 3D 課堂小鎮');
+    setTimeout(() => {
+      onSwitchTo2D?.();
+    }, 2800);
+  }, [onSwitchTo2D]);
+
+  const {
+    wsStatus,
+    rejectionReason,
+    queueInfo,
+    remotePlayers,
+    furniture,
+    activeQuest,
+    questSecondsLeft,
+    myQuestStatus,
+    lockClass,
+    isSim30Active,
+    setIsSim30Active,
+    sendMove,
+    sendSceneChange,
+    sendSeatClaim,
+    sendSeatRelease,
+    issueClassQuest,
+    endClassQuest,
+    notifyBoughtItem,
+    submitClassQuest,
+    placeFurniture,
+    removeFurniture,
+    kickPlayer,
+    toggleClassLock
+  } = useTownMultiplayer({
+    studentId: currentStudent?.student_id || '999999',
+    displayName,
+    isTeacherVerified,
+    onQuestBonusPoints: handleQuestBonusPoints,
+    onKickedOut: handleKickedOut
+  });
+
   const handleEnterIndoor = useCallback((indoorWorldId, exitSpawn) => {
     if (transitionLockRef.current || !WORLD_REGISTRY[indoorWorldId]) return;
     transitionLockRef.current = true;
@@ -100,14 +177,16 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     setTransitionBanner(`🏫 走進 ${WORLD_REGISTRY[indoorWorldId].titleZh}...`);
 
     setTimeout(() => {
+      const target = WORLD_REGISTRY[indoorWorldId];
       setActiveSceneId(indoorWorldId);
       setSeatedInfo(null);
+      sendSceneChange(indoorWorldId, target.spawnPoint[0], target.spawnPoint[1], Math.PI);
       setTimeout(() => {
         setTransitionBanner(null);
         transitionLockRef.current = false;
       }, 280);
     }, 220);
-  }, []);
+  }, [sendSceneChange]);
 
   const handleExitIndoor = useCallback(() => {
     if (transitionLockRef.current) return;
@@ -119,12 +198,28 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     setTimeout(() => {
       setActiveSceneId('wutai');
       setSeatedInfo(null);
+      const ex = outdoorReturnSpawn || { x: 0, z: -6.2, yaw: 0 };
+      sendSceneChange('wutai', ex.x, ex.z, ex.yaw);
       setTimeout(() => {
         setTransitionBanner(null);
         transitionLockRef.current = false;
       }, 280);
     }, 220);
-  }, []);
+  }, [outdoorReturnSpawn, sendSceneChange]);
+
+  const handleSeatChange = useCallback((seat) => {
+    setSeatedInfo(seat);
+    if (seat) {
+      sendSeatClaim(seat);
+    } else {
+      sendSeatRelease();
+    }
+  }, [sendSeatClaim, sendSeatRelease]);
+
+  const handlePositionUpdate = useCallback((pos) => {
+    setRadarPos(pos);
+    sendMove(pos.x, pos.z, pos.yaw, activeSceneId);
+  }, [sendMove, activeSceneId]);
 
   const handleOpenLocation = useCallback((locId) => {
     const loc = locationsById[locId];
@@ -148,11 +243,10 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     if (!textEn) return;
     soundEngine.click();
     speakEnglish(textEn, 'school');
-    setChalkToast(textEn);
+    setChalkToast(`🖤 黑板朗讀："${textEn}"`);
     setTimeout(() => setChalkToast(null), 3200);
   }, []);
 
-  // Keyboard shortcut V to toggle 1st/3rd person view
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key.toLowerCase() === 'v' && !activeDialogueLocation) {
@@ -163,7 +257,6 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeDialogueLocation]);
 
-  // BGM synchronization (plays school classroom BGM automatically when indoors)
   useEffect(() => {
     if (!isTownBgmActive) {
       soundEngine.stopSceneBgm();
@@ -229,6 +322,27 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     setJoystickKnob({ x: 0, y: 0 });
   };
 
+  const studentCountInTown = remotePlayers.filter((p) => !p.isVerifiedTeacher).length + (isTeacherVerified ? 0 : 1);
+  const totalCountInTown = remotePlayers.length + 1;
+  const teacherClassCode = currentStudent?.grade && !isTeacherRoleStudent(currentStudent)
+    ? `${String(currentStudent.grade).padStart(2, '0')}${String(currentStudent.class || '01').padStart(2, '0')}`
+    : '0301';
+
+  const questProgressSummary = useMemo(() => {
+    const all = [
+      { id: 'self', displayName, questStatus: myQuestStatus, isVerifiedTeacher: isTeacherVerified },
+      ...remotePlayers
+    ].filter((p) => !p.isVerifiedTeacher);
+    const completed = all.filter((p) => p.questStatus === 'completed');
+    const bought = all.filter((p) => p.questStatus === 'bought_apple');
+    return { all, completed, bought };
+  }, [remotePlayers, displayName, myQuestStatus, isTeacherVerified]);
+
+  const activeQuestMeta = useMemo(() => {
+    if (!activeQuest) return null;
+    return CLASS_QUEST_TEMPLATES.find((q) => q.targetItemId === activeQuest.targetItemId) || CLASS_QUEST_TEMPLATES[0];
+  }, [activeQuest]);
+
   return (
     <div className="relative w-full h-[100dvh] bg-slate-950 overflow-hidden select-none">
       {/* ── 3D WebGL Town / Classroom World ── */}
@@ -245,18 +359,23 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         teleportRequest={teleportRequest}
         standUpSignal={standUpSignal}
         joystickRef={joystickRef}
+        remotePlayers={remotePlayers}
+        placedFurniture={furniture}
+        teacherBuildProp={isTeacherVerified ? teacherBuildProp : null}
+        onPlaceFurniture={placeFurniture}
+        onRemoveFurniture={removeFurniture}
         onInteractLocation={handleOpenLocation}
         onEnterIndoor={handleEnterIndoor}
         onExitIndoor={handleExitIndoor}
         onBlackboardSpeak={handleBlackboardSpeak}
-        onSeatChange={setSeatedInfo}
-        onPositionUpdate={setRadarPos}
+        onOpenQuestWall={() => setIsQuestWallOpen(true)}
+        onSeatChange={handleSeatChange}
+        onPositionUpdate={handlePositionUpdate}
       />
 
       {/* ── Top Floating Glass HUD ── */}
       <div className="absolute top-2 left-2 right-2 sm:top-3 sm:left-4 sm:right-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
-        {/* Left: Back + Title + Indoor Exit / 2D Switch */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
           <button
             onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onBack?.(); }}
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
@@ -265,24 +384,46 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             <span className="hidden sm:inline">回學習宇宙</span>
           </button>
 
-          <div className="px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg">
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg">
             <span>{isIndoor ? '🏫' : '🏔️'}</span>
             <span>{isIndoor ? activeWorldManifest.titleZh : '霧臺小鎮 3D'}</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-300 border border-emerald-400/40 font-mono">
-              {isIndoor ? '室內' : 'BETA'}
+            <span
+              title={`學生 ${studentCountInTown}/30・全鎮總人數 ${totalCountInTown}/50`}
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono flex items-center gap-1 ${
+                wsStatus === 'connected'
+                  ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/40'
+                  : isSim30Active
+                  ? 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
+                  : 'bg-white/10 text-slate-300'
+              }`}
+            >
+              <Users className="w-3 h-3" />
+              <span>{studentCountInTown}/30</span>
             </span>
           </div>
 
-          {isIndoor ? (
-            <button
-              onClick={handleExitIndoor}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-              title="走出教室回到街道"
-            >
-              <DoorOpen className="w-3.5 h-3.5" />
-              <span>回街道</span>
-            </button>
-          ) : onSwitchTo2D && (
+          {isIndoor && (
+            <>
+              <button
+                onClick={handleExitIndoor}
+                className="px-2.5 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                title="走出教室回到街道"
+              >
+                <DoorOpen className="w-3.5 h-3.5" />
+                <span>回街道</span>
+              </button>
+              <button
+                onClick={() => setIsQuestWallOpen(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-teal-600/85 hover:bg-teal-500 text-white text-xs font-black backdrop-blur-md border border-teal-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                title="查看教室任務牆（全班即時進度）"
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">任務牆</span>
+              </button>
+            </>
+          )}
+
+          {!isIndoor && onSwitchTo2D && (
             <button
               onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onSwitchTo2D(); }}
               className="hidden md:flex px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-slate-100 text-xs font-black backdrop-blur-md border border-white/20 items-center gap-1 shadow cursor-pointer"
@@ -294,8 +435,31 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           )}
         </div>
 
-        {/* Right: Camera Toggle, Compass Teleport, Quests, Backpack, Day/Night, BGM, Gold */}
         <div className="flex items-center gap-1.5 pointer-events-auto flex-wrap justify-end">
+          {isTeacherVerified ? (
+            <button
+              onClick={() => setIsTeacherPanelOpen((p) => !p)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
+                isTeacherPanelOpen || teacherBuildProp
+                  ? 'bg-amber-500 border-amber-200 text-white'
+                  : 'bg-amber-600/85 hover:bg-amber-500 border-amber-300/40 text-white'
+              }`}
+              title="教師課堂控台（擺設、5分鐘任務、踢出/鎖定）"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{isSuperuser ? '超級控台' : '教師控台'}</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => setIsTeacherAuthOpen(true)}
+              className="px-2 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 text-xs font-black backdrop-blur-md border border-amber-400/30 flex items-center gap-1 shadow-lg cursor-pointer"
+              title="輸入教師後台密碼以解鎖教師控台"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">教師驗證</span>
+            </button>
+          )}
+
           <button
             onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
             className={`px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 transition-all ${
@@ -323,10 +487,10 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           <button
             onClick={() => setIsQuestBoardOpen(true)}
             className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-600/85 hover:bg-indigo-500 text-white text-xs font-black backdrop-blur-md border border-indigo-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
-            title="每日任務欄"
+            title="每日個人探索任務"
           >
             <ScrollText className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">任務</span>
+            <span className="hidden lg:inline">每日</span>
           </button>
 
           <button
@@ -367,6 +531,290 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         </div>
       </div>
 
+      {/* ── Live 5-Minute Class Quest Banner (Personal Checklist + Countdown) ── */}
+      {activeQuest && !activeDialogueLocation && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-25 px-3.5 sm:px-4 py-2 rounded-2xl bg-slate-900/90 backdrop-blur-md border-2 border-amber-400/60 text-white shadow-xl flex items-center gap-3 max-w-[94vw]">
+          <span className="text-xl shrink-0">{activeQuestMeta?.icon || '🍎'}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs sm:text-sm font-black text-amber-300 truncate">
+                {activeQuest.title}
+              </span>
+              <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-black flex items-center gap-1 ${
+                questSecondsLeft <= 60 ? 'bg-rose-500 text-white animate-pulse' : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+              }`}>
+                <Clock className="w-3 h-3" />
+                <span>{formatCountdown(questSecondsLeft)}</span>
+              </span>
+            </div>
+            <div className="text-[11px] font-bold text-slate-200 flex items-center gap-2 flex-wrap mt-0.5">
+              <span>
+                {myQuestStatus === 'completed'
+                  ? '✅ 已完成本輪 5 分鐘任務！'
+                  : myQuestStatus === 'bought_apple'
+                  ? (isIndoor ? '已回教室！點右側按鈕（或回座位）交任務' : '🛒 已買到物品！請於倒數前走回霧臺國小教室交差')
+                  : (isIndoor ? '1. 走出教室 → 2. 於 3D 黑熊超市購買目標物 → 3. 回教室交差' : '請前往「黑熊超市」於 3D 商店購買指定商品')}
+              </span>
+              {activeQuest.sentenceEn && (
+                <button
+                  onClick={() => speakEnglish(activeQuest.sentenceEn, 'school')}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 text-[10px] cursor-pointer"
+                  title="朗讀課本例句"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  <span>{activeQuest.sentenceEn}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {myQuestStatus === 'bought_apple' && isIndoor && (
+            <button
+              onClick={submitClassQuest}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer animate-pulse"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>交回任務 (+5分)</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ── Verified Teacher Build Mode Indicator ── */}
+      {isTeacherVerified && teacherBuildProp && (
+        <div className="absolute top-32 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-amber-500/95 text-white text-xs font-black shadow-xl flex items-center gap-2">
+          <Hammer className="w-3.5 h-3.5" />
+          <span>擺設模式：點擊地面放置「{TEACHER_FURNITURE_CATALOG.find(f => f.id === teacherBuildProp)?.nameZh}」，點擊已擺物件可移除</span>
+          <button
+            onClick={() => setTeacherBuildProp(null)}
+            className="px-2 py-0.5 rounded-full bg-black/30 hover:bg-black/50 text-[11px] cursor-pointer"
+          >
+            完成
+          </button>
+        </div>
+      )}
+
+      {/* ── Verified Teacher Classroom Control Drawer ── */}
+      {isTeacherVerified && isTeacherPanelOpen && (
+        <div className="absolute top-16 right-3 sm:right-4 z-30 w-80 max-w-[92vw] rounded-2xl bg-slate-900/95 backdrop-blur-xl border-2 border-amber-400/50 p-3.5 shadow-2xl text-white space-y-3 animate-fadeIn max-h-[78vh] overflow-y-auto">
+          <div className="flex items-center justify-between pb-2 border-b border-white/10">
+            <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" />
+              <span>{isSuperuser ? '超級管理者 3D 控台' : '教師 3D 課堂控台 (已驗證)'}</span>
+            </span>
+            <button onClick={() => setIsTeacherPanelOpen(false)} className="text-xs text-slate-400 hover:text-white cursor-pointer">
+              ✕
+            </button>
+          </div>
+
+          {/* 1. 5-Minute Supermarket Textbook Quest Dispatch */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-black text-slate-300">1. 派發 5 分鐘限時任務（全場廣播）</div>
+            <select
+              value={selectedQuestTemplateId}
+              onChange={(e) => setSelectedQuestTemplateId(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-slate-800 border border-white/20 text-xs font-bold text-white"
+            >
+              {CLASS_QUEST_TEMPLATES.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.icon} {q.wordEn}（{q.price} 金幣）
+                </option>
+              ))}
+            </select>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => {
+                  const tpl = CLASS_QUEST_TEMPLATES.find((q) => q.id === selectedQuestTemplateId) || CLASS_QUEST_TEMPLATES[0];
+                  issueClassQuest(tpl);
+                }}
+                className="flex-1 py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer active:scale-95"
+              >
+                ⏱️ 派發 5 分鐘任務
+              </button>
+              {activeQuest && (
+                <button
+                  onClick={endClassQuest}
+                  className="py-2 px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-black cursor-pointer"
+                >
+                  提早結束
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Teacher-Only Whitelisted Furniture Builder */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-black text-slate-300 flex items-center justify-between">
+              <span>2. 教師建置物品（點選後點擊地面）</span>
+              {teacherBuildProp && (
+                <button onClick={() => setTeacherBuildProp(null)} className="text-amber-300 underline cursor-pointer">
+                  取消擺設
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {TEACHER_FURNITURE_CATALOG.map((item) => {
+                const active = teacherBuildProp === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setTeacherBuildProp(active ? null : item.id)}
+                    className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      active
+                        ? 'bg-amber-500 border-amber-200 text-white'
+                        : 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-200'
+                    }`}
+                  >
+                    <div className="text-base">{item.icon}</div>
+                    <div className="text-[10px] font-black truncate">{item.nameZh}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Room Lock & 30-Bot Stress Test */}
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+            <button
+              onClick={() => toggleClassLock(lockClass ? null : teacherClassCode)}
+              className={`flex-1 py-1.5 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 border cursor-pointer ${
+                lockClass
+                  ? 'bg-rose-600/80 border-rose-300 text-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
+              }`}
+            >
+              {lockClass ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+              <span>{lockClass ? `已鎖定 (${lockClass})` : '鎖定本班進入'}</span>
+            </button>
+
+            <button
+              onClick={() => setIsSim30Active((v) => !v)}
+              className={`flex-1 py-1.5 px-2 rounded-xl text-[11px] font-black border cursor-pointer ${
+                isSim30Active
+                  ? 'bg-emerald-600 border-emerald-300 text-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
+              }`}
+            >
+              {isSim30Active ? '🧪 關閉 30 人模擬' : '🧪 模擬 30 人測試'}
+            </button>
+          </div>
+
+          {/* 4. Live Roster & Kick */}
+          <div className="space-y-1 pt-1 border-t border-white/10">
+            <div className="text-[11px] font-black text-slate-300 flex items-center justify-between">
+              <span>3. 小鎮在線名單（學生 {studentCountInTown}/30・總計 {totalCountInTown}/50）</span>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+              {remotePlayers.length === 0 ? (
+                <div className="text-[11px] text-slate-400 py-1">目前無其他在線成員（可按「模擬 30 人測試」預覽）</div>
+              ) : (
+                remotePlayers.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/5 text-[11px]">
+                    <div className="min-w-0 flex-1 truncate">
+                      <span className="font-black text-white">{p.displayName}</span>
+                      <span className="ml-1.5 text-[10px] text-emerald-300">
+                        {p.sceneId === 'wutai_school_indoor' ? (p.seatId ? `🪑${p.seatId.replace('desk_', '')}` : '🏫教室') : '🏔️室外'}
+                      </span>
+                      {p.questStatus === 'bought_apple' && <span className="ml-1">{activeQuestMeta?.icon || '🍎'}</span>}
+                      {p.questStatus === 'completed' && <span className="ml-1">✅</span>}
+                    </div>
+                    {(!p.isVerifiedTeacher || isSuperuser) && (
+                      <button
+                        onClick={() => kickPlayer(p.id)}
+                        className="p-1 rounded bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white cursor-pointer"
+                        title="踢出 15 分鐘"
+                      >
+                        <UserX className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Classroom Quest Wall Modal (Public Class Progress Board) ── */}
+      {isQuestWallOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border-2 border-emerald-400/50 p-5 text-white shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="text-base font-black font-heading">教室全班任務牆</h3>
+                  <p className="text-[11px] text-slate-400 font-bold">
+                    僅採認 5 分鐘限時內於 3D 實境商店購買並回教室交件之紀錄
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsQuestWallOpen(false)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activeQuest ? (
+              <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-black text-amber-300">
+                    {activeQuestMeta?.icon || '🍎'} {activeQuest.title}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/30 font-mono text-xs font-black text-amber-200">
+                    剩 {formatCountdown(questSecondsLeft)}
+                  </span>
+                </div>
+                {activeQuest.sentenceEn && (
+                  <button
+                    onClick={() => speakEnglish(activeQuest.sentenceEn, 'school')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-xs font-bold cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>課本句型："{activeQuest.sentenceEn}"</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-slate-300 font-bold">
+                目前沒有進行中的 5 分鐘限時任務，等待老師從控台派發！
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-black text-slate-300">
+                <span>全班進度統計</span>
+                <span>
+                  已完成 {questProgressSummary.completed.length} / {questProgressSummary.all.length} 人
+                  （已購得待交件 {questProgressSummary.bought.length} 人）
+                </span>
+              </div>
+              <div className="max-h-56 overflow-y-auto grid grid-cols-2 gap-1.5 pr-1">
+                {questProgressSummary.all.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                      p.questStatus === 'completed'
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                        : p.questStatus === 'bought_apple'
+                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        : 'bg-white/5 border-white/10 text-slate-300'
+                    }`}
+                  >
+                    <span className="truncate">{p.displayName}</span>
+                    <span className="shrink-0 ml-1">
+                      {p.questStatus === 'completed' ? '✅' : p.questStatus === 'bought_apple' ? (activeQuestMeta?.icon || '🍎') : '⏳'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Outdoor Mini Radar ── */}
       {!isIndoor && !activeDialogueLocation && (
         <div className="hidden sm:block absolute top-16 left-4 z-20 w-28 h-28 rounded-2xl bg-slate-900/65 backdrop-blur-md border border-white/20 shadow-xl p-1.5 pointer-events-none">
@@ -396,10 +844,13 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         </div>
       )}
 
-      {/* ── Seated Stand-Up Pill (when sitting at a classroom desk) ── */}
+      {/* ── Seated Stand-Up Pill + Personal Seat Checklist ── */}
       {seatedInfo && !activeDialogueLocation && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900/85 backdrop-blur-md border border-sky-400/50 text-white shadow-xl">
-          <span className="text-xs font-black text-sky-300">💺 已入座：{seatedInfo.label}</span>
+          <span className="text-xs font-black text-sky-300">
+            💺 {seatedInfo.label}
+            {activeQuest && `・${myQuestStatus === 'completed' ? '✅ 任務已完成' : myQuestStatus === 'bought_apple' ? '🛒 可立即交任務' : '⏳ 等待出發'}`}
+          </span>
           <button
             onClick={() => setStandUpSignal((s) => s + 1)}
             className="px-2.5 py-1 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-xs font-black cursor-pointer active:scale-95"
@@ -456,7 +907,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         </div>
       )}
 
-      {/* ── Bottom Controls (Virtual Joystick + Hint Bar) ── */}
+      {/* ── Bottom Controls ── */}
       {!activeDialogueLocation && (
         <>
           <div
@@ -482,7 +933,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             {isIndoor ? (
               <>
                 <span>💺 點課桌椅入座</span>
-                <span>🖤 點黑板聽英語</span>
+                <span>📋 點右牆看任務牆</span>
               </>
             ) : (
               <span>👁️ V 切第一視角</span>
@@ -523,7 +974,52 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         />
       )}
 
-      {/* ── Scene Transition Fade Curtain ── */}
+      {/* ── Waiting Queue / Kick / Idle / Rejection Overlays ── */}
+      {(kickBanner || rejectionReason) && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
+          <div className="max-w-md w-full p-6 rounded-3xl bg-slate-900 border border-amber-400/50 shadow-2xl space-y-3">
+            <div className="text-3xl">
+              {rejectionReason === 'room_full' || rejectionReason === 'total_full' ? '⏳' : '🚫'}
+            </div>
+            <h3 className="text-lg font-black">
+              {kickBanner
+                ? kickBanner
+                : rejectionReason === 'room_full'
+                ? '3D 小鎮目前學生已達 30 人上限 — 排隊等候中'
+                : rejectionReason === 'total_full'
+                ? '3D 小鎮總連線已達 50 人上限 — 排隊等候中'
+                : rejectionReason === 'idle_timeout'
+                ? '超過 20 分鐘未動作，已自動移出小鎮'
+                : '目前無法進入 3D 小鎮'}
+            </h3>
+
+            {(rejectionReason === 'room_full' || rejectionReason === 'total_full') && (
+              <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs font-bold text-amber-200 space-y-1">
+                <div>目前排隊順位：第 <span className="text-base font-black text-white">{queueInfo?.position || 1}</span> 位（共 {queueInfo?.queueLength || 1} 人排隊）</div>
+                <div className="text-[11px] text-slate-300">
+                  目前在線：學生 {queueInfo?.studentCount ?? 30}/30・每 12 秒自動檢查空位，有同學離開會依序自動進入！
+                </div>
+              </div>
+            )}
+
+            {rejectionReason === 'class_locked' && (
+              <p className="text-xs text-slate-300 font-bold">
+                目前為教師上課鎖定時間，僅限指定班級同學進入。
+              </p>
+            )}
+
+            {onSwitchTo2D && (
+              <button
+                onClick={onSwitchTo2D}
+                className="w-full px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black cursor-pointer"
+              >
+                先切換回 2D 霧臺小鎮探索
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {transitionBanner && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center text-white animate-fadeIn pointer-events-auto">
           <div className="text-lg sm:text-xl font-black font-heading animate-pulse">
@@ -532,14 +1028,12 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         </div>
       )}
 
-      {/* ── Blackboard Chalk Speech Toast ── */}
       {chalkToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl bg-emerald-900/90 border border-emerald-400/50 text-white text-xs sm:text-sm font-black shadow-xl backdrop-blur-md">
-          🖤 黑板朗讀："{chalkToast}"
+        <div className="fixed top-28 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl bg-emerald-900/90 border border-emerald-400/50 text-white text-xs sm:text-sm font-black shadow-xl backdrop-blur-md">
+          {chalkToast}
         </div>
       )}
 
-      {/* ── Reward Toasts ── */}
       {townDialogueToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-indigo-600 text-white flex items-center gap-3 shadow-2xl animate-bounce border border-white/40 max-w-[90vw]">
           <span className="text-2xl">{townDialogueToast.icon}</span>
@@ -568,6 +1062,9 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           locationId={activeShopLocationId}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
+          onPurchaseSuccess={(item) => {
+            notifyBoughtItem(item);
+          }}
         />
       )}
 
@@ -585,6 +1082,17 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           }}
         />
       )}
+
+      <TeacherAuthModal
+        isOpen={isTeacherAuthOpen}
+        onClose={() => setIsTeacherAuthOpen(false)}
+        onSuccess={() => {
+          setIsTeacherAuthOpen(false);
+          setIsTeacherVerified(true);
+          setIsSuperuser(isSuperuserSession());
+          setIsTeacherPanelOpen(true);
+        }}
+      />
     </div>
   );
 };

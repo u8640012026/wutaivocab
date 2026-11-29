@@ -10,6 +10,8 @@ import {
   disposeObject3D
 } from './townBuilders3D';
 import { buildClassroomInterior } from './classroomBuilders3D';
+import { RemotePlayerPool } from './remotePlayers3D';
+import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
 
 const toExitSpawn = (b) => ({
   x: b.exitSpawnPoint[0],
@@ -40,11 +42,17 @@ export const World3DCanvas = ({
   teleportRequest = null,
   standUpSignal = 0,
   joystickRef,
+  remotePlayers = [],
+  placedFurniture = [],
+  teacherBuildProp = null,
+  onPlaceFurniture,
+  onRemoveFurniture,
   onNearestLocationChange,
   onInteractLocation,
   onEnterIndoor,
   onExitIndoor,
   onBlackboardSpeak,
+  onOpenQuestWall,
   onSeatChange,
   onPositionUpdate
 }) => {
@@ -53,17 +61,25 @@ export const World3DCanvas = ({
   const [nearestAction, setNearestAction] = useState(null); // { type: 'npc'|'enter'|'exit'|'seat', id, label }
 
   const isIndoor = worldManifest.sceneType === 'indoor';
+  const remotePoolRef = useRef(null);
+  const furnitureGroupRef = useRef(null);
+  const furnitureMeshesRef = useRef([]);
+  const occupiedSeatsRef = useRef(new Set());
 
   const propsRef = useRef({});
   propsRef.current = {
     cameraMode,
     isDialogueOpen,
     activeLocationId,
+    teacherBuildProp,
+    onPlaceFurniture,
+    onRemoveFurniture,
     onNearestLocationChange,
     onInteractLocation,
     onEnterIndoor,
     onExitIndoor,
     onBlackboardSpeak,
+    onOpenQuestWall,
     onSeatChange,
     onPositionUpdate
   };
@@ -122,6 +138,42 @@ export const World3DCanvas = ({
     }
   }, [isDark]);
 
+  // Sync 30-player remote avatar pool & seat occupancy without recreating WebGL context
+  useEffect(() => {
+    const occ = new Set();
+    remotePlayers.forEach((p) => {
+      if (p.sceneId === 'wutai_school_indoor' && p.seatId) {
+        occ.add(p.seatId);
+      }
+    });
+    occupiedSeatsRef.current = occ;
+    if (remotePoolRef.current) {
+      remotePoolRef.current.sync(remotePlayers, worldManifest.worldId);
+    }
+  }, [remotePlayers, worldManifest.worldId]);
+
+  // Sync teacher-placed white-listed furniture props
+  useEffect(() => {
+    const fGroup = furnitureGroupRef.current;
+    if (!fGroup) return;
+    while (fGroup.children.length > 0) {
+      const child = fGroup.children[0];
+      fGroup.remove(child);
+      disposeObject3D(child);
+    }
+    const nextMeshes = [];
+    placedFurniture
+      .filter((item) => item.sceneId === worldManifest.worldId)
+      .forEach((item) => {
+        const meshGroup = buildTeacherFurnitureMesh(item);
+        fGroup.add(meshGroup);
+        meshGroup.traverse((obj) => {
+          if (obj.isMesh) nextMeshes.push(obj);
+        });
+      });
+    furnitureMeshesRef.current = nextMeshes;
+  }, [placedFurniture, worldManifest.worldId]);
+
   // Quick Teleport (outdoor landmarks)
   useEffect(() => {
     if (!teleportRequest || worldManifest.sceneType === 'indoor') return;
@@ -146,6 +198,11 @@ export const World3DCanvas = ({
     const st = playerStateRef.current;
     st.seatedSeat = null;
     propsRef.current.onSeatChange?.(null);
+
+    if (lbl.actionType === 'quest_wall') {
+      propsRef.current.onOpenQuestWall?.();
+      return;
+    }
 
     if (lbl.actionType === 'exit_indoor') {
       const ex = worldManifest.exitDoor;
@@ -268,6 +325,13 @@ export const World3DCanvas = ({
     });
     scene.add(playerMesh);
 
+    // Remote Players & Teacher-Placed Furniture Groups
+    const remotePool = new RemotePlayerPool(scene);
+    remotePoolRef.current = remotePool;
+    const furnitureGroup = new THREE.Group();
+    scene.add(furnitureGroup);
+    furnitureGroupRef.current = furnitureGroup;
+
     // Tap-to-move destination indicator ring
     const destRingGeo = new THREE.RingGeometry(0.32, 0.5, 24);
     destRingGeo.rotateX(-Math.PI / 2);
@@ -380,13 +444,24 @@ export const World3DCanvas = ({
           -((e.clientY - rect.top) / rect.height) * 2 + 1
         );
         raycaster.setFromCamera(ndc, camera);
-        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        const allTargets = [...clickableMeshes, ...furnitureMeshesRef.current];
+        const hits = raycaster.intersectObjects(allTargets, false);
         if (hits.length > 0) {
           const hit = hits[0];
           const ud = hit.object.userData || {};
 
+          if (ud.placedFurnitureId && propsRef.current.teacherBuildProp) {
+            propsRef.current.onRemoveFurniture?.(ud.placedFurnitureId);
+            return;
+          }
+
           if (ud.actionType === 'blackboard') {
             propsRef.current.onBlackboardSpeak?.(ud.textEn);
+            return;
+          }
+
+          if (ud.actionType === 'quest_wall') {
+            propsRef.current.onOpenQuestWall?.();
             return;
           }
 
@@ -406,25 +481,29 @@ export const World3DCanvas = ({
             return;
           }
 
-          if (ud.seatId && indoorCtx) {
-            const seat = indoorCtx.seats.find((s) => s.id === ud.seatId);
-            if (seat) {
-              const st = playerStateRef.current;
-              if (Math.hypot(st.x - seat.position[0], st.z - seat.position[1]) <= 2.2) {
-                st.seatedSeat = seat;
-                st.targetPoint = null;
-                propsRef.current.onSeatChange?.(seat);
-              } else {
-                st.seatedSeat = null;
-                propsRef.current.onSeatChange?.(null);
-                st.targetPoint = {
-                  x: seat.position[0],
-                  z: seat.position[1] + 0.25,
-                  autoSeat: seat
-                };
-              }
+          const resolvedSeat = (ud.instancedSeatMap && typeof hit.instanceId === 'number')
+            ? ud.instancedSeatMap[hit.instanceId]
+            : (ud.seatId && indoorCtx ? indoorCtx.seats.find((s) => s.id === ud.seatId) : null);
+
+          if (resolvedSeat) {
+            if (occupiedSeatsRef.current.has(resolvedSeat.id)) {
               return;
             }
+            const st = playerStateRef.current;
+            if (Math.hypot(st.x - resolvedSeat.position[0], st.z - resolvedSeat.position[1]) <= 2.4) {
+              st.seatedSeat = resolvedSeat;
+              st.targetPoint = null;
+              propsRef.current.onSeatChange?.(resolvedSeat);
+            } else {
+              st.seatedSeat = null;
+              propsRef.current.onSeatChange?.(null);
+              st.targetPoint = {
+                x: resolvedSeat.position[0],
+                z: resolvedSeat.position[1] + 0.25,
+                autoSeat: resolvedSeat
+              };
+            }
+            return;
           }
 
           if (ud.locationId) {
@@ -457,8 +536,14 @@ export const World3DCanvas = ({
             }
           }
 
-          // Walk to clicked floor/ground point
+          // Teacher Build Mode: click floor to place selected prop
           const pt = hit.point;
+          if (propsRef.current.teacherBuildProp) {
+            propsRef.current.onPlaceFurniture?.(propsRef.current.teacherBuildProp, worldManifest.worldId, pt.x, pt.z);
+            return;
+          }
+
+          // Walk to clicked floor/ground point
           playerStateRef.current.seatedSeat = null;
           propsRef.current.onSeatChange?.(null);
 
@@ -630,8 +715,10 @@ export const World3DCanvas = ({
               const b = tp.autoEnterBuilding;
               propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
             } else if (tp.autoSeat) {
-              st.seatedSeat = tp.autoSeat;
-              propsRef.current.onSeatChange?.(tp.autoSeat);
+              if (!occupiedSeatsRef.current.has(tp.autoSeat.id)) {
+                st.seatedSeat = tp.autoSeat;
+                propsRef.current.onSeatChange?.(tp.autoSeat);
+              }
             } else if (tp.autoInteractLocationId) {
               propsRef.current.onInteractLocation?.(tp.autoInteractLocationId);
             }
@@ -767,6 +854,7 @@ export const World3DCanvas = ({
         let closestSeatDist = Infinity;
         if (!st.seatedSeat) {
           indoorCtx.seats.forEach((seat) => {
+            if (occupiedSeatsRef.current.has(seat.id)) return;
             const sd = Math.hypot(st.x - seat.position[0], st.z - seat.position[1]);
             if (sd <= 1.35 && sd < closestSeatDist) {
               closestSeatDist = sd;
@@ -879,6 +967,9 @@ export const World3DCanvas = ({
         camLookAtPos.set(px, 1.35, pz);
       }
 
+      // Interpolate 30-player remote avatars
+      remotePool.update(dt, st.x, st.z, worldManifest.sceneType === 'indoor');
+
       const camSmooth = mode === 'first' && !inDialogue ? 1 : Math.min(1, dt * 8.5);
       currentCamPos.lerp(camTargetPos, camSmooth);
       currentLookAt.lerp(camLookAtPos, camSmooth);
@@ -925,6 +1016,17 @@ export const World3DCanvas = ({
             isNearby: exDist <= ex.triggerRadius,
             actionHint: 'E 出去'
           });
+
+          const qw = worldManifest.bulletinBoard;
+          if (qw) {
+            pushLabel(qw.position[0] - 0.3, qw.position[1] + 1.15, qw.position[2], {
+              id: 'quest_wall',
+              actionType: 'quest_wall',
+              nameZh: '全班任務牆',
+              avatar: '📋',
+              isNearby: false
+            });
+          }
         } else {
           npcEntries.forEach((entry) => {
             const [nx, nz] = entry.cfg.npcPosition;
@@ -945,7 +1047,7 @@ export const World3DCanvas = ({
 
         setProjectedLabels(nextLabels);
         setNearestAction(nextNearestAction);
-        propsRef.current.onPositionUpdate?.({ x: st.x, z: st.z, yaw: st.camYaw });
+        propsRef.current.onPositionUpdate?.({ x: st.x, z: st.z, yaw: st.yaw, camYaw: st.camYaw });
       }
     };
 
@@ -960,6 +1062,10 @@ export const World3DCanvas = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       domEl.removeEventListener('wheel', handleWheel);
+      remotePool.dispose();
+      remotePoolRef.current = null;
+      furnitureGroupRef.current = null;
+      furnitureMeshesRef.current = [];
       disposeObject3D(scene);
       renderer.dispose();
       if (domEl.parentNode === container) {

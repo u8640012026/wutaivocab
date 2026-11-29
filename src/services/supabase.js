@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { containsProfanity } from './profanityFilter';
 import { getCurrentSemesterId, checkAndApplySemesterReset } from '../utils/semesterHelper';
-import { parseStudentId, isGuestStudent } from '../utils/studentIdHelper';
+import { parseStudentId, isGuestStudent, isNonRegularStudent } from '../utils/studentIdHelper';
 import {
   registerGrimoireCloudSync,
   replaceLocalGrimoire,
@@ -1073,6 +1073,46 @@ export const updateStudentInventory = async (studentId, newInventory) => {
 };
 
 /**
+ * 單筆交易同步扣金幣與寫入背包（徹底消除分兩次寫入被 Math.max 補回的競態問題）
+ */
+export const purchaseStudentShopItem = async (studentId, item, fallbackProfile = null) => {
+  if (!studentId || !item || typeof item.price !== 'number') return { success: false, error: '無效商品' };
+
+  const current = (await fetchStudentProfile(studentId)) || fallbackProfile || {
+    student_id: studentId,
+    grade: studentId.substring(0, 2),
+    class: studentId.substring(2, 4),
+    seat: studentId.substring(4, 6),
+    nickname: '好學生',
+    coins: 0,
+    quest_points: 0,
+    inventory: [],
+    daily_quest: {}
+  };
+
+  const currentCoins = Number(current.coins) || 0;
+  if (currentCoins < item.price) {
+    return { success: false, error: '金幣不足' };
+  }
+
+  const nextCoins = currentCoins - item.price;
+  const nextInventory = [
+    ...(Array.isArray(current.inventory) ? current.inventory : []),
+    { ...item, purchasedAt: new Date().toISOString() }
+  ];
+
+  const updated = {
+    ...current,
+    coins: nextCoins,
+    inventory: nextInventory,
+    updated_at: new Date().toISOString()
+  };
+
+  const saved = await upsertStudentProfile(updated);
+  return { success: true, profile: saved || updated, coins: nextCoins, inventory: nextInventory };
+};
+
+/**
  * 更新每日任務狀態 (Daily Quest)
  */
 export const updateStudentDailyQuest = async (studentId, dailyQuestData) => {
@@ -1106,7 +1146,7 @@ export const updateStudentDailyQuest = async (studentId, dailyQuestData) => {
  */
 export const syncStudentGrimoireToCloud = async (studentId, grimoireData = {}, grimoireHistory = []) => {
   const sid = String(studentId || '');
-  if (!sid || sid.length !== 6 || isGuestStudent(sid)) return null;
+  if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) return null;
 
   try {
     const current = (await fetchStudentProfile(sid)) || {
@@ -1169,7 +1209,7 @@ export const fetchAllStudentProfilesForTeacher = async () => {
     if (!spError && Array.isArray(spRows)) {
       spRows.forEach((row) => {
         const sid = String(row?.student_id || '');
-        if (!sid || sid.length !== 6 || isGuestStudent(sid)) return;
+        if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) return;
         mergedMap.set(sid, {
           ...row,
           student_id: sid,
@@ -1185,7 +1225,7 @@ export const fetchAllStudentProfilesForTeacher = async () => {
     if (Array.isArray(syncRows)) {
       syncRows.forEach((r) => {
         const sid = String(r?.book || '');
-        if (!sid || sid.length !== 6 || isGuestStudent(sid)) return;
+        if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) return;
         const parsedId = parseStudentId(sid);
         let extraMeta = {};
         if (typeof r.device_id === 'string' && r.device_id.startsWith('{')) {
@@ -1239,8 +1279,8 @@ export const fetchAllStudentProfilesForTeacher = async () => {
 export const updateStudentTransferPin = async (studentId, pin4) => {
   const sid = String(studentId || '');
   const cleanPin = String(pin4 ?? '').trim();
-  if (!sid || sid.length !== 6 || isGuestStudent(sid)) {
-    return { success: false, error: '訪客帳號不支援設定換機密碼。' };
+  if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) {
+    return { success: false, error: '訪客與教師體驗帳號不支援設定換機密碼。' };
   }
   if (!isValidTransferPin(cleanPin)) {
     return { success: false, error: '換機密碼必須為 4 位數字（例如 1234）。' };
