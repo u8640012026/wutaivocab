@@ -37,5 +37,22 @@ assert.ok(workerSrc.includes('waiting_queue'), 'Worker DO must implement waiting
 assert.ok(workerSrc.includes('SUPERUSER_PASSCODE_HASH'), 'Worker must support superuser passcode');
 assert.ok(workerSrc.includes('isVerifiedTeacher'), 'Worker DO must enforce server-verified teacher token');
 assert.ok(workerSrc.includes('quest_bought_item') && workerSrc.includes('quest_submit'), 'Worker DO must validate timed quest lifecycle');
+assert.ok(workerSrc.includes('reserved_until'), 'Worker DO must reserve waiting_queue slot atomically before WS upgrade');
+assert.ok(workerSrc.includes('lecture_mode') && workerSrc.includes('admin_set_lecture_mode'), 'Worker DO must support teacher lecture_mode idle exemption');
+assert.ok(workerSrc.includes('QUEST_CATALOG'), 'Worker DO must map quests from server QUEST_CATALOG');
+assert.ok(workerSrc.includes('DEV_ALLOW_DEFAULT_AUTH'), 'Worker must block default secrets unless DEV_ALLOW_DEFAULT_AUTH is enabled');
+
+// 4. Verify client hardening against teacher 98 leaderboard leaks, WS reconnect loops, and bought_item sync
+const honorSrc = fs.readFileSync(path.join(root, 'src/components/HonorSubmissionCard.jsx'), 'utf8');
+assert.ok(honorSrc.includes('isTeacherRoleStudent'), 'HonorSubmissionCard must exclude 98 teacher role from student leaderboards/coins');
+
+const studentCtxSrc = fs.readFileSync(path.join(root, 'src/context/StudentContext.jsx'), 'utf8');
+assert.ok(studentCtxSrc.includes('wutai_teacher_profile'), 'StudentContext must keep 98 teacher profiles local per device');
+
+const hookSrc = fs.readFileSync(path.join(root, 'src/games/world3d/useTownMultiplayer.js'), 'utf8');
+assert.ok(hookSrc.includes('selfIdRef') && hookSrc.includes('bought_item') && hookSrc.includes('seat_denied'), 'useTownMultiplayer must sync self quest status, bought_item, and seat_denied');
+
+const authSrc = fs.readFileSync(path.join(root, 'src/services/teacherAuthService.js'), 'utf8');
+assert.ok(authSrc.includes('import.meta.env.DEV'), 'teacherAuthService must only allow URL worker overrides in DEV');
 
 console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

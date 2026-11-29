@@ -10,13 +10,15 @@ const TEACHER_TOKEN_KEY = 'wutai_teacher_token';
 const TEACHER_ROLE_KEY = 'wutai_teacher_role';
 
 export function resolveTownWorkerHttpUrl() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const paramUrl = params.get('townHttp') || params.get('townWs');
-    if (paramUrl) {
-      return paramUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/ws\/town.*$/, '');
-    }
-  } catch (e) {}
+  if (import.meta.env.DEV) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const paramUrl = params.get('townHttp') || params.get('townWs');
+      if (paramUrl) {
+        return paramUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/ws\/town.*$/, '');
+      }
+    } catch (e) {}
+  }
 
   const envHttp = import.meta.env.VITE_TOWN_3D_HTTP_URL;
   if (envHttp) return envHttp.replace(/\/+$/, '');
@@ -29,11 +31,13 @@ export function resolveTownWorkerHttpUrl() {
 }
 
 export function resolveTownWorkerWsUrl() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const paramWs = params.get('townWs');
-    if (paramWs) return paramWs;
-  } catch (e) {}
+  if (import.meta.env.DEV) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const paramWs = params.get('townWs');
+      if (paramWs) return paramWs;
+    } catch (e) {}
+  }
   return import.meta.env.VITE_TOWN_3D_WS_URL || '';
 }
 
@@ -52,6 +56,10 @@ export function getTeacherToken() {
   } catch (e) {
     return '';
   }
+}
+
+export function hasServerTeacherToken() {
+  return Boolean(getTeacherToken());
 }
 
 export function isTeacherSessionVerified() {

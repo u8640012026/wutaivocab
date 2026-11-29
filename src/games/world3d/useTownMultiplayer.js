@@ -24,7 +24,9 @@ export function useTownMultiplayer({
   displayName,
   isTeacherVerified,
   onQuestBonusPoints,
-  onKickedOut
+  onKickedOut,
+  onSeatDenied,
+  onActionRejected
 }) {
   const wsUrl = resolveTownWorkerWsUrl();
   const httpUrl = resolveTownWorkerHttpUrl();
@@ -32,19 +34,30 @@ export function useTownMultiplayer({
   const [wsStatus, setWsStatus] = useState(wsUrl ? 'connecting' : 'offline_ready');
   const [rejectionReason, setRejectionReason] = useState(null);
   const [queueInfo, setQueueInfo] = useState(null); // { ticket, position, queueLength, studentCount, maxStudents }
-  const [remotePlayers, setRemotePlayers] = useState([]);
+  const [livePlayers, setLivePlayers] = useState([]);
+  const [simPlayers, setSimPlayers] = useState([]);
   const [furniture, setFurniture] = useState([]);
   const [activeQuest, setActiveQuest] = useState(null);
   const [questSecondsLeft, setQuestSecondsLeft] = useState(0);
   const [myQuestStatus, setMyQuestStatus] = useState('none');
   const [lockClass, setLockClass] = useState(null);
+  const [lectureMode, setLectureMode] = useState(false);
+  const [seatDeniedSignal, setSeatDeniedSignal] = useState(0);
   const [isSim30Active, setIsSim30Active] = useState(false);
 
   const wsRef = useRef(null);
+  const selfIdRef = useRef('');
   const lastMoveSentRef = useRef({ ts: 0, x: null, z: null, sceneId: null });
   const simBotsRef = useRef([]);
   const queueTicketRef = useRef('');
   const [reconnectNonce, setReconnectNonce] = useState(0);
+
+  const displayNameRef = useRef(displayName);
+  displayNameRef.current = displayName;
+  const callbacksRef = useRef({ onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected });
+  callbacksRef.current = { onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected };
+
+  const remotePlayers = isSim30Active ? simPlayers : livePlayers;
 
   // Live 1s countdown for active 5-minute broadcast quest
   useEffect(() => {
@@ -81,7 +94,7 @@ export function useTownMultiplayer({
       const token = isTeacherVerified ? getTeacherToken() : '';
       const params = new URLSearchParams({
         studentId: String(studentId || '999999'),
-        name: String(displayName || '探索者'),
+        name: String(displayNameRef.current || '探索者'),
         ...(token ? { teacherToken: token } : {}),
         ...(queueTicketRef.current ? { queueTicket: queueTicketRef.current } : {})
       });
@@ -103,32 +116,43 @@ export function useTownMultiplayer({
         }
 
         if (msg.type === 'room_snapshot') {
-          const selfId = msg.self?.id;
-          setRemotePlayers((msg.players || []).filter((p) => p.id !== selfId));
+          const selfId = msg.self?.id || '';
+          selfIdRef.current = selfId;
+          setLivePlayers((msg.players || []).filter((p) => p.id !== selfId));
           setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
           setActiveQuest(msg.activeQuest || null);
           setMyQuestStatus(msg.self?.questStatus || 'none');
           setLockClass(msg.lockClass || null);
+          setLectureMode(Boolean(msg.lectureMode));
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
         } else if (msg.type === 'player_joined') {
-          setRemotePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
+          if (msg.player?.id && msg.player.id !== selfIdRef.current) {
+            setLivePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
+          }
         } else if (msg.type === 'player_moved') {
-          setRemotePlayers((prev) =>
+          setLivePlayers((prev) =>
             prev.map((p) =>
               p.id === msg.id ? { ...p, x: msg.x, z: msg.z, yaw: msg.yaw, sceneId: msg.sceneId, seatId: null } : p
             )
           );
         } else if (msg.type === 'player_updated') {
-          setRemotePlayers((prev) => prev.map((p) => (p.id === msg.player.id ? msg.player : p)));
+          if (msg.player?.id && msg.player.id === selfIdRef.current) {
+            setMyQuestStatus(msg.player.questStatus || 'none');
+          } else if (msg.player?.id) {
+            setLivePlayers((prev) => prev.map((p) => (p.id === msg.player.id ? msg.player : p)));
+          }
         } else if (msg.type === 'player_left') {
-          setRemotePlayers((prev) => prev.filter((p) => p.id !== msg.id));
+          setLivePlayers((prev) => prev.filter((p) => p.id !== msg.id));
+        } else if (msg.type === 'seat_denied') {
+          setSeatDeniedSignal((s) => s + 1);
+          callbacksRef.current.onSeatDenied?.(msg.seatId);
         } else if (msg.type === 'quest_issued') {
           setActiveQuest(msg.quest || null);
           setMyQuestStatus('accepted');
           if (Array.isArray(msg.players)) {
-            setRemotePlayers((prev) => {
+            setLivePlayers((prev) => {
               const byId = new Map(msg.players.map((p) => [p.id, p]));
               return prev.map((p) => byId.get(p.id) || p);
             });
@@ -136,19 +160,28 @@ export function useTownMultiplayer({
         } else if (msg.type === 'quest_ended') {
           setActiveQuest(null);
           setMyQuestStatus('none');
+          if (Array.isArray(msg.players)) {
+            setLivePlayers(msg.players.filter((p) => p.id !== selfIdRef.current));
+          } else {
+            setLivePlayers((prev) => prev.map((p) => ({ ...p, questStatus: 'none', hasApple: false })));
+          }
         } else if (msg.type === 'quest_submit_ack') {
           setMyQuestStatus('completed');
           if (!msg.alreadyCompleted && msg.bonusPoints) {
-            onQuestBonusPoints?.(msg.bonusPoints);
+            callbacksRef.current.onQuestBonusPoints?.(msg.bonusPoints);
           }
+        } else if (msg.type === 'action_rejected') {
+          callbacksRef.current.onActionRejected?.(msg.reason);
         } else if (msg.type === 'furniture_updated') {
           setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
         } else if (msg.type === 'lock_updated') {
           setLockClass(msg.lockClass || null);
+        } else if (msg.type === 'lecture_mode_updated') {
+          setLectureMode(Boolean(msg.lectureMode));
         } else if (msg.type === 'idle_kicked') {
           setWsStatus('rejected');
           setRejectionReason('idle_timeout');
-          onKickedOut?.('你已超過 20 分鐘未操作，系統已自動讓出 3D 小鎮座位與名額');
+          callbacksRef.current.onKickedOut?.('你已超過 20 分鐘未操作，系統已自動讓出 3D 小鎮座位與名額');
         } else if (msg.type === 'rejected' || msg.type === 'kicked' || msg.type === 'evicted_duplicate') {
           setWsStatus('rejected');
           setRejectionReason(msg.reason || msg.type);
@@ -157,7 +190,7 @@ export function useTownMultiplayer({
             setQueueInfo(msg.queue);
           }
           if (msg.type === 'kicked') {
-            onKickedOut?.('老師已暫時將你移出 3D 課堂小鎮');
+            callbacksRef.current.onKickedOut?.('老師已暫時將你移出 3D 課堂小鎮');
           }
         }
       };
@@ -180,7 +213,7 @@ export function useTownMultiplayer({
         wsRef.current?.close();
       } catch {}
     };
-  }, [wsUrl, studentId, displayName, isTeacherVerified, reconnectNonce, onQuestBonusPoints, onKickedOut]);
+  }, [wsUrl, studentId, isTeacherVerified, reconnectNonce]);
 
   // Lightweight 12s HTTP polling while in Waiting Queue (room_full / total_full)
   useEffect(() => {
@@ -210,10 +243,10 @@ export function useTownMultiplayer({
     return () => clearInterval(timer);
   }, [httpUrl, rejectionReason, studentId, isTeacherVerified]);
 
-  // Local 30-student classroom stress-test simulation
+  // Local 30-student classroom stress-test simulation (isolated in simPlayers)
   useEffect(() => {
     if (!isSim30Active) {
-      if (!wsUrl) setRemotePlayers([]);
+      setSimPlayers([]);
       simBotsRef.current = [];
       return;
     }
@@ -245,7 +278,7 @@ export function useTownMultiplayer({
     });
 
     simBotsRef.current = bots;
-    setRemotePlayers(bots);
+    setSimPlayers(bots);
 
     const timer = setInterval(() => {
       const targetCoords = activeQuest?.shopCoords || [11.6, -17.8];
@@ -271,11 +304,11 @@ export function useTownMultiplayer({
             x: targetCoords[0] + (Math.random() - 0.5) * 4,
             z: targetCoords[1] + (Math.random() - 0.5) * 4,
             yaw: Math.random() * Math.PI * 2,
-            questStatus: 'bought_apple',
+            questStatus: 'bought_item',
             hasApple: true
           };
         }
-        if (b.questStatus === 'bought_apple' && Math.random() < 0.28) {
+        if ((b.questStatus === 'bought_item' || b.questStatus === 'bought_apple') && Math.random() < 0.28) {
           return {
             ...b,
             sceneId: 'wutai_school_indoor',
@@ -289,11 +322,11 @@ export function useTownMultiplayer({
         }
         return b;
       });
-      setRemotePlayers(simBotsRef.current);
+      setSimPlayers(simBotsRef.current);
     }, 1800);
 
     return () => clearInterval(timer);
-  }, [isSim30Active, wsUrl, activeQuest]);
+  }, [isSim30Active, activeQuest]);
 
   const sendPacket = useCallback((payload) => {
     const ws = wsRef.current;
@@ -332,86 +365,133 @@ export function useTownMultiplayer({
   const issueClassQuest = useCallback((template = CLASS_QUEST_TEMPLATES[0]) => {
     const sent = sendPacket({
       type: 'quest_issue',
-      title: template.title,
-      targetItemId: template.targetItemId,
-      targetShopId: template.shopId,
-      sentenceEn: template.sentenceEn
+      templateId: template.id
     });
     if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
       const now = Date.now();
       setActiveQuest({
         id: `local_${now}`,
+        templateId: template.id,
         title: template.title,
         targetItemId: template.targetItemId,
         targetShopId: template.shopId,
         sentenceEn: template.sentenceEn,
         icon: template.icon,
         shopCoords: template.shopCoords,
-        issuedBy: displayName,
+        issuedBy: displayNameRef.current,
         issuedAt: now,
         expiresAt: now + CLASS_QUEST_DURATION_MS
       });
       setMyQuestStatus('accepted');
     }
-  }, [sendPacket, displayName]);
+  }, [sendPacket, wsUrl]);
 
   const endClassQuest = useCallback(() => {
     const sent = sendPacket({ type: 'quest_end' });
     if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
       setActiveQuest(null);
       setMyQuestStatus('none');
     }
-  }, [sendPacket]);
+  }, [sendPacket, wsUrl]);
 
   const notifyBoughtItem = useCallback((item) => {
     if (!item || !activeQuest) return;
     if (item.id !== activeQuest.targetItemId) return;
     const sent = sendPacket({ type: 'quest_bought_item', itemId: item.id });
     if (!sent) {
-      setMyQuestStatus('bought_apple');
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
+      setMyQuestStatus('bought_item');
     }
-  }, [sendPacket, activeQuest]);
+  }, [sendPacket, activeQuest, wsUrl]);
 
   const submitClassQuest = useCallback(() => {
     if (!activeQuest || Date.now() > activeQuest.expiresAt) return;
     const sent = sendPacket({ type: 'quest_submit' });
-    if (!sent && myQuestStatus === 'bought_apple') {
-      setMyQuestStatus('completed');
-      onQuestBonusPoints?.(5);
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
+      if (myQuestStatus === 'bought_item' || myQuestStatus === 'bought_apple') {
+        setMyQuestStatus('completed');
+        callbacksRef.current.onQuestBonusPoints?.(5);
+      }
     }
-  }, [sendPacket, activeQuest, myQuestStatus, onQuestBonusPoints]);
+  }, [sendPacket, activeQuest, myQuestStatus, wsUrl]);
 
   const placeFurniture = useCallback((propType, sceneId, x, z, rotY = 0) => {
     const sent = sendPacket({ type: 'furniture_place', propType, x, z, rotY });
     if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
       setFurniture((prev) => [
         ...prev,
         { id: `local_f_${Date.now()}`, sceneId, type: propType, x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2, rotY }
       ]);
     }
-  }, [sendPacket]);
+  }, [sendPacket, wsUrl]);
 
   const removeFurniture = useCallback((id) => {
     const sent = sendPacket({ type: 'furniture_remove', id });
     if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
       setFurniture((prev) => prev.filter((item) => item.id !== id));
     }
-  }, [sendPacket]);
+  }, [sendPacket, wsUrl]);
 
   const kickPlayer = useCallback((targetId) => {
+    if (isSim30Active && String(targetId).startsWith('sim_bot_')) {
+      simBotsRef.current = simBotsRef.current.filter((b) => b.id !== targetId);
+      setSimPlayers(simBotsRef.current);
+      return;
+    }
     const sent = sendPacket({ type: 'admin_kick', targetId });
     if (!sent) {
-      simBotsRef.current = simBotsRef.current.filter((b) => b.id !== targetId);
-      setRemotePlayers((prev) => prev.filter((p) => p.id !== targetId));
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
+      setLivePlayers((prev) => prev.filter((p) => p.id !== targetId));
     }
-  }, [sendPacket]);
+  }, [sendPacket, isSim30Active, wsUrl]);
 
   const toggleClassLock = useCallback((nextLockClass) => {
     const sent = sendPacket({ type: 'admin_set_lock', lockClass: nextLockClass });
     if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
       setLockClass(nextLockClass || null);
     }
-  }, [sendPacket]);
+  }, [sendPacket, wsUrl]);
+
+  const toggleLectureMode = useCallback((nextEnabled) => {
+    const sent = sendPacket({ type: 'admin_set_lecture_mode', enabled: Boolean(nextEnabled) });
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
+      setLectureMode(Boolean(nextEnabled));
+    }
+  }, [sendPacket, wsUrl]);
 
   return {
     wsStatus,
@@ -423,6 +503,8 @@ export function useTownMultiplayer({
     questSecondsLeft,
     myQuestStatus,
     lockClass,
+    lectureMode,
+    seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
     sendMove,
@@ -436,6 +518,7 @@ export function useTownMultiplayer({
     placeFurniture,
     removeFurniture,
     kickPlayer,
-    toggleClassLock
+    toggleClassLock,
+    toggleLectureMode
   };
 }

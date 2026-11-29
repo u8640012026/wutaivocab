@@ -41,6 +41,7 @@ export const World3DCanvas = ({
   activeLocationId = null,
   teleportRequest = null,
   standUpSignal = 0,
+  seatDeniedSignal = 0,
   joystickRef,
   remotePlayers = [],
   placedFurniture = [],
@@ -130,6 +131,13 @@ export const World3DCanvas = ({
       propsRef.current.onSeatChange?.(null);
     }
   }, [standUpSignal]);
+
+  useEffect(() => {
+    if (seatDeniedSignal > 0 && playerStateRef.current.seatedSeat) {
+      playerStateRef.current.seatedSeat = null;
+      propsRef.current.onSeatChange?.(null);
+    }
+  }, [seatDeniedSignal]);
 
   // Day/Night reactive lighting
   useEffect(() => {
@@ -266,7 +274,8 @@ export const World3DCanvas = ({
       antialias: true,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;

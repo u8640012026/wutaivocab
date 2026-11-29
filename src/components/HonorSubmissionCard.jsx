@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Button3D } from './ui/Button3D';
 import { useI18n } from '../context/I18nContext';
 import { useStudent } from '../context/StudentContext';
-import { formatStudentDisplayName, isBookInOwnGrade, isAlphabetGameMode } from '../utils/studentIdHelper';
+import { formatStudentDisplayName, isBookInOwnGrade, isAlphabetGameMode, isTeacherRoleStudent } from '../utils/studentIdHelper';
 import { checkIfQualifiesForTop50, uploadScore } from '../services/supabase';
 import { CertificateModal } from './CertificateModal';
 import { getAccuracyLevel } from '../services/certificateGenerator';
@@ -27,7 +27,9 @@ export const HonorSubmissionCard = ({
 }) => {
   const { t } = useI18n();
   const { currentStudent, isLoggedIn, addCoins, openModal, coins } = useStudent();
-  const [status, setStatus] = useState(practiceOnly ? 'practice_only' : 'checking'); // 'checking' | 'practice_only' | 'not_qualifying_book' | 'not_top50' | 'unconfirmed' | 'qualified' | 'submitting' | 'submitted'
+  const isTeacherAccount = isTeacherRoleStudent(currentStudent);
+  const effectivePracticeOnly = Boolean(practiceOnly || isTeacherAccount);
+  const [status, setStatus] = useState(effectivePracticeOnly ? 'practice_only' : 'checking'); // 'checking' | 'practice_only' | 'not_qualifying_book' | 'not_top50' | 'unconfirmed' | 'qualified' | 'submitting' | 'submitted'
   const [playerName, setPlayerName] = useState(() => {
     return localStorage.getItem('wutai_player_name') || '';
   });
@@ -52,8 +54,14 @@ export const HonorSubmissionCard = ({
 
   // ── 金幣經濟結算與防刷防作弊機制 ──
   useEffect(() => {
-    if (practiceOnly) {
-      setAwardedInfo({ delta: 0, reason: '試玩／練習模式不計入排行榜或金幣。', type: 'practice_only' });
+    if (effectivePracticeOnly) {
+      setAwardedInfo({
+        delta: 0,
+        reason: isTeacherAccount
+          ? '教師體驗帳號不參與學生排行榜與金幣結算。'
+          : '試玩／練習模式不計入排行榜或金幣。',
+        type: 'practice_only'
+      });
       return;
     }
     if (status === 'checking' || status === 'practice_only') return;
@@ -147,13 +155,13 @@ export const HonorSubmissionCard = ({
         });
       }
     }
-  }, [practiceOnly, status, actualMode, effectiveBook, accuracy, currentStudent, isAlphabet]);
+  }, [effectivePracticeOnly, status, actualMode, effectiveBook, accuracy, currentStudent, isAlphabet]);
 
 
   useEffect(() => {
     let isCancelled = false;
 
-    if (practiceOnly) {
+    if (effectivePracticeOnly) {
       setStatus('practice_only');
       return;
     }
@@ -193,10 +201,10 @@ export const HonorSubmissionCard = ({
     return () => {
       isCancelled = true;
     };
-  }, [practiceOnly, actualMode, effectiveBook, score, time, isAlphabet]);
+  }, [effectivePracticeOnly, actualMode, effectiveBook, score, time, isAlphabet]);
 
   const handleRetryTop50Check = async () => {
-    if (practiceOnly || status === 'checking') return;
+    if (effectivePracticeOnly || status === 'checking') return;
     setStatus('checking');
     try {
       const qualified = await checkIfQualifiesForTop50({
@@ -222,7 +230,7 @@ export const HonorSubmissionCard = ({
 
   // ── 智慧自動上榜防呆機制：若學生已登入座號，突破 Top 50 時自動背景登錄，杜絕忘按送出漏失 ──
   useEffect(() => {
-    if (practiceOnly) return;
+    if (effectivePracticeOnly) return;
     if (status === 'qualified' && isLoggedIn && !hasSubmittedRef.current) {
       const autoName = (formatStudentDisplayName(currentStudent) || playerName || '').trim();
       if (autoName) {
@@ -248,10 +256,11 @@ export const HonorSubmissionCard = ({
         });
       }
     }
-  }, [status, isLoggedIn, currentStudent, actualMode, effectiveBook, score, time, playerName, onSuccess]);
+  }, [effectivePracticeOnly, status, isLoggedIn, currentStudent, actualMode, effectiveBook, score, time, playerName, onSuccess]);
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
+    if (effectivePracticeOnly) return;
     const trimmedName = playerName.trim();
     if (!trimmedName || status === 'submitting' || hasSubmittedRef.current) return;
 

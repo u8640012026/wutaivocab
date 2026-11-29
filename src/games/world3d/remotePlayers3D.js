@@ -155,7 +155,7 @@ export class RemotePlayerPool {
 
   _resolveBadgeIcon(player) {
     if (player.questStatus === 'completed') return '✅';
-    if (player.questStatus === 'bought_apple' || player.hasApple) return '🍎';
+    if (player.questStatus === 'bought_item' || player.questStatus === 'bought_apple' || player.hasApple) return '🛒';
     if (player.isVerifiedTeacher) return '🏫';
     return '';
   }
