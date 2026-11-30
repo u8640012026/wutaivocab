@@ -221,13 +221,29 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
     }
   }
 
-  // Try unified Supabase teacher RPC first
+  // Try unified Supabase teacher RPC first (supports 3-arg hardened signature and backward-compatible 2-arg fallback prior to SQL migration)
   try {
-    const { data, error } = await supabase.rpc('wutai_teacher_auth_login', {
+    let { data, error } = await supabase.rpc('wutai_teacher_auth_login', {
       p_password: cleanPw,
       p_account_id: accountId || null,
       p_gate: cleanGate
     });
+    let schemaUpgradeNeeded = false;
+
+    if (error && (error.code === 'PGRST202' || error.code === '42883' || String(error.message || '').toLowerCase().includes('wutai_teacher_auth_login'))) {
+      const legacyAttempt = await supabase.rpc('wutai_teacher_auth_login', {
+        p_password: cleanPw,
+        p_account_id: accountId || null
+      });
+      if (!legacyAttempt.error) {
+        data = legacyAttempt.data;
+        error = null;
+        schemaUpgradeNeeded = true;
+      } else {
+        error = legacyAttempt.error;
+      }
+    }
+
     if (myEpoch !== authEpoch) {
       return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
     }
@@ -237,9 +253,17 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
         return { success: false, locked: true, error: data.error || '嘗試次數過多，請 15 分鐘後再試' };
       }
       if (data?.authorized && data?.token) {
+        const resolvedTier = data.tier || 'basic';
+        if (cleanGate === 'superuser' && resolvedTier !== 'superuser') {
+          return { success: false, error: '此為 980000 專屬通道，請輸入最高管理密碼' };
+        }
+        if (cleanGate !== 'superuser' && resolvedTier === 'superuser') {
+          return { success: false, error: '請改由首頁最下方開發團隊文字或 Ctrl+Shift+A 進入 980000' };
+        }
+
         let finalWorkerToken = workerResult?.token || '';
         // If personal account (980002+) didn't match Worker's static hash, exchange Supabase rpcToken for a Worker WS token
-        if (workerBaseUrl && !finalWorkerToken) {
+        if (workerBaseUrl && !finalWorkerToken && !schemaUpgradeNeeded) {
           try {
             const exResp = await fetch(`${workerBaseUrl}/api/teacher-auth`, {
               method: 'POST',
@@ -258,12 +282,12 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
         if (myEpoch !== authEpoch) {
           return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
         }
-        const resolvedTier = data.tier || 'basic';
         persistAuthSession({
           tier: resolvedTier,
           accountId: data.accountId || accountId || '980001',
           workerToken: finalWorkerToken,
-          rpcToken: data.token
+          rpcToken: data.token,
+          schemaPending: schemaUpgradeNeeded
         });
         return {
           success: true,
@@ -272,6 +296,7 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
           accountId: data.accountId || accountId || '980001',
           displayName: data.displayName || '',
           hasPin: Boolean(data.hasPin),
+          schemaPending: schemaUpgradeNeeded,
           token: finalWorkerToken,
           rpcToken: data.token,
           mode: 'server'
