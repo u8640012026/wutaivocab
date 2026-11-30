@@ -180,19 +180,38 @@ export const fetchWordsFromDb = async (force = false) => {
   }
 };
 
-// ── 批次新增單字 (教師專區) ──
-export const insertWordsBatch = async (wordsList) => {
-  const { data, error } = await supabase.from('words').insert(wordsList).select();
+const readTeacherRpcTokenSafe = (explicitToken = '') => {
+  if (explicitToken) return explicitToken;
+  try {
+    return typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem('wutai_teacher_rpc_token') || '') : '';
+  } catch {
+    return '';
+  }
+};
+
+// ── 批次新增單字 (需高級教師或超級使用者權限 RPC) ──
+export const insertWordsBatch = async (wordsList, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_insert_words', {
+    p_token: token,
+    p_words: wordsList
+  });
   if (error) throw error;
-  invalidateWordsCache(); // 清除本機快取
+  if (!data?.ok) throw new Error(data?.error || '權限不足或匯入失敗（須通過高級教師驗證）');
+  invalidateWordsCache();
   return data;
 };
 
-// ── 刪除單字 ──
-export const deleteWordById = async (id) => {
-  const { error } = await supabase.from('words').delete().eq('id', id);
+// ── 刪除單字 (需高級教師或超級使用者權限 RPC) ──
+export const deleteWordById = async (id, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_delete_word', {
+    p_token: token,
+    p_word_id: id
+  });
   if (error) throw error;
-  invalidateWordsCache(); // 清除本機快取
+  if (!data?.ok) throw new Error(data?.error || '權限不足或刪除失敗（須通過高級教師驗證）');
+  invalidateWordsCache();
 };
 
 // ── 上傳遊戲成績 (共用 iPad 防覆蓋：以 device_id + name 雙鍵隔離不同學生) ──
@@ -643,24 +662,30 @@ export const adminFetchLeaderboard = async ({ week, mode, limit = 100 } = {}) =>
 };
 
 /**
- * 管理者個別刪除指定成績
+ * 管理者個別刪除指定成績（經資料庫端高級教師權限 RPC 檢核）
  */
-export const adminDeleteLeaderboardEntry = async (id) => {
-  const { error } = await supabase.from('leaderboard').delete().eq('id', id);
+export const adminDeleteLeaderboardEntry = async (id, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_delete_leaderboard_entry', {
+    p_token: token,
+    p_entry_id: id
+  });
   if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '權限不足或刪除失敗');
   return true;
 };
 
 /**
- * 管理者一鍵清理異常成績 (分數極端破表者)
+ * 管理者一鍵清理異常成績 (分數極端破表者，經高級教師權限 RPC)
  */
-export const adminClearAbnormalScores = async () => {
+export const adminClearAbnormalScores = async (rpcToken = '') => {
   try {
-    const { error } = await supabase
-      .from('leaderboard')
-      .delete()
-      .or('score.gt.100000,score.lt.0');
+    const token = readTeacherRpcTokenSafe(rpcToken);
+    const { data, error } = await supabase.rpc('wutai_teacher_clear_abnormal_scores', {
+      p_token: token
+    });
     if (error) throw error;
+    if (!data?.ok) throw new Error(data?.error || '權限不足或清理失敗');
     return true;
   } catch (err) {
     console.error('清理異常分數失敗:', err);
@@ -669,14 +694,16 @@ export const adminClearAbnormalScores = async () => {
 };
 
 /**
- * 管理者清空指定週次成績
+ * 管理者清空指定週次成績（經高級教師權限 RPC）
  */
-export const adminResetWeekScores = async (week) => {
-  const { error } = await supabase
-    .from('leaderboard')
-    .delete()
-    .eq('week', parseInt(week, 10));
+export const adminResetWeekScores = async (week, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_reset_week_scores', {
+    p_token: token,
+    p_week: parseInt(week, 10)
+  });
   if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '權限不足或重置失敗');
   return true;
 };
 

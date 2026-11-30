@@ -60,7 +60,10 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess, mode = 'teacher' 
       const targetAcc = isSuperGate
         ? null
         : (selectedAccountId && selectedAccountId !== '980001' ? selectedAccountId : null);
-      const res = await verifyTeacherPasscode(password, { accountId: targetAcc });
+      const res = await verifyTeacherPasscode(password, {
+        accountId: targetAcc,
+        gate: isSuperGate ? 'superuser' : 'teacher'
+      });
       if (!res.success) {
         soundEngine.wrong();
         setErrorMsg(isZh ? (res.error || '密碼錯誤，請重新輸入') : 'Incorrect password');
@@ -70,8 +73,7 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess, mode = 'teacher' 
       }
 
       if (isSuperGate) {
-        const allowInitBootstrap = Boolean(res.superuserNeedsInit || res.schemaPending);
-        if (res.tier !== 'superuser' && !allowInitBootstrap) {
+        if (res.tier !== 'superuser') {
           clearTeacherVerification();
           soundEngine.wrong();
           setErrorMsg(isZh ? '此為 980000 專屬通道，請輸入最高管理密碼' : '980000 Superuser passcode required');
@@ -79,22 +81,20 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess, mode = 'teacher' 
           inputRef.current?.focus();
           return;
         }
-        if (res.tier === 'superuser') {
-          await loginStudent({
-            grade: '98',
-            classNum: '00',
-            seat: '00',
-            nickname: res.displayName || '超級使用者',
-            explicitStudentId: '980000'
-          });
-        }
+        await loginStudent({
+          grade: '98',
+          classNum: '00',
+          seat: '00',
+          nickname: res.displayName || '超級使用者',
+          explicitStudentId: '980000'
+        });
         soundEngine.correct();
         onSuccess({ ...res, openHub: openHubAfter });
         return;
       }
 
-      // 一般教師入口嚴格拒絕 980000 密碼，落實 980000 與其他教師完全分流
-      if (res.tier === 'superuser') {
+      // 一般教師入口嚴格拒絕 980000 密碼，且以伺服器回傳 accountId 為唯一身分權威
+      if (res.tier === 'superuser' || res.accountId === '980000') {
         clearTeacherVerification();
         soundEngine.wrong();
         setErrorMsg(isZh ? '請改由首頁最下方開發團隊文字或 Ctrl+Shift+A 進入 980000' : 'Please sign in to 980000 via Ctrl+Shift+A or home footer');
@@ -103,7 +103,7 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess, mode = 'teacher' 
         return;
       }
 
-      const finalId = selectedAccountId || '980001';
+      const finalId = String(res.accountId || '980001');
       if (String(currentStudent?.student_id || '') !== finalId) {
         const matched = teacherAccounts.find((a) => a.accountId === finalId);
         await loginStudent({

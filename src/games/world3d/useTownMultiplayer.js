@@ -50,6 +50,7 @@ export function useTownMultiplayer({
   const lastMoveSentRef = useRef({ ts: 0, x: null, z: null, sceneId: null });
   const simBotsRef = useRef([]);
   const queueTicketRef = useRef('');
+  const pendingBuyRef = useRef(null);
   const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const displayNameRef = useRef(displayName);
@@ -170,16 +171,30 @@ export function useTownMultiplayer({
           } else {
             setLivePlayers((prev) => prev.map((p) => ({ ...p, questStatus: 'none', hasApple: false })));
           }
+        } else if (msg.type === 'quest_bought_ack') {
+          setMyQuestStatus('bought_item');
+          if (pendingBuyRef.current) {
+            clearTimeout(pendingBuyRef.current.timer);
+            pendingBuyRef.current.resolve({ ok: true, questId: msg.questId, itemId: msg.itemId, paymentMethod: msg.paymentMethod });
+            pendingBuyRef.current = null;
+          }
         } else if (msg.type === 'quest_submit_ack') {
           setMyQuestStatus('completed');
-          if (!msg.alreadyCompleted && msg.bonusPoints) {
+          if (msg.bonusPoints) {
             const curQ = activeQuestRef.current;
             callbacksRef.current.onQuestBonusPoints?.(msg.bonusPoints, {
               questId: msg.questId || curQ?.id || null,
-              targetItemId: curQ?.targetItemId || null
+              targetItemId: msg.targetItemId || curQ?.targetItemId || null,
+              paymentMethod: msg.paymentMethod || 'coins',
+              alreadyCompleted: Boolean(msg.alreadyCompleted)
             });
           }
         } else if (msg.type === 'action_rejected') {
+          if (pendingBuyRef.current) {
+            clearTimeout(pendingBuyRef.current.timer);
+            pendingBuyRef.current.resolve({ ok: false, reason: msg.reason });
+            pendingBuyRef.current = null;
+          }
           callbacksRef.current.onActionRejected?.(msg.reason);
         } else if (msg.type === 'furniture_updated') {
           setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
@@ -205,6 +220,11 @@ export function useTownMultiplayer({
       };
 
       sock.onclose = () => {
+        if (pendingBuyRef.current) {
+          clearTimeout(pendingBuyRef.current.timer);
+          pendingBuyRef.current.resolve({ ok: false, reason: 'reconnecting' });
+          pendingBuyRef.current = null;
+        }
         if (isDisposed) return;
         setWsStatus((prev) => {
           if (prev === 'rejected') return prev;
@@ -413,22 +433,46 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, wsUrl]);
 
-  const notifyBoughtItem = useCallback((item) => {
-    if (!item || !activeQuest) return;
-    if (item.id !== activeQuest.targetItemId) return;
-    const sent = sendPacket({ type: 'quest_bought_item', itemId: item.id });
-    if (!sent) {
-      if (wsUrl) {
-        callbacksRef.current.onActionRejected?.('reconnecting');
-        return;
-      }
+  const notifyBoughtItem = useCallback((item, { paymentMethod = 'coins' } = {}) => {
+    if (!item || !activeQuest) return Promise.resolve({ ok: false, reason: 'quest_expired' });
+    if (item.id !== activeQuest.targetItemId) return Promise.resolve({ ok: false, reason: 'quest_mismatch' });
+
+    if (!wsUrl) {
       setMyQuestStatus('bought_item');
+      return Promise.resolve({ ok: true, questId: activeQuest.id, itemId: item.id, paymentMethod });
     }
+
+    const sent = sendPacket({
+      type: 'quest_bought_item',
+      questId: activeQuest.id,
+      itemId: item.id,
+      paymentMethod: paymentMethod === 'allowance' ? 'allowance' : 'coins'
+    });
+    if (!sent) {
+      callbacksRef.current.onActionRejected?.('reconnecting');
+      return Promise.resolve({ ok: false, reason: 'reconnecting' });
+    }
+
+    if (pendingBuyRef.current) {
+      clearTimeout(pendingBuyRef.current.timer);
+      pendingBuyRef.current.resolve({ ok: false, reason: 'cancelled' });
+    }
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (pendingBuyRef.current?.resolve === resolve) {
+          pendingBuyRef.current = null;
+          callbacksRef.current.onActionRejected?.('allowance_confirm_timeout');
+          resolve({ ok: false, reason: 'allowance_confirm_timeout' });
+        }
+      }, 5000);
+      pendingBuyRef.current = { resolve, timer };
+    });
   }, [sendPacket, activeQuest, wsUrl]);
 
   const submitClassQuest = useCallback(() => {
     if (!activeQuest || Date.now() > activeQuest.expiresAt) return;
-    const sent = sendPacket({ type: 'quest_submit' });
+    const sent = sendPacket({ type: 'quest_submit', questId: activeQuest.id });
     if (!sent) {
       if (wsUrl) {
         callbacksRef.current.onActionRejected?.('reconnecting');
@@ -438,7 +482,8 @@ export function useTownMultiplayer({
         setMyQuestStatus('completed');
         callbacksRef.current.onQuestBonusPoints?.(5, {
           questId: activeQuest.id,
-          targetItemId: activeQuest.targetItemId
+          targetItemId: activeQuest.targetItemId,
+          paymentMethod: 'allowance'
         });
       }
     }

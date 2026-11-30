@@ -45,6 +45,23 @@ export const ShopModal = ({
     if (useAllowance) {
       setIsBuying(true);
       try {
+        let confirmed = true;
+        if (onPurchaseSuccess) {
+          const ack = await onPurchaseSuccess(item, { usedQuestAllowance: true });
+          if (ack && ack.ok === false) {
+            confirmed = false;
+          }
+        }
+        if (!confirmed) {
+          soundEngine.wrong();
+          setErrorToast(
+            isZh
+              ? '任務臨時代金尚未獲伺服器確認（請確認站於商店旁或連線穩定）'
+              : 'Quest allowance confirmation failed; stand near shop or retry.'
+          );
+          setTimeout(() => setErrorToast(null), 3500);
+          return;
+        }
         soundEngine.correct();
         try {
           confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
@@ -57,9 +74,6 @@ export const ShopModal = ({
         setTimeout(() => setPurchaseToast(null), 3500);
         if (onQuestProgress) {
           onQuestProgress('buy', item.category, item.id);
-        }
-        if (onPurchaseSuccess) {
-          onPurchaseSuccess(item, { usedQuestAllowance: true });
         }
       } finally {
         setIsBuying(false);
@@ -121,7 +135,7 @@ export const ShopModal = ({
           onQuestProgress('buy', item.category, item.id);
         }
         if (onPurchaseSuccess) {
-          onPurchaseSuccess(item, { usedQuestAllowance: false });
+          await onPurchaseSuccess(item, { usedQuestAllowance: false });
         }
       } else {
         soundEngine.wrong();

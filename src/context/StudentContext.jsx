@@ -33,25 +33,42 @@ const StudentContext = createContext(null);
 
 const LAST_STUDENT_ID_KEY = 'wutai_last_student_id';
 const TEACHER_LOCAL_PROFILE_KEY = 'wutai_teacher_profile';
+const SUPERUSER_LOCAL_PROFILE_KEY = 'wutai_superuser_profile';
 
-const loadLocalTeacherProfile = (fallbackNick = '共用教師') => {
+const isIsolatedLocalAccount = (stuOrId) => {
+  const sid = String(stuOrId?.student_id || stuOrId || '');
+  return isSharedTeacherAccount(stuOrId) || sid === '980000';
+};
+
+const getLocalTeacherProfileConfig = (targetId) => {
+  const isSuper = String(targetId || '') === '980000';
+  return {
+    studentId: isSuper ? '980000' : '980001',
+    seat: isSuper ? '00' : '01',
+    storageKey: isSuper ? SUPERUSER_LOCAL_PROFILE_KEY : TEACHER_LOCAL_PROFILE_KEY,
+    defaultNick: isSuper ? '超級使用者' : '共用教師'
+  };
+};
+
+const loadLocalTeacherProfile = (fallbackNick = '共用教師', targetId = '980001') => {
+  const cfg = getLocalTeacherProfileConfig(targetId);
   try {
-    const raw = localStorage.getItem(TEACHER_LOCAL_PROFILE_KEY);
+    const raw = localStorage.getItem(cfg.storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...parsed, student_id: '980001' };
+        return { ...parsed, student_id: cfg.studentId };
       }
     }
   } catch (e) {}
   return {
-    student_id: '980001',
+    student_id: cfg.studentId,
     grade: '98',
     class: '00',
-    seat: '01',
-    nickname: fallbackNick,
-    avatar_id: localStorage.getItem('wutai_avatar_980001') || 'boy_scout',
-    avatar_frame: localStorage.getItem('wutai_frame_980001') || 'frame_slate',
+    seat: cfg.seat,
+    nickname: fallbackNick || cfg.defaultNick,
+    avatar_id: localStorage.getItem(`wutai_avatar_${cfg.studentId}`) || 'boy_scout',
+    avatar_frame: localStorage.getItem(`wutai_frame_${cfg.studentId}`) || 'frame_slate',
     coins: 200,
     quest_points: 0,
     semester_id: getCurrentSemesterId(),
@@ -64,7 +81,8 @@ const loadLocalTeacherProfile = (fallbackNick = '共用教師') => {
 const saveLocalTeacherProfile = (profile) => {
   try {
     if (profile) {
-      localStorage.setItem(TEACHER_LOCAL_PROFILE_KEY, JSON.stringify(profile));
+      const cfg = getLocalTeacherProfileConfig(profile.student_id);
+      localStorage.setItem(cfg.storageKey, JSON.stringify(profile));
     }
   } catch (e) {}
 };
@@ -87,10 +105,10 @@ export const StudentProvider = ({ children }) => {
             try { localStorage.removeItem(LAST_STUDENT_ID_KEY); } catch (e) {}
             return;
           }
-          // 共用教師帳號 (980001) 採本機裝置獨立儲存，不覆寫雲端；980002+ 個人教師與學生各自同步雲端專屬列
-          if (isSharedTeacherAccount(lastId)) {
+          // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離儲存，絕不寫入公開 student_profiles
+          if (isIsolatedLocalAccount(lastId)) {
             if (!isCancelled) {
-              const localTeacher = loadLocalTeacherProfile();
+              const localTeacher = loadLocalTeacherProfile(lastId === '980000' ? '超級使用者' : '共用教師', lastId);
               const avatarId = localStorage.getItem(`wutai_avatar_${lastId}`) || localTeacher.avatar_id || 'boy_scout';
               const frameId = localStorage.getItem(`wutai_frame_${lastId}`) || localTeacher.avatar_frame || 'frame_slate';
               setCurrentStudent({ ...localTeacher, avatar_id: avatarId, avatar_frame: frameId });
@@ -183,17 +201,17 @@ export const StudentProvider = ({ children }) => {
         cleanNick = '文明好學生';
       }
 
-      // 共用教師帳號 (980001) 採本機獨立設定檔，避免多師同時覆寫；980002+ 個人教師與已授權 980000 則各自同步專屬雲端列
-      if (isSharedTeacherAccount(studentId)) {
-        const existingLocal = loadLocalTeacherProfile(cleanNick);
+      // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離設定檔，絕不寫入公開 student_profiles
+      if (isIsolatedLocalAccount(studentId)) {
+        const existingLocal = loadLocalTeacherProfile(cleanNick, studentId);
         const localAvatar = localStorage.getItem(`wutai_avatar_${studentId}`) || existingLocal.avatar_id || 'boy_scout';
         const localFrame = localStorage.getItem(`wutai_frame_${studentId}`) || existingLocal.avatar_frame || 'frame_slate';
         const teacherProfile = {
           ...existingLocal,
-          student_id: '980001',
+          student_id: studentId,
           grade: '98',
           class: '00',
-          seat: '01',
+          seat: studentId === '980000' ? '00' : '01',
           nickname: cleanNick,
           avatar_id: localAvatar,
           avatar_frame: localFrame,
@@ -201,7 +219,7 @@ export const StudentProvider = ({ children }) => {
         };
         saveLocalTeacherProfile(teacherProfile);
         setCurrentStudent(teacherProfile);
-        localStorage.setItem(LAST_STUDENT_ID_KEY, '980001');
+        localStorage.setItem(LAST_STUDENT_ID_KEY, studentId);
         setIsModalOpen(false);
         return { success: true, student: teacherProfile };
       }
@@ -286,11 +304,11 @@ export const StudentProvider = ({ children }) => {
     const newCoins = (currentStudent.coins || 0) + amount;
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, coins: newCoins } : null;
-      if (isSharedTeacherAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
       return updated;
     });
 
-    if (isSharedTeacherAccount(currentStudent)) return newCoins;
+    if (isIsolatedLocalAccount(currentStudent)) return newCoins;
 
     try {
       await apiUpdateCoins(currentStudent.student_id, amount);
@@ -316,13 +334,13 @@ export const StudentProvider = ({ children }) => {
       const updated = prev ? { ...prev, coins: newCoins } : null;
       if (!currentStudent?.student_id) {
         try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
-      } else if (isSharedTeacherAccount(currentStudent)) {
+      } else if (isIsolatedLocalAccount(currentStudent)) {
         saveLocalTeacherProfile(updated);
       }
       return updated;
     });
 
-    if (currentStudent?.student_id && !isSharedTeacherAccount(currentStudent)) {
+    if (currentStudent?.student_id && !isIsolatedLocalAccount(currentStudent)) {
       try {
         await apiUpdateCoins(currentStudent.student_id, -amount);
       } catch (e) {
@@ -359,11 +377,11 @@ export const StudentProvider = ({ children }) => {
     const newPoints = (currentStudent.quest_points || 0) + amount;
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, quest_points: newPoints } : null;
-      if (isSharedTeacherAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
       return updated;
     });
 
-    if (isSharedTeacherAccount(currentStudent)) return newPoints;
+    if (isIsolatedLocalAccount(currentStudent)) return newPoints;
 
     try {
       await apiUpdateQuestPoints(currentStudent.student_id, amount);
@@ -380,11 +398,11 @@ export const StudentProvider = ({ children }) => {
     if (!currentStudent?.student_id || !Array.isArray(newInventory)) return;
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, inventory: newInventory } : null;
-      if (isSharedTeacherAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
       return updated;
     });
 
-    if (isSharedTeacherAccount(currentStudent)) return;
+    if (isIsolatedLocalAccount(currentStudent)) return;
 
     try {
       await apiUpdateInventory(currentStudent.student_id, newInventory);
@@ -410,11 +428,11 @@ export const StudentProvider = ({ children }) => {
 
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, coins: nextCoins, inventory: nextInventory } : null;
-      if (isSharedTeacherAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
       return updated;
     });
 
-    if (isSharedTeacherAccount(currentStudent)) {
+    if (isIsolatedLocalAccount(currentStudent)) {
       return true;
     }
 
@@ -447,11 +465,11 @@ export const StudentProvider = ({ children }) => {
         ...prev,
         daily_quest: mergeDailyQuestPreservingMeta(prev.daily_quest || {}, dailyQuestData)
       };
-      if (isSharedTeacherAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
       return updated;
     });
 
-    if (isSharedTeacherAccount(currentStudent)) return;
+    if (isIsolatedLocalAccount(currentStudent)) return;
 
     try {
       await apiUpdateDailyQuest(currentStudent.student_id, dailyQuestData);
@@ -483,7 +501,7 @@ export const StudentProvider = ({ children }) => {
     };
 
     setCurrentStudent(updated);
-    if (isSharedTeacherAccount(currentStudent)) {
+    if (isIsolatedLocalAccount(currentStudent)) {
       saveLocalTeacherProfile(updated);
       return newPoints;
     }
@@ -501,7 +519,7 @@ export const StudentProvider = ({ children }) => {
    * 重新拉取最新雲端學生檔案
    */
   const refreshStudentProfile = useCallback(async () => {
-    if (!currentStudent?.student_id || isSharedTeacherAccount(currentStudent)) return;
+    if (!currentStudent?.student_id || isIsolatedLocalAccount(currentStudent)) return;
     try {
       const refreshed = await fetchStudentProfile(currentStudent.student_id);
       if (refreshed) {
@@ -583,12 +601,12 @@ export const StudentProvider = ({ children }) => {
       localStorage.setItem(`wutai_frame_${studentId}`, nextFrame);
       if (!currentStudent.student_id || currentStudent.student_id === 'guest') {
         localStorage.setItem('wutai_guest_student', JSON.stringify(updated));
-      } else if (isSharedTeacherAccount(currentStudent)) {
+      } else if (isIsolatedLocalAccount(currentStudent)) {
         saveLocalTeacherProfile(updated);
       }
     } catch (e) {}
 
-    if (currentStudent.student_id && currentStudent.student_id !== 'guest' && !isSharedTeacherAccount(currentStudent)) {
+    if (currentStudent.student_id && currentStudent.student_id !== 'guest' && !isIsolatedLocalAccount(currentStudent)) {
       try {
         await upsertStudentProfile(updated);
       } catch (e) {

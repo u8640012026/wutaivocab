@@ -63,22 +63,17 @@ ALTER TABLE public.leaderboard ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public read words" ON public.words;
 CREATE POLICY "Allow public read words" ON public.words FOR SELECT USING (true);
 
--- 題庫權限：允許匿名/公開寫入與修改單字 (由前端教師後台密碼把關)
+-- 題庫權限：僅允許公開讀取單字（新增／修改／刪除已統一收斂至 supabase_teacher_accounts.sql 之 advanced+ 教師 RPC）
 DROP POLICY IF EXISTS "Allow public insert words" ON public.words;
-CREATE POLICY "Allow public insert words" ON public.words FOR INSERT WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow public update words" ON public.words;
-CREATE POLICY "Allow public update words" ON public.words FOR UPDATE USING (true);
-
 DROP POLICY IF EXISTS "Allow public delete words" ON public.words;
-CREATE POLICY "Allow public delete words" ON public.words FOR DELETE USING (true);
 
 -- 排行榜權限：允許所有人讀取榜單（永久排除 PRIORI 隔離紀錄）
 DROP POLICY IF EXISTS "Allow public read leaderboard" ON public.leaderboard;
 CREATE POLICY "Allow public read leaderboard" ON public.leaderboard FOR SELECT
   USING (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
 
--- 排行榜權限：允許所有人上傳個人成績（禁止寫入 PRIORI 模式）
+-- 排行榜權限：允許學生上傳成績（管理刪除與重置已移至 advanced+ 教師 RPC，關閉公開 DELETE）
 DROP POLICY IF EXISTS "Allow public insert leaderboard" ON public.leaderboard;
 CREATE POLICY "Allow public insert leaderboard" ON public.leaderboard FOR INSERT
   WITH CHECK (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
@@ -89,8 +84,6 @@ CREATE POLICY "Allow public update leaderboard" ON public.leaderboard FOR UPDATE
   WITH CHECK (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
 
 DROP POLICY IF EXISTS "Allow public delete leaderboard" ON public.leaderboard;
-CREATE POLICY "Allow public delete leaderboard" ON public.leaderboard FOR DELETE
-  USING (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
 
 -- ============================================================
 -- 4. 預載種子題庫 (包含官方基礎教材 + 教師專屬自建範例)

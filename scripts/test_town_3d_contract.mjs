@@ -78,6 +78,12 @@ assert.ok(markerSrc.includes('createOverheadQuestMarker') && markerSrc.includes(
 const teacherHubSrc = fs.readFileSync(path.join(root, 'src/components/TeacherHub.jsx'), 'utf8');
 assert.ok(teacherHubSrc.includes('DOMAIN_CAPSULES') && teacherHubSrc.includes('PrioriTeacherDashboard'), 'TeacherHub must unify domains with top capsules');
 assert.ok(!teacherHubSrc.includes('wt7902230') && !authSrc.includes('16d704d1'), 'Zero hardcoded passcodes or hashes allowed in frontend source');
-assert.ok(fs.existsSync(path.join(root, 'supabase_teacher_accounts.sql')), 'supabase_teacher_accounts.sql migration must exist');
+const sqlSrc = fs.readFileSync(path.join(root, 'supabase_teacher_accounts.sql'), 'utf8');
+assert.ok(!sqlSrc.includes('TO PUBLIC;'), 'SQL REVOKE statements must use FROM PUBLIC');
+assert.ok(sqlSrc.includes('wutai_internal_assert_teacher_tier') && sqlSrc.includes('wutai_teacher_insert_words'), 'SQL must enforce advanced+ tier inside DB write RPCs');
+assert.ok(sqlSrc.includes('DROP POLICY IF EXISTS "Allow public insert words"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public delete leaderboard"'), 'SQL must drop permissive public admin write/delete policies');
+assert.ok(sqlSrc.includes("WHERE account_id = '980000' AND tier = 'superuser'"), 'wutai_teacher_setup_superuser must restrict updates strictly to verified 980000');
+assert.ok(studentCtxSrc.includes('wutai_superuser_profile'), 'StudentContext must isolate 980000 from public student_profiles');
+assert.ok(hookSrc.includes('quest_bought_ack') && town3dSrc.includes('claimedQuestIdsRef'), '3D quest flow must confirm purchases via DO ACK and claim rewards idempotently');
 
 console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

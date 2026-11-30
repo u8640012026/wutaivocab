@@ -21,6 +21,8 @@ const QUEUE_TTL_MS = 45 * 1000;
 const QUEUE_RESERVE_MS = 30 * 1000;
 const QUEST_DURATION_MS = 5 * 60 * 1000;
 const ALLOWED_FURNITURE = new Set(['plant', 'lantern', 'trophy', 'easel', 'bench', 'apple_crate']);
+const DEFAULT_SUPABASE_URL = 'https://fqkdkmcqjswufzbvkram.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_M9phUn6LH1yeVA9NbIXesg_tVABCW5z';
 
 // Mirrors src/games/world3d/worlds/wutaiWorld.js & classQuestsCatalog.js
 const SHOP_ZONES = {
@@ -236,6 +238,8 @@ export class WutaiTownRoom extends DurableObject {
         quest_id TEXT NOT NULL,
         student_id TEXT NOT NULL,
         status TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'coins',
+        allowance_spent INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (quest_id, student_id)
       );
@@ -274,6 +278,12 @@ export class WutaiTownRoom extends DurableObject {
     } catch {}
     try {
       this.ctx.storage.sql.exec('ALTER TABLE town_quest ADD COLUMN allowance_coins INTEGER NOT NULL DEFAULT 0');
+    } catch {}
+    try {
+      this.ctx.storage.sql.exec("ALTER TABLE quest_receipts ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'coins'");
+    } catch {}
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE quest_receipts ADD COLUMN allowance_spent INTEGER NOT NULL DEFAULT 0');
     } catch {}
   }
 
@@ -487,24 +497,6 @@ export class WutaiTownRoom extends DurableObject {
 
     if (url.pathname === '/api/teacher-auth' && request.method === 'POST') {
       const clientKey = String(request.headers.get('CF-Connecting-IP') || 'local').slice(0, 64);
-      const now = Date.now();
-      const row = this.ctx.storage.sql.exec(
-        'SELECT fail_count AS failCount, locked_until AS lockedUntil FROM auth_rate_limit WHERE client_key = ?',
-        clientKey
-      ).toArray()[0];
-
-      if (row && row.lockedUntil > now) {
-        const retrySec = Math.ceil((row.lockedUntil - now) / 1000);
-        return Response.json(
-          { ok: false, locked: true, error: `嘗試次數過多，請於 ${Math.ceil(retrySec / 60)} 分鐘後再試` },
-          { status: 429 }
-        );
-      }
-
-      if (!teacherHash || !jwtSecret) {
-        return Response.json({ ok: false, error: 'Server auth secrets not configured' }, { status: 503 });
-      }
-
       let body;
       try {
         body = await request.json();
@@ -512,29 +504,121 @@ export class WutaiTownRoom extends DurableObject {
         return Response.json({ ok: false, error: 'Bad request' }, { status: 400 });
       }
 
-      if (superHash && body?.passcodeHash === superHash) {
-        this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
-        const token = await signTeacherToken(jwtSecret, 'superuser');
-        return Response.json({ ok: true, role: 'superuser', token });
-      }
-      if (body?.passcodeHash && body.passcodeHash === teacherHash) {
-        this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
-        const token = await signTeacherToken(jwtSecret, 'verified_teacher');
-        return Response.json({ ok: true, role: 'verified_teacher', token });
+      if (!jwtSecret) {
+        return Response.json({ ok: false, error: 'Server auth secrets not configured' }, { status: 503 });
       }
 
-      const nextFail = (row?.failCount || 0) + 1;
-      const lockedUntil = nextFail >= AUTH_MAX_FAILS ? now + AUTH_LOCKOUT_MS : 0;
-      this.ctx.storage.sql.exec(
-        'INSERT OR REPLACE INTO auth_rate_limit (client_key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)',
-        clientKey,
-        nextFail >= AUTH_MAX_FAILS ? 0 : nextFail,
-        lockedUntil,
-        now
-      );
+      // Path 1: Exchange a verified Supabase wutai_teacher_sessions rpcToken (supports 980002+ personal accounts)
+      if (body?.rpcToken && typeof body.rpcToken === 'string') {
+        const now = Date.now();
+        const lockRow = this.ctx.storage.sql.exec(
+          'SELECT fail_count AS failCount, locked_until AS lockedUntil FROM auth_rate_limit WHERE client_key = ?',
+          clientKey
+        ).toArray()[0];
+        if (lockRow && lockRow.lockedUntil > now) {
+          const retrySec = Math.ceil((lockRow.lockedUntil - now) / 1000);
+          return Response.json(
+            { ok: false, locked: true, error: `嘗試次數過多，請於 ${Math.ceil(retrySec / 60)} 分鐘後再試` },
+            { status: 429 }
+          );
+        }
+
+        const sbUrl = this.env.SUPABASE_URL || DEFAULT_SUPABASE_URL;
+        const sbKey = this.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
+        try {
+          const sbResp = await fetch(`${sbUrl}/rest/v1/rpc/wutai_teacher_check_session`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: sbKey,
+              Authorization: `Bearer ${sbKey}`
+            },
+            body: JSON.stringify({ p_token: body.rpcToken })
+          });
+          const sbData = await sbResp.json().catch(() => ({}));
+          if (sbResp.ok && sbData?.valid && ['basic', 'advanced', 'superuser'].includes(sbData.tier)) {
+            this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
+            const roleForToken = sbData.tier === 'superuser' ? 'superuser' : sbData.tier;
+            const token = await signTeacherToken(jwtSecret, roleForToken);
+            return Response.json({ ok: true, role: roleForToken, token });
+          }
+        } catch {}
+
+        const afterFail = this.ctx.storage.transactionSync(() => {
+          const cur = this.ctx.storage.sql.exec(
+            'SELECT fail_count AS failCount FROM auth_rate_limit WHERE client_key = ?',
+            clientKey
+          ).toArray()[0];
+          const nextFail = (cur?.failCount || 0) + 1;
+          const lockedUntil = nextFail >= AUTH_MAX_FAILS ? Date.now() + AUTH_LOCKOUT_MS : 0;
+          this.ctx.storage.sql.exec(
+            'INSERT OR REPLACE INTO auth_rate_limit (client_key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)',
+            clientKey,
+            nextFail >= AUTH_MAX_FAILS ? 0 : nextFail,
+            lockedUntil,
+            Date.now()
+          );
+          return { nextFail, lockedUntil };
+        });
+        return Response.json(
+          { ok: false, error: '教師憑證無效或已過期', remainingAttempts: Math.max(0, AUTH_MAX_FAILS - afterFail.nextFail) },
+          { status: afterFail.lockedUntil ? 429 : 401 }
+        );
+      }
+
+      if (!teacherHash) {
+        return Response.json({ ok: false, error: 'Server auth secrets not configured' }, { status: 503 });
+      }
+
+      // Path 2: Atomic SQLite transaction check + counter increment with zero awaits between read and write
+      const check = this.ctx.storage.transactionSync(() => {
+        const now = Date.now();
+        const row = this.ctx.storage.sql.exec(
+          'SELECT fail_count AS failCount, locked_until AS lockedUntil FROM auth_rate_limit WHERE client_key = ?',
+          clientKey
+        ).toArray()[0];
+
+        if (row && row.lockedUntil > now) {
+          return { status: 'locked', retrySec: Math.ceil((row.lockedUntil - now) / 1000) };
+        }
+        if (superHash && body?.passcodeHash === superHash) {
+          this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
+          return { status: 'ok', role: 'superuser' };
+        }
+        if (body?.passcodeHash && body.passcodeHash === teacherHash) {
+          this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
+          return { status: 'ok', role: 'verified_teacher' };
+        }
+
+        const nextFail = (row?.failCount || 0) + 1;
+        const lockedUntil = nextFail >= AUTH_MAX_FAILS ? now + AUTH_LOCKOUT_MS : 0;
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO auth_rate_limit (client_key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)',
+          clientKey,
+          nextFail >= AUTH_MAX_FAILS ? 0 : nextFail,
+          lockedUntil,
+          now
+        );
+        return {
+          status: 'fail',
+          remainingAttempts: Math.max(0, AUTH_MAX_FAILS - nextFail),
+          lockedUntil
+        };
+      });
+
+      if (check.status === 'locked') {
+        return Response.json(
+          { ok: false, locked: true, error: `嘗試次數過多，請於 ${Math.ceil(check.retrySec / 60)} 分鐘後再試` },
+          { status: 429 }
+        );
+      }
+      if (check.status === 'ok') {
+        const token = await signTeacherToken(jwtSecret, check.role);
+        return Response.json({ ok: true, role: check.role, token });
+      }
       return Response.json(
-        { ok: false, error: '密碼錯誤，請重新輸入', remainingAttempts: Math.max(0, AUTH_MAX_FAILS - nextFail) },
-        { status: lockedUntil ? 429 : 401 }
+        { ok: false, error: '密碼錯誤，請重新輸入', remainingAttempts: check.remainingAttempts },
+        { status: check.lockedUntil ? 429 : 401 }
       );
     }
 
@@ -827,12 +911,18 @@ export class WutaiTownRoom extends DurableObject {
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_expired' }));
         return;
       }
+      if (msg.questId && String(msg.questId) !== String(activeQuest.id)) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_mismatch' }));
+        return;
+      }
       const itemId = String(msg.itemId || 'apple_item');
       if (itemId !== activeQuest.targetItemId) {
         ws.serializeAttachment(att);
         return;
       }
 
+      const paymentMethod = msg.paymentMethod === 'allowance' ? 'allowance' : 'coins';
       const zone = SHOP_ZONES[activeQuest.targetShopId] || SHOP_ZONES.supermarket;
       const distToShop = Math.hypot(att.x - zone.coords[0], att.z - zone.coords[1]);
       if (att.sceneId !== 'wutai' || distToShop > zone.radius + 2.2) {
@@ -840,22 +930,37 @@ export class WutaiTownRoom extends DurableObject {
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_be_at_shop' }));
         return;
       }
+
       const existing = this._getQuestStatusForStudent(activeQuest.id, att.id);
-      if (existing === 'completed') {
+      if (existing === 'completed' || existing === 'bought_item' || existing === 'bought_apple') {
         ws.serializeAttachment(att);
+        if (paymentMethod === 'allowance') {
+          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'allowance_already_used' }));
+        } else {
+          ws.send(JSON.stringify({ type: 'quest_bought_ack', questId: activeQuest.id, itemId, paymentMethod }));
+        }
+        return;
+      }
+      if (paymentMethod === 'allowance' && (Number(activeQuest.allowanceCoins) || 0) <= 0) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'allowance_already_used' }));
         return;
       }
 
+      const allowanceSpent = paymentMethod === 'allowance' ? (Number(activeQuest.allowanceCoins) || 0) : 0;
       this.ctx.storage.sql.exec(
-        'INSERT OR REPLACE INTO quest_receipts (quest_id, student_id, status, updated_at) VALUES (?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO quest_receipts (quest_id, student_id, status, payment_method, allowance_spent, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
         activeQuest.id,
         att.id,
         'bought_item',
+        paymentMethod,
+        allowanceSpent,
         Date.now()
       );
       att.questStatus = 'bought_item';
       att.hasApple = true;
       ws.serializeAttachment(att);
+      ws.send(JSON.stringify({ type: 'quest_bought_ack', questId: activeQuest.id, itemId, paymentMethod }));
       this._broadcast({ type: 'player_updated', player: att });
       return;
     }
@@ -867,18 +972,44 @@ export class WutaiTownRoom extends DurableObject {
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_expired' }));
         return;
       }
+      if (msg.questId && String(msg.questId) !== String(activeQuest.id)) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_mismatch' }));
+        return;
+      }
       if (att.sceneId !== 'wutai_school_indoor') {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_return_to_classroom' }));
         return;
       }
-      const status = this._getQuestStatusForStudent(activeQuest.id, att.id);
-      if (status === 'completed') {
+      // Verify proximity inside classroom patrol zone rather than arbitrary corner/entry edge
+      if (Math.abs(att.x) > 9.2 || att.z < -8.8 || att.z > 8.8) {
         ws.serializeAttachment(att);
-        ws.send(JSON.stringify({ type: 'quest_submit_ack', alreadyCompleted: true }));
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_approach_teacher_npc' }));
         return;
       }
-      if (status !== 'bought_item') {
+
+      const receiptRow = this.ctx.storage.sql.exec(
+        'SELECT status, payment_method AS paymentMethod FROM quest_receipts WHERE quest_id = ? AND student_id = ?',
+        activeQuest.id,
+        att.id
+      ).toArray()[0];
+      const status = receiptRow?.status || 'none';
+      const paymentMethod = receiptRow?.paymentMethod || 'coins';
+
+      if (status === 'completed') {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({
+          type: 'quest_submit_ack',
+          alreadyCompleted: true,
+          bonusPoints: 5,
+          questId: activeQuest.id,
+          targetItemId: activeQuest.targetItemId,
+          paymentMethod
+        }));
+        return;
+      }
+      if (status !== 'bought_item' && status !== 'bought_apple') {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_buy_item_first' }));
         return;
@@ -894,7 +1025,14 @@ export class WutaiTownRoom extends DurableObject {
       att.questStatus = 'completed';
       att.hasApple = false;
       ws.serializeAttachment(att);
-      ws.send(JSON.stringify({ type: 'quest_submit_ack', alreadyCompleted: false, bonusPoints: 5, questId: activeQuest.id }));
+      ws.send(JSON.stringify({
+        type: 'quest_submit_ack',
+        alreadyCompleted: false,
+        bonusPoints: 5,
+        questId: activeQuest.id,
+        targetItemId: activeQuest.targetItemId,
+        paymentMethod
+      }));
       this._broadcast({ type: 'player_updated', player: att });
       return;
     }
