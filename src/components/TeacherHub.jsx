@@ -41,6 +41,7 @@ import {
   setupSuperuserCredentials
 } from '../services/teacherAccountService';
 import { CLASS_QUEST_TEMPLATES } from '../games/world3d/classQuestsCatalog';
+import { ClassQuestTreePicker } from '../games/world3d/ClassQuestTreePicker';
 import { ExamAuditZone } from './exam/ExamAuditZone';
 import { TeacherMasteryAnalytics } from './exam/TeacherMasteryAnalytics';
 import { TeacherPromotionZone } from './TeacherPromotionZone';
@@ -1718,38 +1719,11 @@ export const TeacherHub = ({
 
           <GlassCard className="p-5 sm:p-6 space-y-3">
             <h4 className="text-sm font-black text-slate-800 dark:text-white">
-              {isZh ? '黑熊超市課本任務清單（進入 3D 教室右上控台即可一鍵派發）' : 'Supermarket Textbook Quest Catalog'}
+              {isZh
+                ? `全 8 冊跨建築課本任務樹（共 ${CLASS_QUEST_TEMPLATES.length} 題・進入 3D 教室右上控台即可一鍵派發）`
+                : `Books 1–8 Cross-Building Quest Tree (${CLASS_QUEST_TEMPLATES.length} Quests)`}
             </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {CLASS_QUEST_TEMPLATES.map((q) => (
-                <div
-                  key={q.id}
-                  className="p-3.5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-2xl">{q.icon}</span>
-                      <div>
-                        <div className="text-sm font-black text-slate-800 dark:text-white">{q.wordEn}</div>
-                        <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{q.shopNameZh}</div>
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
-                      {q.price} {isZh ? '金幣' : 'Coins'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-bold text-slate-600 dark:text-slate-300">{isZh ? q.title : (q.titleEn || q.wordEn)}</div>
-                  <button
-                    type="button"
-                    onClick={() => speakEnglish(q.sentenceEn, 'school')}
-                    className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-black hover:bg-emerald-100 dark:hover:bg-emerald-900 cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    <span>{q.sentenceEn}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
+            <ClassQuestTreePicker />
           </GlassCard>
         </div>
       )}

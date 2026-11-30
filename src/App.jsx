@@ -127,6 +127,7 @@ export function App() {
   };
 
   const [currentView, setCurrentView] = useState(resolveViewFromUrl);
+  const [town3dInitialScene, setTown3dInitialScene] = useState('wutai');
 
   const [words, setWords] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -413,6 +414,9 @@ export function App() {
 
   const handleNavigate = (view, queryParams = null, historyExtra = null) => {
     soundEngine.init();
+    if (view !== 'town-3d') {
+      setTown3dInitialScene('wutai');
+    }
     if (view === 'portal' || view === 'phonics' || view === 'teaching') {
       setReturnToTeaching(false);
       setTeachingReturnContext(null);
@@ -829,12 +833,16 @@ export function App() {
           {currentView === 'town' && (
             <WutaiTownGame
               onBack={() => handleNavigate('portal')}
-              onSwitchTo3D={() => handleNavigate('town-3d')}
+              onSwitchTo3D={(sceneId) => {
+                setTown3dInitialScene(sceneId || 'wutai');
+                handleNavigate('town-3d');
+              }}
             />
           )}
 
           {currentView === 'town-3d' && (
             <WutaiTown3DGame
+              initialSceneId={town3dInitialScene}
               onBack={() => handleNavigate('portal')}
               onSwitchTo2D={() => handleNavigate('town')}
               onOpenTeacherHub={() => handleOpenTeacherHub('town-3d', { allowActiveSuperuser: true })}

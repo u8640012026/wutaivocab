@@ -120,6 +120,18 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+**2026-12-01 第二批結案：5 間互動居家房間（2D＋3D）＋ Books 1–8 商店／對話／任務大整理 ＋ 跨建築 3D 搜尋任務樹**
+- **1. 「學生溫馨的家」5 間可互動房間（`homeRoomsData.js` / `HomeScene.jsx` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
+  - 擴建 **客廳、臥室、廚房飯廳、浴室、書房庭院** 5 間可切換互動房間，全面支援 Book 4 方位介系詞 (`in` / `on` / `under` / `by`)、現在進行式與時間語句點擊朗讀及 2D「方位挑戰」問答。
+  - 3D 小鎮地圖 `home` 升級為 `indoorWorldId: 'wutai_home_indoor'`（含低矮半牆走道、可入座沙發／書桌椅／餐椅、點擊物件發音、5 房間瞬移導覽列及 2D↔3D 雙向無縫切換），並於 Worker DO `scene_change` / `seat_claim` 同步納入 `wutai_home_indoor`；全元件遵循 `AGENTS.md` 第 8 條中英雙語 (`useI18n`)、日夜主題 (`dark:`) 與手機 `< 640px` 雙欄自適應。
+- **2. Books 1–8 商店、2D 任務與 50 套 NPC 對話全面重整（`townData.js` / `townDialogueData.js` / `townQuestData.js` / `ShopModal.jsx` / `QuestBoardModal.jsx`）**：
+  - 啟用 `park` 飛鼠公園生態與運動小舖（`hasShop: true`），將 `TOWN_ITEMS` 擴充平衡至 **58 件跨 7 棟商店**（完整保留 29 個既有道具 ID 相容背包，並補齊 Book 1–8 學科課本、三餐食物、各國明信片與交通卡、診療道具、第 8 冊服飾詢價與公園運動／四季徽章）。
+  - 全面改編 50 套 NPC 對話樹 (`townDialogueData.js`)，去除重複結尾句與機械化套路，將 Books 1–8 核心問答融入 8 地標與雙外師情境分支；`DAILY_QUEST_MASTER_POOL` 擴充至 **71 題**（49 普通 + 22 高級，完整保留既有舊 ID 相容，納入 `home` 5 間房間探索、公園道具採購與跨地標聯動）。
+- **3. 3D 課堂 5 分鐘任務樹與 Worker DO 同步（`classQuestsCatalog.js` / `ClassQuestTreePicker.jsx` / `TeacherHub.jsx` / `workers/wutai-town-do/src/index.js`）**：
+  - 升級 `CLASS_QUEST_TEMPLATES` 與 Worker `QUEST_CATALOG` 為 **44 題涵蓋全 8 冊 × 全 7 棟商店**（同步擴充 `SHOP_ZONES` 納入 `park`），並於 3D 教室右上教師控台與 `TeacherHub` 整合共用 `<ClassQuestTreePicker />`（支援關鍵字、冊別 `B1–B8`、地標與分組切換搜尋）。
+  - 通過四層自我紅隊審查：`test_town_3d_contract.mjs`、獨立紅隊子代理 `git diff` 審查並修正 8 項 P1/P2（含初始進屋連線同步、離屋座標與 `QuestBoardModal` 跨景傳送狀態同步、課堂交件隔離、房間碰撞座標、Top HUD 零重疊、舊任務 ID 相容）、真實 `wrangler dev` (`workerd`) E2E（3D 家居座位搶佔＋公園跨建築任務）、`npm run lint`（0 errors）、`npm run build` 與 6 階段無頭 Chrome `smoke_test.mjs` 全通。
+  - **後續部署備註**：`workers/wutai-town-do` 已於本地 `workerd` 實測通過，尚需於本機執行 `npx wrangler deploy`（於 `workers/wutai-town-do/` 目錄）讓正式線網 Worker 同步支援 `wutai_home_indoor` 及新增之 `park`／44 題 `QUEST_CATALOG`（現網 Cloudflare Pages 前端隨 `origin/main` 自動部署）。
+
 **2026-12-01 第一批正式結案（`4d49d20`）＋ 第二批 Books 1–8 盤點基線**
 - **第一批安全性與教師四級體系正式結案 (`4d49d20`)**：
   - 補齊 3D 專屬官方伺服器帳本 `wutai_town_wallets`（與 2D `student_profiles` 免密存檔徹底隔離，延遲 2D 存檔不再覆蓋 3D 扣款／獎勵）、私密雜湊憑證表 `wutai_student_credentials`（清除公開表與 `profile-sync` 內之明文 `_transfer_pin`）、伺服器簽發且綁定學生／房號／4 小時效期之 3D 入房短票 `wutai_town_entry_tickets`、DO Worker 扣款前 `pending_spend` 預寫與任務結束自動退款 (`wutai_refund_quest_coins`)、舊 `_claimed_quests` 升級遷移進 `wutai_town_quest_claims`，以及瀏覽器 `quest_ack_received` 回執閉環與共用平板 `sessionGen` 核對。

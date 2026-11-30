@@ -150,7 +150,10 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [-10.4, 18.0],
       npcBodyColor: 0x65a30d,
       npcHeadColor: 0xfde68a,
-      triggerRadius: 3.5
+      triggerRadius: 3.5,
+      indoorWorldId: 'wutai_home_indoor',
+      exitSpawnPoint: [-10.4, 15.8],
+      exitYaw: 0
     }
   ],
   trees: [

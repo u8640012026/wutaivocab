@@ -93,4 +93,90 @@ assert.ok(studentCtxSrc.includes('wutai_superuser_profile') && studentCtxSrc.inc
 assert.ok(hookSrc.includes('quest_bought_ack') && hookSrc.includes('opId') && hookSrc.includes('settled: Boolean(msg.settled)') && hookSrc.includes('quest_ack_received') && hookSrc.includes('townTicket') && town3dSrc.includes('completeTownClassQuest'), '3D quest flow must match opId, authenticate with townTicket, confirm browser ACK, and accept only Worker-settled 3D wallet rewards');
 assert.ok(workerSrc.includes('_assertLiveAdmin') && workerSrc.includes('_toPublicPlayer') && workerSrc.includes('CLASSROOM_NPC_WAYPOINTS') && workerSrc.includes('_settleAndSendQuestSubmitAck') && workerSrc.includes('wutai_spend_quest_coins') && workerSrc.includes('wutai_refund_quest_coins') && workerSrc.includes('wutai_verify_town_entry_ticket') && workerSrc.includes('pending_spend') && workerSrc.includes('quest_ack_received'), 'Worker DO must verify townTicket, persist pending_spend before coin deduction with auto-refund, require browser ACK, whitelist public fields, and verify live session revocation');
 
-console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');
+// 6. Batch 2 Verification: 5-room Home (2D+3D), Books 1-8 Shops, 50 Deduplicated Dialogues, 60 Quests, & 44 Cross-Building 3D Quests
+const homeRoomsMod = await import(pathToFileURL(path.join(root, 'src/games/town/homeRoomsData.js')).href);
+assert.equal(homeRoomsMod.HOME_ROOMS.length, 5, 'Home must have exactly 5 interactive rooms');
+
+const homeIndoorMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/worlds/wutaiHomeIndoor.js')).href);
+assert.equal(homeIndoorMod.WUTAI_HOME_INDOOR.rooms.length, 5, '3D Home indoor must have 5 rooms');
+assert.ok(homeIndoorMod.WUTAI_HOME_INDOOR.seats.length >= 5, '3D Home indoor must have interactive seats');
+assert.ok(homeIndoorMod.WUTAI_HOME_INDOOR.interactiveProps.length >= 10, '3D Home indoor must have Book 4 interactive props');
+
+const wutaiWorldMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/worlds/wutaiWorld.js')).href);
+const homeBuilding = wutaiWorldMod.WUTAI_3D_WORLD.buildings.find((b) => b.locationId === 'home');
+assert.equal(homeBuilding?.indoorWorldId, 'wutai_home_indoor', '3D World home building must link to wutai_home_indoor');
+assert.ok(workerSrc.includes('wutai_home_indoor'), 'Worker DO must accept wutai_home_indoor scene changes');
+
+const townDataMod = await import(pathToFileURL(path.join(root, 'src/games/town/townData.js')).href);
+const shopIds = ['bookstore', 'supermarket', 'station', 'clinic', 'plaza', 'cinema', 'park'];
+const townItemById = new Map();
+townDataMod.TOWN_ITEMS.forEach((it) => {
+  assert.ok(!townItemById.has(it.id), `Duplicate TOWN_ITEMS id: ${it.id}`);
+  townItemById.set(it.id, it);
+});
+shopIds.forEach((sid) => {
+  const count = townDataMod.TOWN_ITEMS.filter((it) => it.shopId === sid).length;
+  assert.ok(count >= 6, `Shop ${sid} must have >= 6 items (found ${count})`);
+  const loc = townDataMod.TOWN_LOCATIONS.find((l) => l.id === sid);
+  assert.equal(loc?.hasShop, true, `Location ${sid} must have hasShop: true`);
+});
+
+// Verify 50 dialogues graph integrity & no duplicate closing sentences
+const dlgMod = await import(pathToFileURL(path.join(root, 'src/games/town/townDialogueData.js')).href);
+const allTrees = [
+  ...Object.values(dlgMod.DIALOGUE_VARIANTS).flat(),
+  ...Object.values(dlgMod.VISITING_TEACHER_VARIANTS).flat()
+];
+assert.equal(allTrees.length, 50, 'Town dialogue catalog must have exactly 50 variants');
+const endTexts = new Set();
+allTrees.forEach((tree) => {
+  assert.ok(tree.nodes[tree.startNode], `Missing startNode in ${tree.variantId}`);
+  Object.values(tree.nodes).forEach((node) => {
+    assert.ok(Array.isArray(node.options) && node.options.length > 0, `Empty options in ${tree.variantId}.${node.id}`);
+    node.options.forEach((opt) => {
+      if (opt.target_id && opt.target_id !== 'END') {
+        assert.ok(tree.nodes[opt.target_id], `Dangling target_id ${opt.target_id} in ${tree.variantId}.${node.id}`);
+      }
+      if (opt.target_id === 'END') {
+        assert.ok(!endTexts.has(opt.text_en), `Duplicate END closing option text: "${opt.text_en}" in ${tree.variantId}`);
+        endTexts.add(opt.text_en);
+      }
+    });
+  });
+});
+
+// Verify 60 2D quests & daily board uniqueness
+const townQuestMod = await import(pathToFileURL(path.join(root, 'src/games/town/townQuestData.js')).href);
+assert.ok(townQuestMod.DAILY_QUEST_MASTER_POOL.length >= 60, 'Town daily quest pool must have >= 60 quests');
+const questIds2d = new Set();
+townQuestMod.DAILY_QUEST_MASTER_POOL.forEach((q) => {
+  assert.ok(!questIds2d.has(q.id), `Duplicate 2D quest id: ${q.id}`);
+  questIds2d.add(q.id);
+  if (q.targetItemId) {
+    assert.ok(townItemById.has(q.targetItemId), `Missing targetItemId ${q.targetItemId} in TOWN_ITEMS`);
+  }
+});
+const board = townQuestMod.getDailyQuestBoard('2026-12-01');
+assert.equal(new Set(board.map((q) => q.id)).size, 7, 'Daily quest board must pick 7 distinct quests');
+['norm_buy_train_ticket', 'norm_buy_cooling_patch', 'norm_buy_glass_bead', 'norm_explore_culture', 'adv_tour_school_supermarket', 'adv_tour_station_plaza'].forEach((legacyId) => {
+  assert.ok(questIds2d.has(legacyId), `Legacy 2D quest id ${legacyId} must remain preserved`);
+});
+
+// Verify Books 1-8 cross-building 3D quest tree & Worker QUEST_CATALOG parity
+assert.ok(questMod.CLASS_QUEST_TEMPLATES.length >= 40, '3D class quest tree must have >= 40 cross-building quests');
+for (let b = 1; b <= 8; b++) {
+  assert.ok(questMod.searchClassQuests({ book: String(b) }).length >= 2, `Book ${b} must have >= 2 quests in 3D catalog`);
+}
+shopIds.forEach((sid) => {
+  assert.ok(questMod.searchClassQuests({ shopId: sid }).length >= 3, `Building ${sid} must have >= 3 quests in 3D catalog`);
+  assert.ok(workerSrc.includes(`"${sid}"`) || workerSrc.includes(`${sid}:`), `Worker SHOP_ZONES must include ${sid}`);
+});
+questMod.CLASS_QUEST_TEMPLATES.forEach((q) => {
+  const item = townItemById.get(q.targetItemId);
+  assert.ok(item, `3D quest ${q.id} targetItemId ${q.targetItemId} must exist in TOWN_ITEMS`);
+  assert.equal(item.shopId, q.shopId, `3D quest ${q.id} shopId must match TOWN_ITEMS`);
+  assert.equal(item.price, q.price, `3D quest ${q.id} price must match TOWN_ITEMS`);
+  assert.ok(workerSrc.includes(`"${q.id}"`), `Worker QUEST_CATALOG must include ${q.id}`);
+});
+
+console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, and Worker DO contract passed!');

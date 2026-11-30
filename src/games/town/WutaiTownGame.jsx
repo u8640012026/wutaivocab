@@ -505,10 +505,17 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
         </div>
       )}
 
-      {/* ── 🏡 學生溫馨的家 (全螢幕吉卜力房間與循環背景音樂) ── */}
+      {/* ── 🏡 學生溫馨的家 (5 間可互動房間與循環背景音樂) ── */}
       {isHomeOpen && (
         <HomeScene
           onClose={() => setIsHomeOpen(false)}
+          onQuestProgress={handleQuestProgress}
+          onSwitchTo3DHome={onSwitchTo3D ? () => {
+            setIsHomeOpen(false);
+            stopSpeech();
+            soundEngine.stopSceneBgm();
+            onSwitchTo3D('wutai_home_indoor');
+          } : null}
         />
       )}
 

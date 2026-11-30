@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Button3D } from '../../components/ui/Button3D';
+import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import {
   DAILY_QUEST_MASTER_POOL,
@@ -15,6 +16,8 @@ import {
 import confetti from 'canvas-confetti';
 
 export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
+  const { lang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const {
     currentStudent,
     coins,
@@ -185,14 +188,16 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-heading font-black text-white">
-                  霧臺國小 • 每日探索任務布告欄
+                  {isZh ? '霧臺國小 • 每日探索任務布告欄' : 'Wutai School • Daily Quests'}
                 </h3>
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 shadow-sm">
                   Daily Quests
                 </span>
               </div>
               <p className="text-xs font-bold text-amber-200">
-                52 款生活英語委託！每日限挑選 3 個任務爭奪全校榮譽榜！
+                {isZh
+                  ? `${DAILY_QUEST_MASTER_POOL.length} 款 1～8 冊生活英語委託！每日精選 7 款、限挑 3 個完成！`
+                  : `${DAILY_QUEST_MASTER_POOL.length} Books 1–8 English Quests! Pick up to 3 quests daily.`}
               </p>
             </div>
           </div>
@@ -201,7 +206,7 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
             {/* 今日進度標籤 */}
             <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs font-black flex items-center gap-1 shadow-sm backdrop-blur-md">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>今日: {completedTodayCount}/{MAX_DAILY_QUESTS}</span>
+              <span>{isZh ? `今日: ${completedTodayCount}/${MAX_DAILY_QUESTS}` : `Today: ${completedTodayCount}/${MAX_DAILY_QUESTS}`}</span>
             </div>
 
             <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/20 backdrop-blur-md flex items-center gap-1.5 text-xs font-black text-white shadow-sm border border-white/20">
@@ -249,27 +254,27 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
           {/* 若有進行中任務：置頂展示進度 */}
           {activeTemplate && (
             <div className="p-5 rounded-2xl bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-slate-800 border-2 border-indigo-400 dark:border-indigo-600 shadow-md space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="text-xs font-black px-2.5 py-1 rounded-full bg-indigo-600 text-white flex items-center gap-1 shadow-sm">
                   <Target className="w-3.5 h-3.5" />
-                  進行中任務 (第 {completedTodayCount + 1}/{MAX_DAILY_QUESTS} 個)
+                  {isZh ? `進行中任務 (第 ${completedTodayCount + 1}/${MAX_DAILY_QUESTS} 個)` : `Active Quest (${completedTodayCount + 1}/${MAX_DAILY_QUESTS})`}
                 </span>
 
                 <span className="text-xs font-mono font-black text-amber-600 dark:text-amber-400 flex items-center gap-1">
                   <Award className="w-4 h-4" />
-                  達成獎勵: +{activeTemplate.rewardPoints} 探索積分
+                  {isZh ? `達成獎勵: +${activeTemplate.rewardPoints} 探索積分` : `Reward: +${activeTemplate.rewardPoints} pts`}
                 </span>
               </div>
 
               <div>
                 <h4 className="text-base sm:text-lg font-heading font-black text-slate-800 dark:text-white">
-                  {activeTemplate.titleZh}
+                  {isZh ? activeTemplate.titleZh : activeTemplate.titleEn}
                 </h4>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                  {activeTemplate.titleEn}
+                  {isZh ? activeTemplate.titleEn : activeTemplate.titleZh}
                 </p>
                 <p className="text-xs font-bold text-slate-700 dark:text-slate-300 mt-2 leading-relaxed">
-                  {activeTemplate.descriptionZh}
+                  {isZh ? activeTemplate.descriptionZh : activeTemplate.descriptionEn}
                 </p>
 
                 {/* 雙地標巡禮即時打勾進度 */}
@@ -308,7 +313,7 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
                 <div className="flex items-center gap-2">
                   <span className={`w-2.5 h-2.5 rounded-full ${isCurrentCompleted ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
                   <span className="text-xs font-black text-slate-700 dark:text-slate-200">
-                    {isCurrentCompleted ? '🎯 任務目標已達成！' : '🧭 冒險進行中...'}
+                    {isCurrentCompleted ? (isZh ? '🎯 任務目標已達成！' : '🎯 Quest Goal Complete!') : (isZh ? '🧭 冒險進行中...' : '🧭 In Progress...')}
                   </span>
                 </div>
 
@@ -321,7 +326,7 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
                       icon={Award}
                       className="shadow-md"
                     >
-                      領取 +{activeTemplate.rewardPoints} 探索積分！
+                      {isZh ? `領取 +${activeTemplate.rewardPoints} 探索積分！` : `Claim +${activeTemplate.rewardPoints} pts!`}
                     </Button3D>
                   ) : (
                     <>
@@ -333,14 +338,14 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
                           }}
                           className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs transition-colors cursor-pointer"
                         >
-                          前往目標地標 🚀
+                          {isZh ? '前往目標地標 🚀' : 'Go to Landmark 🚀'}
                         </button>
                       )}
                       <button
                         onClick={handleAbandonQuest}
-                        className="text-xs font-bold text-slate-400 hover:text-rose-500 ml-2"
+                        className="text-xs font-bold text-slate-400 hover:text-rose-500 ml-2 cursor-pointer"
                       >
-                        放棄任務
+                        {isZh ? '放棄任務' : 'Abandon'}
                       </button>
                     </>
                   )}
@@ -351,12 +356,12 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
 
           {/* 今日精選任務清單 (4 普通 + 3 高級) */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
+            <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
               <span className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                今日精選任務列表 (4 普通 + 3 高級，每日限完成 3 個)：
+                {isZh ? '今日精選任務列表 (4 普通 + 3 高級，每日限完成 3 個)：' : 'Today’s 7 Quests (Max 3/day):'}
               </span>
               <span className="text-xs font-black text-indigo-500 dark:text-indigo-400">
-                已完成 {completedTodayCount} / {MAX_DAILY_QUESTS}
+                {isZh ? `已完成 ${completedTodayCount} / ${MAX_DAILY_QUESTS}` : `Done ${completedTodayCount} / ${MAX_DAILY_QUESTS}`}
               </span>
             </div>
 
@@ -377,42 +382,48 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
                 >
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
                           q.tier === 'normal'
                             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                             : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                         }`}>
                           {q.tier === 'normal'
-                            ? '🟢 普通任務 (免費)'
-                            : `🟡 高級挑戰 (投注 ${q.cost} 金幣)`}
+                            ? (isZh ? '🟢 普通任務 (免費)' : '🟢 Normal (Free)')
+                            : (isZh ? `🟡 高級挑戰 (投注 ${q.cost} 金幣)` : `🟡 Advanced (${q.cost} Coins)`)}
                         </span>
 
+                        {q.bookTag && (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                            {q.bookTag}
+                          </span>
+                        )}
+
                         <span className="text-xs font-black text-amber-600 dark:text-amber-400 font-mono">
-                          +{q.rewardPoints} 探索積分
+                          +{q.rewardPoints} {isZh ? '探索積分' : 'pts'}
                         </span>
                       </div>
 
                       <h4 className="text-sm sm:text-base font-black text-slate-800 dark:text-white font-heading">
-                        {q.titleZh}
+                        {isZh ? q.titleZh : q.titleEn}
                       </h4>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {q.descriptionZh}
+                        {isZh ? q.descriptionZh : q.descriptionEn}
                       </p>
                     </div>
 
                     <div className="shrink-0 w-full sm:w-auto text-right">
                       {isClaimed ? (
                         <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-3 py-1.5 rounded-xl">
-                          <CheckCircle2 className="w-4 h-4" /> 今日已完成
+                          <CheckCircle2 className="w-4 h-4" /> {isZh ? '今日已完成' : 'Completed'}
                         </span>
                       ) : isSelected ? (
                         <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 bg-indigo-100 dark:bg-indigo-950/60 px-3 py-1.5 rounded-xl">
-                          正在進行中
+                          {isZh ? '正在進行中' : 'In Progress'}
                         </span>
                       ) : isDailyLimitReached ? (
                         <span className="text-xs font-bold text-slate-400 bg-slate-200 dark:bg-slate-700 px-3 py-1.5 rounded-xl">
-                          今日額度已滿
+                          {isZh ? '今日額度已滿' : 'Daily Limit Reached'}
                         </span>
                       ) : (
                         <Button3D
@@ -422,7 +433,9 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
                           disabled={Boolean(activeTemplate)}
                           className="w-full sm:w-auto"
                         >
-                          {q.cost > 0 ? `投注 ${q.cost} 金幣接取` : '免費接取任務'}
+                          {q.cost > 0
+                            ? (isZh ? `投注 ${q.cost} 金幣接取` : `Accept (${q.cost} Coins)`)
+                            : (isZh ? '免費接取任務' : 'Accept Free')}
                         </Button3D>
                       )}
                     </div>
@@ -436,7 +449,7 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
         {/* 底部關閉按鈕 */}
         <div className="p-3 sm:p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 text-center shrink-0">
           <Button3D variant="slate" size="sm" onClick={onClose} className="w-full sm:w-auto">
-            返回小鎮
+            {isZh ? '返回小鎮' : 'Back to Town'}
           </Button3D>
         </div>
       </div>

@@ -59,62 +59,409 @@ async function verifySupabaseTeacherRpcToken(env, rpcToken) {
 
 // Mirrors src/games/world3d/worlds/wutaiWorld.js & classQuestsCatalog.js
 const SHOP_ZONES = {
-  supermarket: { coords: [11.6, -17.8], radius: 3.6 },
-  bookstore: { coords: [-10.8, -18.8], radius: 3.5 },
-  clinic: { coords: [11.5, 10.2], radius: 3.5 },
-  station: { coords: [-20.4, 2.0], radius: 3.6 },
-  plaza: { coords: [-19.4, -12.0], radius: 3.6 },
-  cinema: { coords: [20.2, 14.5], radius: 3.8 }
+  "supermarket": {
+    "coords": [
+      11.6,
+      -17.8
+    ],
+    "radius": 3.6
+  },
+  "bookstore": {
+    "coords": [
+      -10.8,
+      -18.8
+    ],
+    "radius": 3.5
+  },
+  "clinic": {
+    "coords": [
+      11.5,
+      10.2
+    ],
+    "radius": 3.5
+  },
+  "station": {
+    "coords": [
+      -20.4,
+      2
+    ],
+    "radius": 3.6
+  },
+  "plaza": {
+    "coords": [
+      -19.4,
+      -12
+    ],
+    "radius": 3.6
+  },
+  "cinema": {
+    "coords": [
+      20.2,
+      14.5
+    ],
+    "radius": 3.8
+  },
+  "park": {
+    "coords": [
+      19.2,
+      -4
+    ],
+    "radius": 3.8
+  }
 };
 
 const QUEST_CATALOG = {
-  quest_supermarket_apple: {
-    templateId: 'quest_supermarket_apple',
-    targetItemId: 'apple_item',
-    targetShopId: 'supermarket',
-    price: 10,
-    title: '去黑熊超市買 1 顆「香甜紅蘋果 (Red Apple)」回教室！',
-    sentenceEn: 'I want a red apple, please.'
+  "quest_bookstore_pencil": {
+    "templateId": "quest_bookstore_pencil",
+    "targetItemId": "pencil_item",
+    "targetShopId": "bookstore",
+    "price": 10,
+    "title": "去雲豹書局買 1 個「木質鉛筆 (Pencil)」回教室！",
+    "sentenceEn": "What's this? It's a wooden pencil!"
   },
-  quest_supermarket_banana: {
-    templateId: 'quest_supermarket_banana',
-    targetItemId: 'banana_item',
-    targetShopId: 'supermarket',
-    price: 10,
-    title: '去黑熊超市買 1 根「熟甜香蕉 (Banana)」回教室！',
-    sentenceEn: 'May I have a yellow banana, please?'
+  "quest_bookstore_eraser": {
+    "templateId": "quest_bookstore_eraser",
+    "targetItemId": "eraser_item",
+    "targetShopId": "bookstore",
+    "price": 10,
+    "title": "去雲豹書局買 1 個「彩色橡皮擦 (Eraser)」回教室！",
+    "sentenceEn": "Look! It's an eraser on the desk."
   },
-  quest_supermarket_milk: {
-    templateId: 'quest_supermarket_milk',
-    targetItemId: 'milk_item',
-    targetShopId: 'supermarket',
-    price: 20,
-    title: '去黑熊超市買 1 瓶「純淨冰牛奶 (Cold Milk)」回教室！',
-    sentenceEn: 'I would like some cold milk, please.'
+  "quest_bookstore_ruler": {
+    "templateId": "quest_bookstore_ruler",
+    "targetItemId": "ruler_item",
+    "targetShopId": "bookstore",
+    "price": 15,
+    "title": "去雲豹書局買 1 個「透明直尺 (Ruler)」回教室！",
+    "sentenceEn": "Is it a clear ruler? Yes, it is!"
   },
-  quest_supermarket_juice: {
-    templateId: 'quest_supermarket_juice',
-    targetItemId: 'juice_item',
-    targetShopId: 'supermarket',
-    price: 25,
-    title: '去黑熊超市買 1 杯「鮮榨柳橙汁 (Orange Juice)」回教室！',
-    sentenceEn: 'One orange juice, please. Thank you!'
+  "quest_bookstore_marker": {
+    "templateId": "quest_bookstore_marker",
+    "targetItemId": "marker_item",
+    "targetShopId": "bookstore",
+    "price": 20,
+    "title": "去雲豹書局買 1 個「彩繪麥克筆 (Marker)」回教室！",
+    "sentenceEn": "What color is the marker? It's red and yellow!"
   },
-  quest_supermarket_sandwich: {
-    templateId: 'quest_supermarket_sandwich',
-    targetItemId: 'sandwich_item',
-    targetShopId: 'supermarket',
-    price: 30,
-    title: '去黑熊超市買 1 份「總匯三明治 (Sandwich)」回教室！',
-    sentenceEn: 'I want a sandwich for lunch, please.'
+  "quest_park_kite": {
+    "templateId": "quest_park_kite",
+    "targetItemId": "kite_item",
+    "targetShopId": "park",
+    "price": 25,
+    "title": "去飛鼠公園買 1 個「彩虹高飛風箏 (Rainbow Sky Kite)」回教室！",
+    "sentenceEn": "Look at the colorful kite in the sky!"
   },
-  quest_supermarket_pizza: {
-    templateId: 'quest_supermarket_pizza',
-    targetItemId: 'pizza_item',
-    targetShopId: 'supermarket',
-    price: 45,
-    title: '去黑熊超市買 1 片「起司披薩 (Pizza Slice)」回教室！',
-    sentenceEn: 'Let us share a cheese pizza slice!'
+  "quest_park_pet_collar": {
+    "templateId": "quest_park_pet_collar",
+    "targetItemId": "pet_collar",
+    "targetShopId": "park",
+    "price": 20,
+    "title": "去飛鼠公園買 1 個「快樂寵物小鈴項圈 (Lucky Pet Collar)」回教室！",
+    "sentenceEn": "Is that a small cat or a big dog?"
+  },
+  "quest_bookstore_storybook": {
+    "templateId": "quest_bookstore_storybook",
+    "targetItemId": "storybook_item",
+    "targetShopId": "bookstore",
+    "price": 30,
+    "title": "去雲豹書局買 1 個「雙語動物繪本 (English Storybook)」回教室！",
+    "sentenceEn": "Can you read and draw? Let us read a book!"
+  },
+  "quest_supermarket_apple": {
+    "templateId": "quest_supermarket_apple",
+    "targetItemId": "apple_item",
+    "targetShopId": "supermarket",
+    "price": 10,
+    "title": "去黑熊超市買 1 顆「香甜紅蘋果 (Red Apple)」回教室！",
+    "sentenceEn": "I want a red apple, please."
+  },
+  "quest_supermarket_banana": {
+    "templateId": "quest_supermarket_banana",
+    "targetItemId": "banana_item",
+    "targetShopId": "supermarket",
+    "price": 10,
+    "title": "去黑熊超市買 1 根「熟甜香蕉 (Banana)」回教室！",
+    "sentenceEn": "May I have a yellow banana, please?"
+  },
+  "quest_supermarket_milk": {
+    "templateId": "quest_supermarket_milk",
+    "targetItemId": "milk_item",
+    "targetShopId": "supermarket",
+    "price": 20,
+    "title": "去黑熊超市買 1 瓶「純淨冰牛奶 (Cold Milk)」回教室！",
+    "sentenceEn": "I would like some cold milk, please."
+  },
+  "quest_supermarket_juice": {
+    "templateId": "quest_supermarket_juice",
+    "targetItemId": "juice_item",
+    "targetShopId": "supermarket",
+    "price": 25,
+    "title": "去黑熊超市買 1 杯「鮮榨柳橙汁 (Orange Juice)」回教室！",
+    "sentenceEn": "One orange juice, please. Thank you!"
+  },
+  "quest_supermarket_sandwich": {
+    "templateId": "quest_supermarket_sandwich",
+    "targetItemId": "sandwich_item",
+    "targetShopId": "supermarket",
+    "price": 30,
+    "title": "去黑熊超市買 1 份「總匯三明治 (Sandwich)」回教室！",
+    "sentenceEn": "I want a sandwich for lunch, please."
+  },
+  "quest_supermarket_pizza": {
+    "templateId": "quest_supermarket_pizza",
+    "targetItemId": "pizza_item",
+    "targetShopId": "supermarket",
+    "price": 45,
+    "title": "去黑熊超市買 1 片「起司披薩 (Pizza Slice)」回教室！",
+    "sentenceEn": "Let us share a cheese pizza slice!"
+  },
+  "quest_supermarket_ice_cream": {
+    "templateId": "quest_supermarket_ice_cream",
+    "targetItemId": "ice_cream_item",
+    "targetShopId": "supermarket",
+    "price": 25,
+    "title": "去黑熊超市買 1 個「香甜芒果冰淇淋 (Mango Ice Cream)」回教室！",
+    "sentenceEn": "It is hot today. I want some ice cream!"
+  },
+  "quest_park_umbrella": {
+    "templateId": "quest_park_umbrella",
+    "targetItemId": "umbrella_item",
+    "targetShopId": "park",
+    "price": 30,
+    "title": "去飛鼠公園買 1 個「小青蛙晴雨摺疊傘 (Frog Rain Umbrella)」回教室！",
+    "sentenceEn": "It is rainy and windy. Take an umbrella!"
+  },
+  "quest_bookstore_workbook": {
+    "templateId": "quest_bookstore_workbook",
+    "targetItemId": "workbook_item",
+    "targetShopId": "bookstore",
+    "price": 25,
+    "title": "去雲豹書局買 1 個「英語冒險作業本 (Workbook)」回教室！",
+    "sentenceEn": "I am writing in my workbook at the desk."
+  },
+  "quest_bookstore_backpack": {
+    "templateId": "quest_bookstore_backpack",
+    "targetItemId": "backpack_item",
+    "targetShopId": "bookstore",
+    "price": 80,
+    "title": "去雲豹書局買 1 個「山林探險背包 (Adventure Backpack)」回教室！",
+    "sentenceEn": "Where is my backpack? It is by the chair!"
+  },
+  "quest_clinic_water_bottle": {
+    "templateId": "quest_clinic_water_bottle",
+    "targetItemId": "water_bottle_item",
+    "targetShopId": "clinic",
+    "price": 40,
+    "title": "去貓頭鷹診所買 1 個「活力健康大水壺 (Healthy Water Bottle)」回教室！",
+    "sentenceEn": "I am drinking water from my bottle!"
+  },
+  "quest_bookstore_math_book": {
+    "templateId": "quest_bookstore_math_book",
+    "targetItemId": "math_book",
+    "targetShopId": "bookstore",
+    "price": 35,
+    "title": "去雲豹書局買 1 個「趣味數學課本 (Math Textbook)」回教室！",
+    "sentenceEn": "Do you have math class on Monday?"
+  },
+  "quest_bookstore_science_kit": {
+    "templateId": "quest_bookstore_science_kit",
+    "targetItemId": "science_kit",
+    "targetShopId": "bookstore",
+    "price": 45,
+    "title": "去雲豹書局買 1 個「自然科學探索盒 (Science Explorer Kit)」回教室！",
+    "sentenceEn": "She has science class on Thursday!"
+  },
+  "quest_cinema_poster": {
+    "templateId": "quest_cinema_poster",
+    "targetItemId": "festival_poster",
+    "targetShopId": "cinema",
+    "price": 35,
+    "title": "去黑熊巨幕影城買 1 個「動物英雄電影海報 (Animal Hero Poster)」回教室！",
+    "sentenceEn": "How many lions and tigers can you see?"
+  },
+  "quest_clinic_lozenge": {
+    "templateId": "quest_clinic_lozenge",
+    "targetItemId": "throat_lozenge",
+    "targetShopId": "clinic",
+    "price": 15,
+    "title": "去貓頭鷹診所買 1 個「清涼薄荷潤喉糖 (Mint Throat Lozenges)」回教室！",
+    "sentenceEn": "I have a sore throat. May I have a lozenge?"
+  },
+  "quest_clinic_patch": {
+    "templateId": "quest_clinic_patch",
+    "targetItemId": "cooling_patch",
+    "targetShopId": "clinic",
+    "price": 20,
+    "title": "去貓頭鷹診所買 1 個「退熱冰冰貼 (Cooling Patch)」回教室！",
+    "sentenceEn": "He has a fever. Here is a cooling patch."
+  },
+  "quest_clinic_bandaid": {
+    "templateId": "quest_clinic_bandaid",
+    "targetItemId": "bandaid_item",
+    "targetShopId": "clinic",
+    "price": 15,
+    "title": "去貓頭鷹診所買 1 個「小動物護傷 OK 繃 (Animal Band-Aid)」回教室！",
+    "sentenceEn": "My hand hurts! Can you give me a band-aid?"
+  },
+  "quest_clinic_thermometer": {
+    "templateId": "quest_clinic_thermometer",
+    "targetItemId": "thermometer_item",
+    "targetShopId": "clinic",
+    "price": 35,
+    "title": "去貓頭鷹診所買 1 個「數位健康體溫計 (Digital Thermometer)」回教室！",
+    "sentenceEn": "Do you have a fever? Let us check!"
+  },
+  "quest_clinic_toothbrush": {
+    "templateId": "quest_clinic_toothbrush",
+    "targetItemId": "toothbrush_set",
+    "targetShopId": "clinic",
+    "price": 25,
+    "title": "去貓頭鷹診所買 1 個「潔牙保健旅行組 (Clean Toothbrush Set)」回教室！",
+    "sentenceEn": "Brush your teeth to prevent a toothache!"
+  },
+  "quest_supermarket_bread": {
+    "templateId": "quest_supermarket_bread",
+    "targetItemId": "bread_item",
+    "targetShopId": "supermarket",
+    "price": 20,
+    "title": "去黑熊超市買 1 個「香軟全麥麵包 (Bakery Bread)」回教室！",
+    "sentenceEn": "Would you like some bread for breakfast?"
+  },
+  "quest_supermarket_salad": {
+    "templateId": "quest_supermarket_salad",
+    "targetItemId": "salad_item",
+    "targetShopId": "supermarket",
+    "price": 25,
+    "title": "去黑熊超市買 1 個「鮮脆蔬果沙拉 (Garden Salad)」回教室！",
+    "sentenceEn": "I'd like some fresh salad for lunch."
+  },
+  "quest_supermarket_noodles": {
+    "templateId": "quest_supermarket_noodles",
+    "targetItemId": "noodles_item",
+    "targetShopId": "supermarket",
+    "price": 35,
+    "title": "去黑熊超市買 1 個「暖心原味湯麵 (Warm Noodles)」回教室！",
+    "sentenceEn": "I'd like some warm noodles for dinner!"
+  },
+  "quest_cinema_3d_glasses": {
+    "templateId": "quest_cinema_3d_glasses",
+    "targetItemId": "cinema_3d_glasses",
+    "targetShopId": "cinema",
+    "price": 30,
+    "title": "去黑熊巨幕影城買 1 個「3D 冒險立體眼鏡 (3D Adventure Glasses)」回教室！",
+    "sentenceEn": "Whose glasses are these? They're my 3D glasses!"
+  },
+  "quest_station_bus_ticket": {
+    "templateId": "quest_station_bus_ticket",
+    "targetItemId": "bus_ticket",
+    "targetShopId": "station",
+    "price": 20,
+    "title": "去霧臺客運站買 1 個「霧臺客運單程票 (Bus Ticket)」回教室！",
+    "sentenceEn": "How do you go to school? I go by bus!"
+  },
+  "quest_station_train_ticket": {
+    "templateId": "quest_station_train_ticket",
+    "targetItemId": "train_ticket",
+    "targetShopId": "station",
+    "price": 50,
+    "title": "去霧臺客運站買 1 個「屏東快線火車聯票 (Express Train Ticket)」回教室！",
+    "sentenceEn": "We go to Kaohsiung by express train!"
+  },
+  "quest_station_metro_card": {
+    "templateId": "quest_station_metro_card",
+    "targetItemId": "metro_card",
+    "targetShopId": "station",
+    "price": 40,
+    "title": "去霧臺客運站買 1 個「都會捷運悠遊卡 (Metro Easy Card)」回教室！",
+    "sentenceEn": "Does she go there by metro? Yes, she does!"
+  },
+  "quest_station_japan_postcard": {
+    "templateId": "quest_station_japan_postcard",
+    "targetItemId": "japan_postcard",
+    "targetShopId": "station",
+    "price": 25,
+    "title": "去霧臺客運站買 1 個「日本富士山明信片 (Japan Postcard)」回教室！",
+    "sentenceEn": "Where are you from? He is from Japan!"
+  },
+  "quest_station_uk_postcard": {
+    "templateId": "quest_station_uk_postcard",
+    "targetItemId": "uk_postcard",
+    "targetShopId": "station",
+    "price": 25,
+    "title": "去霧臺客運站買 1 個「英國大笨鐘明信片 (UK Big Ben Postcard)」回教室！",
+    "sentenceEn": "She is from the UK. Look at Big Ben!"
+  },
+  "quest_park_basketball": {
+    "templateId": "quest_park_basketball",
+    "targetItemId": "basketball_item",
+    "targetShopId": "park",
+    "price": 45,
+    "title": "去飛鼠公園買 1 個「部落熱血籃球 (Wutai Basketball)」回教室！",
+    "sentenceEn": "What do you do on weekends? I play basketball!"
+  },
+  "quest_cinema_soda": {
+    "templateId": "quest_cinema_soda",
+    "targetItemId": "soda_cup",
+    "targetShopId": "cinema",
+    "price": 20,
+    "title": "去黑熊巨幕影城買 1 個「冰涼氣泡汽水 (Cold Soda)」回教室！",
+    "sentenceEn": "Whose cold soda is that on the table?"
+  },
+  "quest_cinema_movie_ticket": {
+    "templateId": "quest_cinema_movie_ticket",
+    "targetItemId": "movie_ticket",
+    "targetShopId": "cinema",
+    "price": 50,
+    "title": "去黑熊巨幕影城買 1 個「冒險電影全票 (Movie Ticket)」回教室！",
+    "sentenceEn": "Where were you yesterday? At the movie theater!"
+  },
+  "quest_cinema_popcorn": {
+    "templateId": "quest_cinema_popcorn",
+    "targetItemId": "popcorn_item",
+    "targetShopId": "cinema",
+    "price": 30,
+    "title": "去黑熊巨幕影城買 1 個「奶油香甜爆米花 (Butter Popcorn)」回教室！",
+    "sentenceEn": "We watched a 3D movie and ate popcorn last night!"
+  },
+  "quest_plaza_hat": {
+    "templateId": "quest_plaza_hat",
+    "targetItemId": "warrior_hat",
+    "targetShopId": "plaza",
+    "price": 60,
+    "title": "去百步蛇集會所買 1 個「部落獵人帥氣帽 (Hunter Cap)」回教室！",
+    "sentenceEn": "How much is this hunter cap? It's sixty dollars!"
+  },
+  "quest_plaza_tshirt": {
+    "templateId": "quest_plaza_tshirt",
+    "targetItemId": "totem_tshirt",
+    "targetShopId": "plaza",
+    "price": 80,
+    "title": "去百步蛇集會所買 1 個「百步蛇圖騰 T 恤 (Totem T-shirt)」回教室！",
+    "sentenceEn": "How much is the totem T-shirt? Eighty dollars!"
+  },
+  "quest_plaza_jacket": {
+    "templateId": "quest_plaza_jacket",
+    "targetItemId": "tribal_jacket",
+    "targetShopId": "plaza",
+    "price": 85,
+    "title": "去百步蛇集會所買 1 個「大武山圖騰防風夾克 (Totem Jacket)」回教室！",
+    "sentenceEn": "How much is that jacket? It is eighty-five dollars!"
+  },
+  "quest_plaza_coat": {
+    "templateId": "quest_plaza_coat",
+    "targetItemId": "mountain_coat",
+    "targetShopId": "plaza",
+    "price": 90,
+    "title": "去百步蛇集會所買 1 個「霧臺保暖毛呢外套 (Warm Winter Coat)」回教室！",
+    "sentenceEn": "It's cold and snowy in winter. Wear a warm coat!"
+  },
+  "quest_park_season_pin": {
+    "templateId": "quest_park_season_pin",
+    "targetItemId": "season_pin",
+    "targetShopId": "park",
+    "price": 30,
+    "title": "去飛鼠公園買 1 個「大武山四季紀念徽章 (Four Seasons Emblem)」回教室！",
+    "sentenceEn": "What's your favorite season? Spring, summer, fall, or winter!"
   }
 };
 
@@ -1126,12 +1473,17 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (msg.type === 'scene_change') {
-      const nextScene = msg.sceneId === 'wutai_school_indoor' ? 'wutai_school_indoor' : 'wutai';
+      const nextScene = (msg.sceneId === 'wutai_school_indoor' || msg.sceneId === 'wutai_home_indoor')
+        ? msg.sceneId
+        : 'wutai';
+      const rawX = Number(msg.x);
+      const rawZ = Number(msg.z);
+      const rawYaw = Number(msg.yaw);
       att.sceneId = nextScene;
       att.seatId = null;
-      att.x = Number(msg.x) || 0;
-      att.z = Number(msg.z) || 0;
-      att.yaw = Number(msg.yaw) || 0;
+      att.x = Number.isFinite(rawX) ? Math.max(-46, Math.min(46, rawX)) : 0;
+      att.z = Number.isFinite(rawZ) ? Math.max(-46, Math.min(46, rawZ)) : 0;
+      att.yaw = Number.isFinite(rawYaw) ? rawYaw : 0;
       ws.serializeAttachment(att);
       this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
@@ -1139,14 +1491,15 @@ export class WutaiTownRoom extends DurableObject {
 
     if (msg.type === 'seat_claim') {
       const seatId = String(msg.seatId || '');
-      if (!seatId || att.sceneId !== 'wutai_school_indoor') {
+      const inSeatScene = att.sceneId === 'wutai_school_indoor' || att.sceneId === 'wutai_home_indoor';
+      if (!seatId || !inSeatScene) {
         ws.serializeAttachment(att);
         return;
       }
 
       for (const other of this.ctx.getWebSockets()) {
         const oAtt = other.deserializeAttachment();
-        if (oAtt && !oAtt.evicted && oAtt.connId !== att.connId && oAtt.sceneId === 'wutai_school_indoor' && oAtt.seatId === seatId) {
+        if (oAtt && !oAtt.evicted && oAtt.connId !== att.connId && oAtt.sceneId === att.sceneId && oAtt.seatId === seatId) {
           ws.serializeAttachment(att);
           ws.send(JSON.stringify({ type: 'seat_denied', seatId }));
           return;
@@ -1505,7 +1858,7 @@ export class WutaiTownRoom extends DurableObject {
       }
       const x = Math.round((Number(msg.x) || 0) * 2) / 2;
       const z = Math.round((Number(msg.z) || 0) * 2) / 2;
-      if (att.sceneId === 'wutai_school_indoor' && Math.hypot(x, z - 8.45) < 2.2) return;
+      if ((att.sceneId === 'wutai_school_indoor' || att.sceneId === 'wutai_home_indoor') && Math.hypot(x, z - 8.45) < 2.2) return;
 
       const fId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       this.ctx.storage.sql.exec(

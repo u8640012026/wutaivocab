@@ -138,7 +138,7 @@ export const TOWN_LOCATIONS = [
     nameZh: '飛鼠公園',
     nameEn: 'Flying Squirrel Park',
     npcName: '飛鼠長老 (Elder Squirrel)',
-    npcRole: '大自然生態與四季天氣',
+    npcRole: '大自然生態、四季天氣與運動小舖',
     npcAvatar: '🐿️',
     mapArea: { left: 72, top: 26, width: 26, height: 26 },
     mapCoords: { x: 85, y: 39 },
@@ -147,7 +147,7 @@ export const TOWN_LOCATIONS = [
     bgGradient: 'from-teal-500/20 via-cyan-500/20 to-emerald-500/20',
     borderColor: 'border-teal-400 dark:border-teal-600',
     iconColor: 'text-teal-500',
-    description: '微風吹拂的草地，觀察蝴蝶花朵，聊聊今天的天氣四季。',
+    description: '微風吹拂的草地，觀察四季天氣與動物朋友，還可在生態小舖挑選風箏、雨傘與運動用品！',
     dailyThemes: [
       '今日大自然觀察：晴空萬里與純白百合盛開',
       '今日大自然觀察：涼爽山風與草地慢跑時光',
@@ -156,7 +156,7 @@ export const TOWN_LOCATIONS = [
     bgImage: '/assets/town/bg_park.webp',
     bgImageNight: '/assets/town/bg_park_night.webp',
     npcPortrait: '/assets/town/npc_park.webp',
-    hasShop: false,
+    hasShop: true,
     hasQuests: false
   },
   {
@@ -267,8 +267,8 @@ export const TOWN_LOCATIONS = [
     id: 'home',
     nameZh: '學生溫馨的家',
     nameEn: 'Player Home',
-    npcName: '個人房間與背包 (Cozy Room)',
-    npcRole: '溫馨房間與道具收藏',
+    npcName: '5 間居家房間與背包 (Cozy 5-Room Home)',
+    npcRole: '客廳・臥室・廚房・浴室・書房庭院',
     npcAvatar: '🏡',
     mapArea: { left: 39, top: 73, width: 18, height: 21 },
     mapCoords: { x: 48, y: 83.5 },
@@ -277,8 +277,8 @@ export const TOWN_LOCATIONS = [
     bgGradient: 'from-amber-600/20 via-orange-500/20 to-lime-500/20',
     borderColor: 'border-amber-400 dark:border-amber-600',
     iconColor: 'text-amber-500',
-    description: '溫暖舒服的個人房間，伴隨輕柔八音盒音樂，整理背包道具與收藏榮譽。',
-    dailyThemes: ['溫暖的家：放鬆聆聽房間八音盒音樂，整理個人探險背包'],
+    description: '探索客廳、臥室、廚房、浴室與書房庭院 5 間房間，練習第 4 冊方位介系詞與現在進行式，並整理探險背包！',
+    dailyThemes: ['溫暖的家：自由切換 5 間互動房間，練習 Book 4 方位英語與整理個人背包'],
     bgImage: '/assets/town/bg_home.webp',
     bgImageNight: '/assets/town/bg_home_night.webp',
     npcPortrait: null,
@@ -295,308 +295,716 @@ export const getLocationDailyTheme = (locId, dateStr = getTodayDateStr()) => {
   return loc.dailyThemes[seed % loc.dailyThemes.length];
 };
 
-// ── 3. 小鎮道具商品總目錄 ──
+// ── 3. 小鎮道具商品總目錄 (58 件跨 7 棟商店，完整覆蓋 Here We Go 第 1～8 冊) ──
 export const TOWN_ITEMS = [
-  // 📚 雲豹書局文具
+  // 📚 雲豹書局文具與學科 (9 件)
   {
     id: 'pencil_item',
     shopId: 'bookstore',
+    bookTag: 'Book 1 U3',
     nameEn: 'Pencil',
     nameZh: '木質鉛筆',
     price: 10,
     icon: '✏️',
     category: 'stationery',
-    description: '一枝寫字滑順的小鉛筆。課堂必備！'
+    description: '一枝寫字滑順的小鉛筆。課堂必備！',
+    descriptionEn: 'A smooth wooden pencil for English class.'
   },
   {
     id: 'eraser_item',
     shopId: 'bookstore',
+    bookTag: 'Book 1 U3',
     nameEn: 'Eraser',
     nameZh: '彩色橡皮擦',
     price: 10,
     icon: '🧼',
     category: 'stationery',
-    description: '能把錯字擦得乾乾淨淨的橡皮擦。'
+    description: '能把錯字擦得乾乾淨淨的橡皮擦。',
+    descriptionEn: 'A clean eraser for fixing mistakes.'
   },
   {
     id: 'ruler_item',
     shopId: 'bookstore',
+    bookTag: 'Book 1 U3',
     nameEn: 'Ruler',
     nameZh: '透明直尺',
     price: 15,
     icon: '📏',
     category: 'stationery',
-    description: '能畫出筆直直線與測量長度的尺。'
+    description: '能畫出筆直直線與測量長度的尺。',
+    descriptionEn: 'A clear ruler for drawing straight lines.'
   },
   {
     id: 'marker_item',
     shopId: 'bookstore',
+    bookTag: 'Book 1 U4',
     nameEn: 'Marker',
     nameZh: '彩繪麥克筆',
     price: 20,
     icon: '🖍️',
     category: 'stationery',
-    description: '美術課必備的彩色筆，顏色鮮豔亮麗。'
+    description: '美術課必備的彩色筆，顏色鮮豔亮麗。',
+    descriptionEn: 'Bright color markers for art class.'
   },
   {
     id: 'workbook_item',
     shopId: 'bookstore',
+    bookTag: 'Book 4 U2',
     nameEn: 'Workbook',
     nameZh: '英語冒險作業本',
     price: 25,
     icon: '📓',
     category: 'stationery',
-    description: '記錄每日英語進步軌跡的精美筆記本。'
+    description: '記錄每日英語進步軌跡的精美筆記本。',
+    descriptionEn: 'A neat workbook for writing daily English.'
+  },
+  {
+    id: 'storybook_item',
+    shopId: 'bookstore',
+    bookTag: 'Book 2 U2',
+    nameEn: 'English Storybook',
+    nameZh: '雙語動物繪本',
+    price: 30,
+    icon: '📖',
+    category: 'stationery',
+    description: '充滿可愛小鳥與獅子插畫的英語故事書！',
+    descriptionEn: 'An illustrated storybook for reading practice.'
+  },
+  {
+    id: 'math_book',
+    shopId: 'bookstore',
+    bookTag: 'Book 5 U2',
+    nameEn: 'Math Textbook',
+    nameZh: '趣味數學課本',
+    price: 35,
+    icon: '📐',
+    category: 'stationery',
+    description: '星期一數學課必備，挑戰數字 60 到 100！',
+    descriptionEn: 'Essential math book for Monday math class.'
+  },
+  {
+    id: 'science_kit',
+    shopId: 'bookstore',
+    bookTag: 'Book 5 U2',
+    nameEn: 'Science Explorer Kit',
+    nameZh: '自然科學探索盒',
+    price: 45,
+    icon: '🔬',
+    category: 'stationery',
+    description: '自然課觀察放大鏡與大武山昆蟲圖鑑。',
+    descriptionEn: 'Hands-on science kit for Thursday science class.'
   },
   {
     id: 'backpack_item',
     shopId: 'bookstore',
+    bookTag: 'Book 6 U4',
     nameEn: 'Adventure Backpack',
     nameZh: '山林探險背包',
     price: 80,
     icon: '🎒',
     category: 'clothing',
-    description: '堅固耐用的大背包，能裝下滿滿的學習寶藏！'
+    description: '堅固耐用的大背包，能裝下滿滿的學習寶藏！',
+    descriptionEn: 'A sturdy backpack for carrying books and gear.'
   },
 
-  // 🏪 黑熊超市美食與飲料
+  // 🏪 黑熊超市美食與飲料 (10 件)
   {
     id: 'apple_item',
     shopId: 'supermarket',
+    bookTag: 'Book 3 U3',
     nameEn: 'Red Apple',
     nameZh: '香甜紅蘋果',
     price: 10,
     icon: '🍎',
     category: 'food',
-    description: '脆甜多汁的大紅蘋果，吃了元氣滿滿！'
+    description: '脆甜多汁的大紅蘋果，吃了元氣滿滿！',
+    descriptionEn: 'A crisp, sweet red apple full of energy!'
   },
   {
     id: 'banana_item',
     shopId: 'supermarket',
+    bookTag: 'Book 3 U3',
     nameEn: 'Banana',
     nameZh: '熟甜香蕉',
     price: 10,
     icon: '🍌',
     category: 'food',
-    description: '營養豐富的黃金香蕉，運動後最佳點心。'
-  },
-  {
-    id: 'sandwich_item',
-    shopId: 'supermarket',
-    nameEn: 'Sandwich',
-    nameZh: '美味火腿三明治',
-    price: 30,
-    icon: '🥪',
-    category: 'food',
-    description: '夾著起司與新鮮蔬菜的熱騰騰三明治。'
+    description: '營養豐富的黃金香蕉，運動後最佳點心。',
+    descriptionEn: 'A sweet yellow banana for a healthy snack.'
   },
   {
     id: 'milk_item',
     shopId: 'supermarket',
+    bookTag: 'Book 3 U4',
     nameEn: 'Cold Milk',
     nameZh: '純淨冰牛奶',
     price: 20,
     icon: '🥛',
     category: 'food',
-    description: '高鈣香醇的鮮牛奶，喝了快快長大！'
+    description: '高鈣香醇的鮮牛奶，喝了快快長大！',
+    descriptionEn: 'Fresh cold milk rich in calcium.'
+  },
+  {
+    id: 'bread_item',
+    shopId: 'supermarket',
+    bookTag: 'Book 6 U3',
+    nameEn: 'Bakery Bread',
+    nameZh: '香軟全麥麵包',
+    price: 20,
+    icon: '🍞',
+    category: 'food',
+    description: '早晨剛出爐的營養麵包，早餐首選！',
+    descriptionEn: 'Warm, soft bread for a tasty breakfast.'
   },
   {
     id: 'juice_item',
     shopId: 'supermarket',
+    bookTag: 'Book 3 U4',
     nameEn: 'Orange Juice',
     nameZh: '鮮榨柳橙汁',
     price: 25,
     icon: '🧃',
     category: 'food',
-    description: '滿滿維他命 C 的酸甜柳橙果汁。'
+    description: '滿滿維他命 C 的酸甜柳橙果汁。',
+    descriptionEn: 'Freshly squeezed orange juice for thirsty explorers.'
+  },
+  {
+    id: 'salad_item',
+    shopId: 'supermarket',
+    bookTag: 'Book 6 U3',
+    nameEn: 'Garden Salad',
+    nameZh: '鮮脆蔬果沙拉',
+    price: 25,
+    icon: '🥗',
+    category: 'food',
+    description: '爽口清脆的高山蔬菜沙拉，午餐超健康！',
+    descriptionEn: 'A crisp, healthy garden salad for lunch.'
+  },
+  {
+    id: 'ice_cream_item',
+    shopId: 'supermarket',
+    bookTag: 'Book 3 U4',
+    nameEn: 'Mango Ice Cream',
+    nameZh: '香甜芒果冰淇淋',
+    price: 25,
+    icon: '🍦',
+    category: 'food',
+    description: '炎熱夏日消暑必備的屏東芒果冰淇淋！',
+    descriptionEn: 'Cool mango ice cream for hot sunny days.'
+  },
+  {
+    id: 'sandwich_item',
+    shopId: 'supermarket',
+    bookTag: 'Book 3 U3',
+    nameEn: 'Sandwich',
+    nameZh: '美味火腿三明治',
+    price: 30,
+    icon: '🥪',
+    category: 'food',
+    description: '夾著起司與新鮮蔬菜的熱騰騰三明治。',
+    descriptionEn: 'A hearty sandwich with cheese and fresh veggies.'
+  },
+  {
+    id: 'noodles_item',
+    shopId: 'supermarket',
+    bookTag: 'Book 6 U3',
+    nameEn: 'Warm Noodles',
+    nameZh: '暖心原味湯麵',
+    price: 35,
+    icon: '🍜',
+    category: 'food',
+    description: '晚餐來一碗熱呼呼的湯麵，暖胃又滿足！',
+    descriptionEn: 'A comforting bowl of warm noodles for dinner.'
   },
   {
     id: 'pizza_item',
     shopId: 'supermarket',
+    bookTag: 'Book 3 U4',
     nameEn: 'Pizza Slice',
     nameZh: '香濃起司披薩',
     price: 45,
     icon: '🍕',
     category: 'food',
-    description: 'Mario 老師最愛的特濃起司披薩切片。'
+    description: 'Mario 老師最愛的特濃起司披薩切片。',
+    descriptionEn: 'Teacher Mario’s favorite cheesy pizza slice!'
   },
 
-  // 🚌 霧臺客運站票券
-  {
-    id: 'bus_ticket',
-    shopId: 'station',
-    nameEn: 'Bus Ticket',
-    nameZh: '霧臺客運單程票',
-    price: 20,
-    icon: '🎫',
-    category: 'ticket',
-    description: '前往屏東市區的客運巴士票，可欣賞沿途山林風光。'
-  },
-  {
-    id: 'train_ticket',
-    shopId: 'station',
-    nameEn: 'Express Train Ticket',
-    nameZh: '屏東快線火車聯票',
-    price: 50,
-    icon: '🚆',
-    category: 'ticket',
-    description: '前往高雄大城市的疾速火車票。'
-  },
+  // 🚌 霧臺客運站票券與各國明信片 (8 件)
   {
     id: 'bicycle_bell',
     shopId: 'station',
+    bookTag: 'Book 7 U2',
     nameEn: 'Bicycle Bell',
     nameZh: '清脆單車鈴鐺',
     price: 15,
     icon: '🔔',
     category: 'special',
-    description: '叮叮噹！騎車提醒路上小動物的可愛鈴鐺。'
+    description: '叮叮噹！騎腳踏車上學提醒路人的可愛鈴鐺。',
+    descriptionEn: 'A bright ring bell for going to school by bike.'
+  },
+  {
+    id: 'bus_ticket',
+    shopId: 'station',
+    bookTag: 'Book 7 U2',
+    nameEn: 'Bus Ticket',
+    nameZh: '霧臺客運單程票',
+    price: 20,
+    icon: '🎫',
+    category: 'ticket',
+    description: '搭公車前往屏東市區的客運票，可欣賞山林風光。',
+    descriptionEn: 'A bus ticket for traveling down the mountain.'
+  },
+  {
+    id: 'japan_postcard',
+    shopId: 'station',
+    bookTag: 'Book 7 U1',
+    nameEn: 'Japan Postcard',
+    nameZh: '日本富士山明信片',
+    price: 25,
+    icon: '🗻',
+    category: 'ticket',
+    description: '來自日本朋友的紀念明信片，練習介紹各國名稱！',
+    descriptionEn: 'A scenic Mount Fuji postcard from Japan.'
+  },
+  {
+    id: 'uk_postcard',
+    shopId: 'station',
+    bookTag: 'Book 7 U1',
+    nameEn: 'UK Big Ben Postcard',
+    nameZh: '英國大笨鐘明信片',
+    price: 25,
+    icon: '🎡',
+    category: 'ticket',
+    description: '印有倫敦大笨鐘的英國明信片 (from the UK)。',
+    descriptionEn: 'A London Big Ben postcard from the UK.'
+  },
+  {
+    id: 'usa_postcard',
+    shopId: 'station',
+    bookTag: 'Book 7 U1',
+    nameEn: 'USA Bridge Postcard',
+    nameZh: '美國金門大橋明信片',
+    price: 25,
+    icon: '🌉',
+    category: 'ticket',
+    description: '來自美國加州的紀念明信片 (from the USA)。',
+    descriptionEn: 'A Golden Gate postcard from the USA.'
+  },
+  {
+    id: 'india_postcard',
+    shopId: 'station',
+    bookTag: 'Book 7 U1',
+    nameEn: 'India Heritage Postcard',
+    nameZh: '印度泰姬瑪哈明信片',
+    price: 25,
+    icon: '🕌',
+    category: 'ticket',
+    description: '展現世界建築奇蹟的印度明信片 (from India)。',
+    descriptionEn: 'A Taj Mahal cultural postcard from India.'
+  },
+  {
+    id: 'metro_card',
+    shopId: 'station',
+    bookTag: 'Book 7 U2',
+    nameEn: 'Metro Easy Card',
+    nameZh: '都會捷運悠遊卡',
+    price: 40,
+    icon: '🚇',
+    category: 'ticket',
+    description: '進城搭捷運 (by metro) 最方便的感應交通卡！',
+    descriptionEn: 'A smart transit card for riding by metro.'
+  },
+  {
+    id: 'train_ticket',
+    shopId: 'station',
+    bookTag: 'Book 7 U2',
+    nameEn: 'Express Train Ticket',
+    nameZh: '屏東快線火車聯票',
+    price: 50,
+    icon: '🚆',
+    category: 'ticket',
+    description: '搭火車 (by train) 前往高雄大城市的疾速車票。',
+    descriptionEn: 'An express train ticket to the big city.'
   },
 
-  // 🏥 貓頭鷹診所保健用品
+  // 🏥 貓頭鷹診所保健用品 (7 件)
   {
     id: 'throat_lozenge',
     shopId: 'clinic',
+    bookTag: 'Book 6 U2',
     nameEn: 'Mint Throat Lozenges',
     nameZh: '清涼薄荷潤喉糖',
     price: 15,
     icon: '🍬',
     category: 'food',
-    description: '喉嚨痛時含一顆，清涼舒爽！'
+    description: '喉嚨痛 (sore throat) 時含一顆，清涼舒爽！',
+    descriptionEn: 'Soothing mint lozenges for a sore throat.'
+  },
+  {
+    id: 'bandaid_item',
+    shopId: 'clinic',
+    bookTag: 'Book 6 U1',
+    nameEn: 'Animal Band-Aid',
+    nameZh: '小動物護傷 OK 繃',
+    price: 15,
+    icon: '🩹',
+    category: 'special',
+    description: '手或腳擦傷痛痛時 (My hand hurts!) 的暖心貼布。',
+    descriptionEn: 'Cute bandages when a hand or foot hurts.'
   },
   {
     id: 'cooling_patch',
     shopId: 'clinic',
+    bookTag: 'Book 6 U2',
     nameEn: 'Cooling Patch',
     nameZh: '退熱冰冰貼',
     price: 20,
-    icon: '🩹',
+    icon: '❄️',
     category: 'special',
-    description: '發燒額頭熱烘烘時的舒緩好幫手。'
+    description: '發燒 (fever) 或頭痛時的舒緩降溫好幫手。',
+    descriptionEn: 'A cooling gel patch for a fever or headache.'
+  },
+  {
+    id: 'herbal_tea_item',
+    shopId: 'clinic',
+    bookTag: 'Book 6 U2',
+    nameEn: 'Warm Herbal Tea',
+    nameZh: '暖喉草本養生茶',
+    price: 20,
+    icon: '🍵',
+    category: 'food',
+    description: '感冒或流鼻水時喝一杯溫熱草本茶，超舒服！',
+    descriptionEn: 'Warm herbal tea for resting with a cold.'
+  },
+  {
+    id: 'toothbrush_set',
+    shopId: 'clinic',
+    bookTag: 'Book 6 U2',
+    nameEn: 'Clean Toothbrush Set',
+    nameZh: '潔牙保健旅行組',
+    price: 25,
+    icon: '🪥',
+    category: 'special',
+    description: '每天早晚刷牙，遠離牙痛 (toothache)！',
+    descriptionEn: 'Keep teeth clean and prevent a toothache.'
+  },
+  {
+    id: 'thermometer_item',
+    shopId: 'clinic',
+    bookTag: 'Book 6 U2',
+    nameEn: 'Digital Thermometer',
+    nameZh: '數位健康體溫計',
+    price: 35,
+    icon: '🌡️',
+    category: 'special',
+    description: '量量看有沒有發燒，守護健康小衛士。',
+    descriptionEn: 'Check your temperature to stay healthy.'
   },
   {
     id: 'water_bottle_item',
     shopId: 'clinic',
+    bookTag: 'Book 6 U4',
     nameEn: 'Healthy Water Bottle',
     nameZh: '活力健康大水壺',
     price: 40,
     icon: '🍶',
     category: 'stationery',
-    description: '每天多喝溫水，保持健康活力！'
+    description: '每天多喝溫水，保持健康活力！',
+    descriptionEn: 'A reusable water bottle for staying hydrated.'
   },
 
-  // 🏛️ 百步蛇集會所傳統服飾與部落寶物
+  // 🏛️ 百步蛇集會所傳統服飾與第 8 冊服裝 (12 件)
   {
     id: 'lily_badge',
     shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
     nameEn: 'White Lily Cultural Badge',
     nameZh: '純潔百合學習紀念章',
     price: 50,
     icon: '⚜️',
     category: 'special',
-    description: '【文化榮譽紀念】向魯凱族純潔、勇氣與傳統配飾權榮譽文化致敬的學習紀念章！'
-  },
-  {
-    id: 'glass_bead',
-    shopId: 'plaza',
-    nameEn: 'Glass Bead Necklace',
-    nameZh: '琉璃珠項鍊 (勇士之珠)',
-    price: 70,
-    icon: '📿',
-    category: 'special',
-    description: '古老陶壺傳承的七彩琉璃珠，守護平安。'
+    description: '【文化榮譽紀念】向魯凱族純潔、勇氣與傳統配飾權榮譽文化致敬的學習紀念章！',
+    descriptionEn: 'Cultural emblem honoring Rukai purity and courage.'
   },
   {
     id: 'warrior_hat',
     shopId: 'plaza',
+    bookTag: 'Book 8 U3',
     nameEn: 'Hunter Cap',
     nameZh: '部落獵人帥氣帽',
     price: 60,
     icon: '🧢',
     category: 'clothing',
-    description: '遮陽又英氣風發的獵人隊長帽子。'
+    description: '遮陽又英氣風發的獵人隊長帽子。',
+    descriptionEn: 'A handsome cap for mountain adventures.'
   },
   {
-    id: 'totem_tshirt',
+    id: 'glass_bead',
     shopId: 'plaza',
-    nameEn: 'Totem T-shirt',
-    nameZh: '百步蛇圖騰 T 恤',
-    price: 80,
-    icon: '👕',
-    category: 'clothing',
-    description: '印有精緻傳統幾何圖騰的舒適純棉上衣。'
-  },
-  {
-    id: 'sacred_urn',
-    shopId: 'plaza',
-    nameEn: 'Sacred Pottery Urn',
-    nameZh: '神聖排灣陶甕',
-    price: 90,
-    icon: '🏺',
+    bookTag: 'Book 8 Culture',
+    nameEn: 'Glass Bead Necklace',
+    nameZh: '琉璃珠項鍊 (勇士之珠)',
+    price: 70,
+    icon: '📿',
     category: 'special',
-    description: '銘刻百步蛇幾何雕紋的神聖陶甕，相傳為神靈棲息蘊藏千古智慧。'
-  },
-  {
-    id: 'ceremonial_knife',
-    shopId: 'plaza',
-    nameEn: 'Ceremonial Knife',
-    nameZh: '原住民雕花禮刀',
-    price: 95,
-    icon: '🗡️',
-    category: 'special',
-    description: '部落勇士榮譽的象徵，刀柄鑲嵌鹿角精雕，刀鞘飾以百步蛇紋。'
-  },
-  {
-    id: 'eagle_feather',
-    shopId: 'plaza',
-    nameEn: 'Mountain Eagle Feather',
-    nameZh: '熊鷹羽毛頭飾',
-    price: 85,
-    icon: '🪶',
-    category: 'clothing',
-    description: '大武山大冠鷲與熊鷹的尊貴飛羽，象徵勇士展翅高飛與榮譽配飾。'
+    description: '古老陶壺傳承的七彩琉璃珠，守護平安。',
+    descriptionEn: 'Traditional colorful glass beads of blessing.'
   },
   {
     id: 'lily_headdress',
     shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
     nameEn: 'Sacred Lily Headdress',
     nameZh: '高山百合花頭飾',
     price: 75,
     icon: '🪻',
     category: 'clothing',
-    description: '象徵純潔、勇氣與傳統配飾榮譽的高雅百合花冠。'
+    description: '象徵純潔、勇氣與傳統配飾榮譽的高雅百合花冠。',
+    descriptionEn: 'An elegant mountain lily crown.'
+  },
+  {
+    id: 'woven_skirt',
+    shopId: 'plaza',
+    bookTag: 'Book 8 U3',
+    nameEn: 'Rukai Woven Skirt',
+    nameZh: '魯凱織紋百摺裙',
+    price: 75,
+    icon: '👗',
+    category: 'clothing',
+    description: '精緻十字繡與百步蛇幾何圖案的傳統服飾裙 (skirt)。',
+    descriptionEn: 'A finely woven Rukai traditional skirt.'
+  },
+  {
+    id: 'totem_tshirt',
+    shopId: 'plaza',
+    bookTag: 'Book 8 U3',
+    nameEn: 'Totem T-shirt',
+    nameZh: '百步蛇圖騰 T 恤',
+    price: 80,
+    icon: '👕',
+    category: 'clothing',
+    description: '印有精緻傳統幾何圖騰的舒適純棉上衣 (T-shirt)。',
+    descriptionEn: 'A soft cotton T-shirt with geometric patterns.'
+  },
+  {
+    id: 'eagle_feather',
+    shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
+    nameEn: 'Mountain Eagle Feather',
+    nameZh: '熊鷹羽毛頭飾',
+    price: 85,
+    icon: '🪶',
+    category: 'clothing',
+    description: '大武山大冠鷲與熊鷹的尊貴飛羽，象徵勇士展翅高飛與榮譽配飾。',
+    descriptionEn: 'Noble eagle feather symbolizing honor.'
+  },
+  {
+    id: 'tribal_jacket',
+    shopId: 'plaza',
+    bookTag: 'Book 8 U3',
+    nameEn: 'Totem Jacket',
+    nameZh: '大武山圖騰防風夾克',
+    price: 85,
+    icon: '🧥',
+    category: 'clothing',
+    description: '秋季涼爽山風必備的帥氣夾克 (jacket)！',
+    descriptionEn: 'A stylish windbreaker jacket for cool fall days.'
+  },
+  {
+    id: 'sacred_urn',
+    shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
+    nameEn: 'Sacred Pottery Urn',
+    nameZh: '神聖排灣陶甕',
+    price: 90,
+    icon: '🏺',
+    category: 'special',
+    description: '銘刻百步蛇幾何雕紋的神聖陶甕，蘊藏千古智慧。',
+    descriptionEn: 'A sacred pottery urn carved with heritage motifs.'
   },
   {
     id: 'hunter_shotgun',
     shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
     nameEn: 'Hunter Traditional Prop',
     nameZh: '原住民傳統獵槍模型',
     price: 90,
     icon: '🪵',
     category: 'special',
-    description: '部落勇士守護山林、巡視祖靈聖地的傳統巡山獵槍木雕模型。'
+    description: '部落勇士守護山林、巡視祖靈聖地的傳統木雕模型。',
+    descriptionEn: 'A carved wooden ceremonial guardian prop.'
+  },
+  {
+    id: 'mountain_coat',
+    shopId: 'plaza',
+    bookTag: 'Book 8 U3/U4',
+    nameEn: 'Warm Winter Coat',
+    nameZh: '霧臺保暖毛呢外套',
+    price: 90,
+    icon: '🧣',
+    category: 'clothing',
+    description: '寒冬清晨最溫暖的厚實外套 (coat)，適合冬天 (winter)！',
+    descriptionEn: 'A cozy heavy coat for cold winter mornings.'
+  },
+  {
+    id: 'ceremonial_knife',
+    shopId: 'plaza',
+    bookTag: 'Book 8 Culture',
+    nameEn: 'Ceremonial Knife',
+    nameZh: '原住民雕花禮刀',
+    price: 95,
+    icon: '🗡️',
+    category: 'special',
+    description: '部落勇士榮譽的象徵，刀鞘飾以百步蛇紋。',
+    descriptionEn: 'A traditional ceremonial art piece of honor.'
   },
 
-  // 🎬 山豬影城娛樂點心
+  // 🎬 山豬影城娛樂點心與用品 (6 件)
   {
-    id: 'movie_ticket',
+    id: 'soda_cup',
     shopId: 'cinema',
-    nameEn: 'Movie Ticket',
-    nameZh: '冒險電影全票',
-    price: 50,
-    icon: '🎟️',
-    category: 'ticket',
-    description: '最新強檔 3D 精彩動畫電影票。'
+    bookTag: 'Book 7 U0',
+    nameEn: 'Cold Soda',
+    nameZh: '冰涼氣泡汽水',
+    price: 20,
+    icon: '🥤',
+    category: 'food',
+    description: '看電影配爆米花的最佳清涼汽水 (soda)！',
+    descriptionEn: 'A refreshing cold soda for movie time.'
   },
   {
     id: 'popcorn_item',
     shopId: 'cinema',
+    bookTag: 'Book 8 U2',
     nameEn: 'Butter Popcorn',
     nameZh: '奶油香甜爆米花',
     price: 30,
     icon: '🍿',
     category: 'food',
-    description: '看電影必備，香脆可口的大桶爆米花！'
+    description: '看電影必備，香脆可口的大桶爆米花！',
+    descriptionEn: 'Crispy buttered popcorn for movie night.'
+  },
+  {
+    id: 'cinema_3d_glasses',
+    shopId: 'cinema',
+    bookTag: 'Book 6 U4',
+    nameEn: '3D Adventure Glasses',
+    nameZh: '3D 冒險立體眼鏡',
+    price: 30,
+    icon: '🕶️',
+    category: 'clothing',
+    description: '戴上眼鏡 (glasses)，體驗雲豹立體動畫世界！',
+    descriptionEn: 'Cool 3D glasses for watching animated films.'
+  },
+  {
+    id: 'festival_poster',
+    shopId: 'cinema',
+    bookTag: 'Book 5 U4',
+    nameEn: 'Animal Hero Poster',
+    nameZh: '動物英雄電影海報',
+    price: 35,
+    icon: '🖼️',
+    category: 'special',
+    description: '印有獅子、老虎與大象的珍藏版電影海報！',
+    descriptionEn: 'A collector poster featuring lions, tigers, and elephants.'
+  },
+  {
+    id: 'movie_ticket',
+    shopId: 'cinema',
+    bookTag: 'Book 8 U1',
+    nameEn: 'Movie Ticket',
+    nameZh: '冒險電影全票',
+    price: 50,
+    icon: '🎟️',
+    category: 'ticket',
+    description: '最新強檔 3D 精彩動畫電影票 (at the movie theater)。',
+    descriptionEn: 'A ticket to the latest 3D adventure movie.'
+  },
+  {
+    id: 'weekend_pass',
+    shopId: 'cinema',
+    bookTag: 'Book 7 U3',
+    nameEn: 'Weekend Family Pass',
+    nameZh: '週末親子觀影套票',
+    price: 65,
+    icon: '🎞️',
+    category: 'ticket',
+    description: '週末和家人朋友一起來看影片 (watched videos) 的超值套票！',
+    descriptionEn: 'A weekend movie pass for family and friends.'
+  },
+
+  // 🐿️ 飛鼠公園生態與運動小舖 (6 件)
+  {
+    id: 'pet_collar',
+    shopId: 'park',
+    bookTag: 'Book 2 U1',
+    nameEn: 'Lucky Pet Collar',
+    nameZh: '快樂寵物小鈴項圈',
+    price: 20,
+    icon: '🐾',
+    category: 'special',
+    description: '帶小狗或小貓去公園散步 (walked the dog) 的可愛項圈！',
+    descriptionEn: 'A cute collar for your dog or cat in the park.'
+  },
+  {
+    id: 'kite_item',
+    shopId: 'park',
+    bookTag: 'Book 1 U2',
+    nameEn: 'Rainbow Sky Kite',
+    nameZh: '彩虹高飛風箏',
+    price: 25,
+    icon: '🪁',
+    category: 'special',
+    description: '有風的日子 (windy) 在大草原放飛彩虹風箏！',
+    descriptionEn: 'A colorful kite to fly on windy park days.'
+  },
+  {
+    id: 'umbrella_item',
+    shopId: 'park',
+    bookTag: 'Book 3 U1',
+    nameEn: 'Frog Rain Umbrella',
+    nameZh: '小青蛙晴雨摺疊傘',
+    price: 30,
+    icon: '☂️',
+    category: 'clothing',
+    description: '下雨天 (rainy) 或出太陽都能保護你的輕巧雨傘 (umbrella)。',
+    descriptionEn: 'A handy umbrella for rainy or sunny days.'
+  },
+  {
+    id: 'season_pin',
+    shopId: 'park',
+    bookTag: 'Book 8 U4',
+    nameEn: 'Four Seasons Emblem',
+    nameZh: '大武山四季紀念徽章',
+    price: 30,
+    icon: '🍁',
+    category: 'special',
+    description: '收錄春夏秋冬四季 (spring, summer, fall, winter) 美景的紀念章！',
+    descriptionEn: 'An emblem celebrating spring, summer, fall, and winter.'
+  },
+  {
+    id: 'baseball_cap',
+    shopId: 'park',
+    bookTag: 'Book 6 U4',
+    nameEn: 'Sunny Sports Cap',
+    nameZh: '陽光運動鴨舌帽',
+    price: 35,
+    icon: '👒',
+    category: 'clothing',
+    description: '週末在公園慢跑或打棒球必備的遮陽帽 (cap)！',
+    descriptionEn: 'A sporty cap for jogging and baseball.'
+  },
+  {
+    id: 'basketball_item',
+    shopId: 'park',
+    bookTag: 'Book 7 U3',
+    nameEn: 'Wutai Basketball',
+    nameZh: '部落熱血籃球',
+    price: 45,
+    icon: '🏀',
+    category: 'special',
+    description: '週末放學來公園一起打籃球 (play basketball) 吧！',
+    descriptionEn: 'A bouncy basketball for weekend games.'
   }
 ];
 

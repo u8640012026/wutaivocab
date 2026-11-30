@@ -277,14 +277,19 @@ export const ShopModal = ({
                       </div>
 
                       {alreadyOwnedCount > 0 && (
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 shrink-0">
                           {isZh ? `已擁有 x${alreadyOwnedCount}` : `Owned x${alreadyOwnedCount}`}
+                        </span>
+                      )}
+                      {item.bookTag && !alreadyOwnedCount && (
+                        <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 shrink-0">
+                          {item.bookTag}
                         </span>
                       )}
                     </div>
 
                     <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed mb-3">
-                      {item.description}
+                      {isZh ? item.description : (item.descriptionEn || item.description)}
                     </p>
                   </div>
 

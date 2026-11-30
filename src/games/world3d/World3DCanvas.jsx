@@ -10,6 +10,7 @@ import {
   disposeObject3D
 } from './townBuilders3D';
 import { buildClassroomInterior } from './classroomBuilders3D';
+import { buildHomeInterior } from './homeBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
@@ -56,6 +57,7 @@ export const World3DCanvas = ({
   onEnterIndoor,
   onExitIndoor,
   onBlackboardSpeak,
+  onHomePropInteract,
   onOpenQuestWall,
   onSeatChange,
   onPositionUpdate
@@ -85,6 +87,7 @@ export const World3DCanvas = ({
     onEnterIndoor,
     onExitIndoor,
     onBlackboardSpeak,
+    onHomePropInteract,
     onOpenQuestWall,
     onSeatChange,
     onPositionUpdate
@@ -155,7 +158,7 @@ export const World3DCanvas = ({
   useEffect(() => {
     const occ = new Set();
     remotePlayers.forEach((p) => {
-      if (p.sceneId === 'wutai_school_indoor' && p.seatId) {
+      if (p.sceneId === worldManifest.worldId && p.seatId) {
         occ.add(p.seatId);
       }
     });
@@ -187,9 +190,20 @@ export const World3DCanvas = ({
     furnitureMeshesRef.current = nextMeshes;
   }, [placedFurniture, worldManifest.worldId]);
 
-  // Quick Teleport (outdoor landmarks)
+  // Quick Teleport (outdoor landmarks or 5-room 3D home rooms)
   useEffect(() => {
-    if (!teleportRequest || worldManifest.sceneType === 'indoor') return;
+    if (!teleportRequest) return;
+    if (worldManifest.indoorKind === 'home' && teleportRequest.roomId) {
+      const rm = worldManifest.rooms?.find((r) => r.id === teleportRequest.roomId);
+      if (!rm) return;
+      const st = playerStateRef.current;
+      st.seatedSeat = null;
+      st.x = rm.center[0];
+      st.z = rm.center[1];
+      st.targetPoint = null;
+      return;
+    }
+    if (worldManifest.sceneType === 'indoor') return;
     const b = worldManifest.buildings?.find((item) => item.locationId === teleportRequest.locationId);
     if (!b) return;
     const [nx, nz] = b.npcPosition;
@@ -214,6 +228,11 @@ export const World3DCanvas = ({
 
     if (lbl.actionType === 'quest_wall') {
       propsRef.current.onOpenQuestWall?.();
+      return;
+    }
+
+    if (lbl.actionType === 'home_room' && lbl.roomCenter) {
+      st.targetPoint = { x: lbl.roomCenter[0], z: lbl.roomCenter[1] };
       return;
     }
 
@@ -298,7 +317,9 @@ export const World3DCanvas = ({
     let indoorCtx = null;
 
     if (worldManifest.sceneType === 'indoor') {
-      indoorCtx = buildClassroomInterior(worldManifest, envRefs, isDarkRef.current);
+      indoorCtx = worldManifest.indoorKind === 'home'
+        ? buildHomeInterior(worldManifest, envRefs, isDarkRef.current)
+        : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current);
       scene.add(indoorCtx.group);
       clickableMeshes = [...indoorCtx.groundTargets, ...indoorCtx.interactiveMeshes];
       boxColliders.push(...indoorCtx.boxColliders);
@@ -377,12 +398,18 @@ export const World3DCanvas = ({
     let lastPointerPos = { x: 0, y: 0 };
     let dragMovedDist = 0;
 
+    let nearestHomeProp = null;
+
     const triggerContextualAction = () => {
       const st = playerStateRef.current;
       if (worldManifest.sceneType === 'indoor') {
         const ex = worldManifest.exitDoor;
         if (Math.hypot(st.x - ex.position[0], st.z - ex.position[1]) <= ex.triggerRadius) {
           propsRef.current.onExitIndoor?.();
+          return;
+        }
+        if (worldManifest.indoorKind === 'home' && nearestHomeProp) {
+          propsRef.current.onHomePropInteract?.(nearestHomeProp);
           return;
         }
         if (st.nearestId) {
@@ -478,6 +505,11 @@ export const World3DCanvas = ({
 
           if (ud.actionType === 'quest_wall') {
             propsRef.current.onOpenQuestWall?.();
+            return;
+          }
+
+          if (ud.actionType === 'home_prop' && ud.propData) {
+            propsRef.current.onHomePropInteract?.(ud.propData);
             return;
           }
 
@@ -805,64 +837,81 @@ export const World3DCanvas = ({
       let nextNearestAction = null;
 
       if (worldManifest.sceneType === 'indoor' && indoorCtx) {
-        const p = indoorCtx.principal;
-        const pPos = p.group.position;
-        const distToPrincipal = Math.hypot(st.x - pPos.x, st.z - pPos.z);
-        const insidePrincipal = distToPrincipal <= p.cfg.triggerRadius;
+        let insidePrincipal = false;
+        let p = null;
+        if (indoorCtx.principal) {
+          p = indoorCtx.principal;
+          const pPos = p.group.position;
+          const distToPrincipal = Math.hypot(st.x - pPos.x, st.z - pPos.z);
+          insidePrincipal = distToPrincipal <= p.cfg.triggerRadius;
 
-        if (insidePrincipal) {
-          nearestId = p.cfg.locationId;
-        }
-
-        // Principal walking patrol inside classroom (pauses when talking or player is close)
-        const pLimbs = p.mesh.userData.limbs;
-        if (inDialogue || distToPrincipal <= 2.3) {
-          const faceAngle = Math.atan2(st.x - pPos.x, st.z - pPos.z);
-          p.mesh.rotation.y = faceAngle;
-          if (pLimbs) {
-            pLimbs.leftLeg.rotation.x = 0;
-            pLimbs.rightLeg.rotation.x = 0;
-            pLimbs.leftArm.rotation.x = 0;
-            pLimbs.rightArm.rotation.x = 0;
+          if (insidePrincipal) {
+            nearestId = p.cfg.locationId;
           }
-        } else if (patrolState.pauseLeft > 0) {
-          patrolState.pauseLeft -= dt;
-          if (pLimbs) {
-            pLimbs.leftLeg.rotation.x = 0;
-            pLimbs.rightLeg.rotation.x = 0;
-            pLimbs.leftArm.rotation.x = 0;
-            pLimbs.rightArm.rotation.x = 0;
-          }
-        } else {
-          const wp = p.cfg.waypoints[patrolState.wpIndex];
-          const dx = wp[0] - pPos.x;
-          const dz = wp[1] - pPos.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 0.2) {
-            patrolState.pauseLeft = p.cfg.pauseSeconds;
-            patrolState.wpIndex = (patrolState.wpIndex + 1) % p.cfg.waypoints.length;
-          } else {
-            const step = Math.min(dist, p.cfg.walkSpeed * dt);
-            pPos.x += (dx / dist) * step;
-            pPos.z += (dz / dist) * step;
-            const targetYaw = Math.atan2(dx, dz);
-            let diff = targetYaw - p.mesh.rotation.y;
-            while (diff > Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            p.mesh.rotation.y += diff * Math.min(1, dt * 8);
 
-            patrolState.walkPhase += dt * 7.5;
+          // Principal walking patrol inside classroom (pauses when talking or player is close)
+          const pLimbs = p.mesh.userData.limbs;
+          if (inDialogue || distToPrincipal <= 2.3) {
+            const faceAngle = Math.atan2(st.x - pPos.x, st.z - pPos.z);
+            p.mesh.rotation.y = faceAngle;
             if (pLimbs) {
-              const sw = Math.sin(patrolState.walkPhase) * 0.45;
-              pLimbs.leftLeg.rotation.x = sw;
-              pLimbs.rightLeg.rotation.x = -sw;
-              pLimbs.leftArm.rotation.x = -sw * 0.7;
-              pLimbs.rightArm.rotation.x = sw * 0.7;
+              pLimbs.leftLeg.rotation.x = 0;
+              pLimbs.rightLeg.rotation.x = 0;
+              pLimbs.leftArm.rotation.x = 0;
+              pLimbs.rightArm.rotation.x = 0;
+            }
+          } else if (patrolState.pauseLeft > 0) {
+            patrolState.pauseLeft -= dt;
+            if (pLimbs) {
+              pLimbs.leftLeg.rotation.x = 0;
+              pLimbs.rightLeg.rotation.x = 0;
+              pLimbs.leftArm.rotation.x = 0;
+              pLimbs.rightArm.rotation.x = 0;
+            }
+          } else {
+            const wp = p.cfg.waypoints[patrolState.wpIndex];
+            const dx = wp[0] - pPos.x;
+            const dz = wp[1] - pPos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.2) {
+              patrolState.pauseLeft = p.cfg.pauseSeconds;
+              patrolState.wpIndex = (patrolState.wpIndex + 1) % p.cfg.waypoints.length;
+            } else {
+              const step = Math.min(dist, p.cfg.walkSpeed * dt);
+              pPos.x += (dx / dist) * step;
+              pPos.z += (dz / dist) * step;
+              const targetYaw = Math.atan2(dx, dz);
+              let diff = targetYaw - p.mesh.rotation.y;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              p.mesh.rotation.y += diff * Math.min(1, dt * 8);
+
+              patrolState.walkPhase += dt * 7.5;
+              if (pLimbs) {
+                const sw = Math.sin(patrolState.walkPhase) * 0.45;
+                pLimbs.leftLeg.rotation.x = sw;
+                pLimbs.rightLeg.rotation.x = -sw;
+                pLimbs.leftArm.rotation.x = -sw * 0.7;
+                pLimbs.rightArm.rotation.x = sw * 0.7;
+              }
             }
           }
+
+          p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
         }
 
-        p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
+        // Home interactive props proximity check
+        nearestHomeProp = null;
+        if (worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.interactiveProps)) {
+          let bestPropDist = Infinity;
+          worldManifest.interactiveProps.forEach((hp) => {
+            const pd = Math.hypot(st.x - hp.pos[0], st.z - hp.pos[2]);
+            if (pd <= 2.3 && pd < bestPropDist) {
+              bestPropDist = pd;
+              nearestHomeProp = hp;
+            }
+          });
+        }
 
         // Check Exit Mat & Nearest Seat
         const ex = worldManifest.exitDoor;
@@ -883,11 +932,24 @@ export const World3DCanvas = ({
 
         const zhUi = propsRef.current.isZh !== false;
         if (distToExit <= ex.triggerRadius) {
-          nextNearestAction = { type: 'exit', label: zhUi ? '走出教室回到小鎮' : 'Exit to Town' };
-        } else if (insidePrincipal) {
+          nextNearestAction = {
+            type: 'exit',
+            label: zhUi ? (ex.labelZh || '走出室內回到小鎮') : (ex.labelEn || 'Exit to Town')
+          };
+        } else if (insidePrincipal && p) {
           nextNearestAction = { type: 'npc', id: p.cfg.locationId, label: zhUi ? '和 校長 對話' : 'Talk to Principal' };
+        } else if (nearestHomeProp) {
+          nextNearestAction = {
+            type: 'home_prop',
+            propData: nearestHomeProp,
+            label: zhUi ? `${nearestHomeProp.icon} 互動：${nearestHomeProp.nameZh}` : `${nearestHomeProp.icon} ${nearestHomeProp.nameEn}`
+          };
         } else if (closestSeat) {
-          nextNearestAction = { type: 'seat', seat: closestSeat, label: zhUi ? `坐下 (${closestSeat.label})` : `Sit (${closestSeat.id.replace('desk_', '#')})` };
+          nextNearestAction = {
+            type: 'seat',
+            seat: closestSeat,
+            label: zhUi ? `坐下 (${closestSeat.label})` : `Sit (${closestSeat.labelEn || closestSeat.id})`
+          };
         }
       } else {
         // Outdoor NPCs & Building triggers
@@ -945,8 +1007,8 @@ export const World3DCanvas = ({
         let nx = 0;
         let nz = 0;
         if (worldManifest.sceneType === 'indoor' && indoorCtx) {
-          nx = indoorCtx.principal.group.position.x;
-          nz = indoorCtx.principal.group.position.z;
+          nx = indoorCtx.principal ? indoorCtx.principal.group.position.x : 0;
+          nz = indoorCtx.principal ? indoorCtx.principal.group.position.z : 0;
         } else {
           const targetEntry = npcEntries.find((e) => e.cfg.locationId === activeLoc);
           if (targetEntry) {
@@ -1016,23 +1078,38 @@ export const World3DCanvas = ({
 
         const zhUi = propsRef.current.isZh !== false;
         if (worldManifest.sceneType === 'indoor' && indoorCtx) {
-          const pPos = indoorCtx.principal.group.position;
-          const pDist = Math.hypot(st.x - pPos.x, st.z - pPos.z);
-          pushLabel(pPos.x, 2.55, pPos.z, {
-            id: indoorCtx.principal.cfg.locationId,
-            actionType: 'principal_indoor',
-            nameZh: zhUi ? '校長 (Principal)' : 'Principal',
-            avatar: '🏫',
-            isNearby: pDist <= indoorCtx.principal.cfg.triggerRadius,
-            actionHint: zhUi ? 'E 對話' : 'E Talk'
-          });
+          if (indoorCtx.principal) {
+            const pPos = indoorCtx.principal.group.position;
+            const pDist = Math.hypot(st.x - pPos.x, st.z - pPos.z);
+            pushLabel(pPos.x, 2.55, pPos.z, {
+              id: indoorCtx.principal.cfg.locationId,
+              actionType: 'principal_indoor',
+              nameZh: zhUi ? '校長 (Principal)' : 'Principal',
+              avatar: '🏫',
+              isNearby: pDist <= indoorCtx.principal.cfg.triggerRadius,
+              actionHint: zhUi ? 'E 對話' : 'E Talk'
+            });
+          }
+
+          if (worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.rooms)) {
+            worldManifest.rooms.forEach((rm) => {
+              pushLabel(rm.center[0], 2.35, rm.center[1], {
+                id: `room_${rm.id}`,
+                actionType: 'home_room',
+                roomCenter: rm.center,
+                nameZh: zhUi ? rm.nameZh : rm.nameEn,
+                avatar: rm.icon,
+                isNearby: false
+              });
+            });
+          }
 
           const ex = worldManifest.exitDoor;
           const exDist = Math.hypot(st.x - ex.position[0], st.z - ex.position[1]);
           pushLabel(ex.position[0], 2.5, ex.position[1], {
             id: 'exit_door',
             actionType: 'exit_indoor',
-            nameZh: zhUi ? '教室大門' : 'Classroom Door',
+            nameZh: zhUi ? (worldManifest.indoorKind === 'home' ? '家門口' : '教室大門') : 'Exit Door',
             avatar: '🚪',
             isNearby: exDist <= ex.triggerRadius,
             actionHint: zhUi ? 'E 出去' : 'E Exit'
@@ -1102,6 +1179,8 @@ export const World3DCanvas = ({
     } else if (nearestAction.type === 'enter') {
       const b = nearestAction.building;
       propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
+    } else if (nearestAction.type === 'home_prop') {
+      propsRef.current.onHomePropInteract?.(nearestAction.propData);
     } else if (nearestAction.type === 'npc') {
       propsRef.current.onInteractLocation?.(nearestAction.id);
     } else if (nearestAction.type === 'seat') {

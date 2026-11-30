@@ -12,14 +12,17 @@ import { ShopModal } from '../town/ShopModal';
 import { BackpackModal } from '../town/BackpackModal';
 import { QuestBoardModal } from '../town/QuestBoardModal';
 import { HomeScene } from '../town/HomeScene';
+import { WisdomCardModal } from '../town/WisdomCardModal';
 import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
 import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
+import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
 import { World3DCanvas } from './World3DCanvas';
 import { Town3DDialogueHud } from './Town3DDialogueHud';
 import { useTownMultiplayer } from './useTownMultiplayer';
 import { TEACHER_FURNITURE_CATALOG } from './teacherFurnitureCatalog';
 import { CLASS_QUEST_TEMPLATES } from './classQuestsCatalog';
+import { ClassQuestTreePicker } from './ClassQuestTreePicker';
 import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
@@ -29,7 +32,8 @@ import {
 
 const WORLD_REGISTRY = {
   wutai: WUTAI_3D_WORLD,
-  wutai_school_indoor: WUTAI_SCHOOL_INDOOR
+  wutai_school_indoor: WUTAI_SCHOOL_INDOOR,
+  wutai_home_indoor: WUTAI_HOME_INDOOR
 };
 
 const formatCountdown = (sec) => {
@@ -64,7 +68,7 @@ const ACTION_REJECT_MESSAGES = {
  * - 5-minute timed class quests (Supermarket textbook items) + Classroom Quest Wall
  * - Verified Teacher controls & Superuser support
  */
-export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
+export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   const { isDark, toggleTheme } = useTheme();
   const { lang, toggleLang } = useI18n();
   const isZh = lang === 'zh-TW';
@@ -137,7 +141,9 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   const [questWithAllowance, setQuestWithAllowance] = useState(true);
   const [teacherBuildProp, setTeacherBuildProp] = useState(null);
 
-  const [activeSceneId, setActiveSceneId] = useState('wutai');
+  const [activeSceneId, setActiveSceneId] = useState(() => (WORLD_REGISTRY[initialSceneId] ? initialSceneId : 'wutai'));
+  const [homeInitialRoomId, setHomeInitialRoomId] = useState('living_room');
+  const [isWisdomModalOpen, setIsWisdomModalOpen] = useState(false);
   const [outdoorReturnSpawn, setOutdoorReturnSpawn] = useState(null);
   const [transitionBanner, setTransitionBanner] = useState(null);
   const [cameraMode, setCameraMode] = useState('third');
@@ -164,6 +170,8 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
 
   const activeWorldManifest = WORLD_REGISTRY[activeSceneId] || WUTAI_3D_WORLD;
   const isIndoor = activeWorldManifest.sceneType === 'indoor';
+  const isHomeIndoor = activeWorldManifest.indoorKind === 'home';
+  const isClassroomIndoor = isIndoor && !isHomeIndoor;
 
   const displayName = useMemo(() => {
     if (!currentStudent) return '探索訪客';
@@ -276,6 +284,16 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   });
   confirmQuestAckRef.current = confirmQuestAckReceived;
 
+  // Ensure direct indoor entry (e.g. from 2D Home -> 3D Home) syncs server sceneId on WS connect
+  useEffect(() => {
+    if (wsStatus === 'connected' && activeSceneId !== 'wutai') {
+      const target = WORLD_REGISTRY[activeSceneId];
+      if (target) {
+        sendSceneChange(activeSceneId, target.spawnPoint[0], target.spawnPoint[1], Math.PI);
+      }
+    }
+  }, [wsStatus, activeSceneId, sendSceneChange]);
+
   const useServerTownWallet = Boolean(isWorkerEnabled && isCloudStudent && townEntryTicket);
   const displayCoins = useServerTownWallet ? (townWallet?.town_coins ?? 0) : (coins ?? 0);
   const displayQuestPoints = useServerTownWallet ? (townWallet?.town_quest_points ?? 0) : (questPoints ?? 0);
@@ -305,19 +323,27 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     transitionLockRef.current = true;
     stopSpeech();
     soundEngine.click();
-    setTransitionBanner('🏔️ 走出教室回到霧臺小鎮...');
+    setTransitionBanner(
+      isHomeIndoor
+        ? (isZh ? '🏡 走出家門回到霧臺小鎮...' : '🏡 Exiting Home to Wutai Town...')
+        : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
+    );
 
     setTimeout(() => {
+      const defaultReturn = activeSceneId === 'wutai_home_indoor'
+        ? { x: -10.4, z: 15.8, yaw: 0 }
+        : { x: 0, z: -6.2, yaw: 0 };
+      const ex = outdoorReturnSpawn || defaultReturn;
+      setOutdoorReturnSpawn(ex);
       setActiveSceneId('wutai');
       setSeatedInfo(null);
-      const ex = outdoorReturnSpawn || { x: 0, z: -6.2, yaw: 0 };
       sendSceneChange('wutai', ex.x, ex.z, ex.yaw);
       setTimeout(() => {
         setTransitionBanner(null);
         transitionLockRef.current = false;
       }, 280);
     }, 220);
-  }, [outdoorReturnSpawn, sendSceneChange]);
+  }, [outdoorReturnSpawn, sendSceneChange, activeSceneId, isHomeIndoor, isZh]);
 
   const handleSeatChange = useCallback((seat) => {
     setSeatedInfo(seat);
@@ -343,13 +369,13 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
       soundEngine.ctx.resume().catch(() => {});
     }
     if (loc.id === 'home') {
-      setIsHomeOpen(true);
+      handleEnterIndoor('wutai_home_indoor', { x: -10.4, z: 15.8, yaw: 0 });
       return;
     }
     const isTeacher = Boolean(loc.id === teacherInfo.locationId && !hasMetTeacherToday);
     setActiveDialogueIsTeacher(isTeacher);
     setActiveDialogueLocation(loc);
-  }, [locationsById, teacherInfo.locationId, hasMetTeacherToday]);
+  }, [locationsById, teacherInfo.locationId, hasMetTeacherToday, handleEnterIndoor]);
 
   const handleBlackboardSpeak = useCallback((textEn) => {
     if (!textEn) return;
@@ -358,6 +384,24 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     setChalkToast(`🖤 黑板朗讀："${textEn}"`);
     setTimeout(() => setChalkToast(null), 3200);
   }, []);
+
+  const handleHomePropInteract = useCallback((propData) => {
+    if (!propData) return;
+    soundEngine.correct();
+    if (propData.sentenceEn) {
+      speakEnglish(propData.sentenceEn, 'ibu');
+    }
+    if (propData.roomId) {
+      handleQuestProgress('dialogue', 'home', propData.roomId);
+    }
+    if (propData.specialAction === 'backpack') {
+      setIsBackpackOpen(true);
+    } else if (propData.specialAction === 'wisdom') {
+      setIsWisdomModalOpen(true);
+    }
+    setChalkToast(`${propData.icon || '🏡'} ${isZh ? propData.sentenceZh : propData.sentenceEn}`);
+    setTimeout(() => setChalkToast(null), 3800);
+  }, [handleQuestProgress, isZh]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -483,6 +527,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
         onEnterIndoor={handleEnterIndoor}
         onExitIndoor={handleExitIndoor}
         onBlackboardSpeak={handleBlackboardSpeak}
+        onHomePropInteract={handleHomePropInteract}
         onOpenQuestWall={() => setIsQuestWallOpen(true)}
         onSeatChange={handleSeatChange}
         onPositionUpdate={handlePositionUpdate}
@@ -504,7 +549,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
             onClick={handleHiddenTeacherTrigger}
             className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg cursor-pointer select-none"
           >
-            <span>{isIndoor ? '🏫' : '🏔️'}</span>
+            <span>{isHomeIndoor ? '🏡' : isIndoor ? '🏫' : '🏔️'}</span>
             <span className="hidden xs:inline">{isIndoor ? (isZh ? activeWorldManifest.titleZh : activeWorldManifest.titleEn) : (isZh ? '霧臺小鎮 3D' : 'Wutai 3D')}</span>
             <span
               title={isZh ? `學生 ${studentCountInTown}/30・全鎮總人數 ${totalCountInTown}/50` : `Students ${studentCountInTown}/30 · Total ${totalCountInTown}/50`}
@@ -526,19 +571,34 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
               <button
                 onClick={handleExitIndoor}
                 className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                title={isZh ? '走出教室回到街道' : 'Exit to Street'}
+                title={isZh ? '走出室內回到街道' : 'Exit to Street'}
               >
                 <DoorOpen className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{isZh ? '回街道' : 'Exit'}</span>
               </button>
-              <button
-                onClick={() => setIsQuestWallOpen(true)}
-                className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-teal-600/85 hover:bg-teal-500 text-white text-xs font-black backdrop-blur-md border border-teal-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                title={isZh ? '查看教室任務牆（全班即時進度）' : 'Class Quest Wall'}
-              >
-                <ClipboardList className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isZh ? '任務牆' : 'Quest Wall'}</span>
-              </button>
+              {isClassroomIndoor && (
+                <button
+                  onClick={() => setIsQuestWallOpen(true)}
+                  className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-teal-600/85 hover:bg-teal-500 text-white text-xs font-black backdrop-blur-md border border-teal-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                  title={isZh ? '查看教室任務牆（全班即時進度）' : 'Class Quest Wall'}
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isZh ? '任務牆' : 'Quest Wall'}</span>
+                </button>
+              )}
+              {isHomeIndoor && (
+                <button
+                  onClick={() => {
+                    setHomeInitialRoomId('living_room');
+                    setIsHomeOpen(true);
+                  }}
+                  className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-lime-600/85 hover:bg-lime-500 text-white text-xs font-black backdrop-blur-md border border-lime-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                  title={isZh ? '切換為 2D 溫馨房間與方位小挑戰' : 'Open 2D Room View & Quiz'}
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isZh ? '2D 房間' : '2D Rooms'}</span>
+                </button>
+              )}
             </>
           )}
 
@@ -677,60 +737,90 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
         </div>
       </div>
 
-      {/* ── Live 5-Minute Class Quest Banner (Personal Checklist + Countdown) ── */}
-      {activeQuest && !activeDialogueLocation && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-25 px-3.5 sm:px-4 py-2 rounded-2xl bg-slate-900/90 backdrop-blur-md border-2 border-amber-400/60 text-white shadow-xl flex items-center gap-3 max-w-[94vw]">
-          <span className="text-xl shrink-0">{activeQuestMeta?.icon || '🍎'}</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm font-black text-amber-300 truncate">
-                {isZh ? activeQuest.title : `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at Bear Supermarket!`}
-              </span>
-              {questAllowance > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-black">
-                  🎫 {isZh ? `臨時代金 +${questAllowance}` : `Allowance +${questAllowance}`}
-                </span>
-              )}
-              <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-black flex items-center gap-1 ${
-                questSecondsLeft <= 60 ? 'bg-rose-500 text-white animate-pulse' : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
-              }`}>
-                <Clock className="w-3 h-3" />
-                <span>{formatCountdown(questSecondsLeft)}</span>
-              </span>
-            </div>
-            <div className="text-[11px] font-bold text-slate-200 flex items-center gap-2 flex-wrap mt-0.5">
-              <span>
-                {myQuestStatus === 'completed'
-                  ? (isZh ? '✅ 已完成本輪 5 分鐘任務！' : '✅ 5-min class quest completed!')
-                  : isBoughtQuestStatus(myQuestStatus)
-                  ? (isIndoor
-                      ? (isZh ? '已回教室！點右側按鈕交任務' : 'Back in class! Click right button to submit')
-                      : (isZh ? '🛒 已買到物品！請於倒數前走回霧臺國小教室交差' : '🛒 Item bought! Return to classroom before timer ends'))
-                  : (isIndoor
-                      ? (isZh ? '1. 走出教室 → 2. 於 3D 黑熊超市購買目標物 → 3. 回教室交差' : '1. Exit room → 2. Buy item at Bear Supermarket → 3. Return & submit')
-                      : (isZh ? '請前往「黑熊超市」於 3D 商店購買指定商品' : 'Go to Bear Supermarket & buy the target item'))}
-              </span>
-              {activeQuest.sentenceEn && (
+      {/* ── Top-Center Stacked Banners (5-Min Quest Banner + 3D Home 5-Room Quick Bar, Zero Overlap) ── */}
+      {!activeDialogueLocation && ((activeQuest) || isHomeIndoor) && (
+        <div className="absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-25 flex flex-col items-center gap-1.5 w-[94vw] max-w-2xl pointer-events-none">
+          {activeQuest && (
+            <div className="pointer-events-auto px-3.5 sm:px-4 py-2 rounded-2xl bg-slate-900/90 backdrop-blur-md border-2 border-amber-400/60 text-white shadow-xl flex items-center gap-3 w-full">
+              <span className="text-xl shrink-0">{activeQuestMeta?.icon || '🍎'}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-black text-amber-300 truncate">
+                    {isZh ? activeQuest.title : (activeQuestMeta?.titleEn || `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at ${activeQuestMeta?.shopNameEn || 'Shop'}!`)}
+                  </span>
+                  {questAllowance > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-black">
+                      🎫 {isZh ? `臨時代金 +${questAllowance}` : `Allowance +${questAllowance}`}
+                    </span>
+                  )}
+                  <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-black flex items-center gap-1 ${
+                    questSecondsLeft <= 60 ? 'bg-rose-500 text-white animate-pulse' : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                  }`}>
+                    <Clock className="w-3 h-3" />
+                    <span>{formatCountdown(questSecondsLeft)}</span>
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-slate-200 flex items-center gap-2 flex-wrap mt-0.5">
+                  <span>
+                    {myQuestStatus === 'completed'
+                      ? (isZh ? '✅ 已完成本輪 5 分鐘任務！' : '✅ 5-min class quest completed!')
+                      : isBoughtQuestStatus(myQuestStatus)
+                      ? (isClassroomIndoor
+                          ? (isZh ? '已回教室！點右側按鈕交任務' : 'Back in class! Click right button to submit')
+                          : (isZh ? '🛒 已買到物品！請於倒數前走回霧臺國小教室交差' : '🛒 Item bought! Return to classroom before timer ends'))
+                      : (isClassroomIndoor
+                          ? (isZh
+                              ? `1. 走出教室 → 2. 於 3D ${activeQuestMeta?.shopNameZh || '小鎮商店'}購買目標物 → 3. 回教室交差`
+                              : `1. Exit room → 2. Buy item at ${activeQuestMeta?.shopNameEn || 'Shop'} → 3. Return & submit`)
+                          : (isZh
+                              ? `請前往「${activeQuestMeta?.shopNameZh || '小鎮商店'}」於 3D 商店購買指定商品，再回國小教室交差`
+                              : `Go to ${activeQuestMeta?.shopNameEn || 'Shop'} & buy the target item, then submit in classroom`))}
+                  </span>
+                  {activeQuest.sentenceEn && (
+                    <button
+                      onClick={() => speakEnglish(activeQuest.sentenceEn, 'school')}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 text-[10px] cursor-pointer"
+                      title={isZh ? '朗讀課本例句' : 'Speak sentence'}
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>{activeQuest.sentenceEn}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isBoughtQuestStatus(myQuestStatus) && isClassroomIndoor && (
                 <button
-                  onClick={() => speakEnglish(activeQuest.sentenceEn, 'school')}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 text-[10px] cursor-pointer"
-                  title={isZh ? '朗讀課本例句' : 'Speak sentence'}
+                  onClick={submitClassQuest}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer animate-pulse"
                 >
-                  <Volume2 className="w-3 h-3" />
-                  <span>{activeQuest.sentenceEn}</span>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isZh ? '交回任務 (+5分)' : 'Submit (+5 pts)'}</span>
                 </button>
               )}
             </div>
-          </div>
+          )}
 
-          {isBoughtQuestStatus(myQuestStatus) && isIndoor && (
-            <button
-              onClick={submitClassQuest}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer animate-pulse"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{isZh ? '交回任務 (+5分)' : 'Submit (+5 pts)'}</span>
-            </button>
+          {isHomeIndoor && (
+            <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-900/85 backdrop-blur-md border border-amber-400/40 shadow-xl max-w-full overflow-x-auto scrollbar-none">
+              {(WUTAI_HOME_INDOOR.rooms || []).map((rm) => (
+                <button
+                  key={rm.id}
+                  onClick={() => {
+                    soundEngine.click();
+                    setTeleportRequest({ roomId: rm.id, ts: Date.now() });
+                    speakEnglish(rm.patternEn, 'ibu');
+                    handleQuestProgress('dialogue', 'home', rm.id);
+                    setChalkToast(`${rm.icon} ${isZh ? rm.patternZh : rm.patternEn}`);
+                    setTimeout(() => setChalkToast(null), 3200);
+                  }}
+                  className="px-2 sm:px-2.5 py-1 rounded-xl bg-white/10 hover:bg-amber-500/80 text-white text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                >
+                  <span>{rm.icon}</span>
+                  <span>{isZh ? rm.shortZh : rm.shortEn}</span>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -778,22 +868,16 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
             </div>
           </div>
 
-          {/* 1. 5-Minute Supermarket Textbook Quest Dispatch */}
+          {/* 1. 5-Minute Books 1–8 Cross-Building Quest Tree Dispatch */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-black text-slate-300">
-              {isZh ? '1. 派發 5 分鐘限時任務（全場廣播）' : '1. Dispatch 5-Min Class Quest'}
+              {isZh ? '1. 派發 5 分鐘跨冊限時任務（支援搜尋／冊別／地標）' : '1. Dispatch 5-Min Quest Tree'}
             </div>
-            <select
-              value={selectedQuestTemplateId}
-              onChange={(e) => setSelectedQuestTemplateId(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-xl bg-slate-800 border border-white/20 text-xs font-bold text-white"
-            >
-              {CLASS_QUEST_TEMPLATES.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.icon} {q.wordEn}（{q.price} {isZh ? '金幣' : 'Coins'}）
-                </option>
-              ))}
-            </select>
+            <ClassQuestTreePicker
+              compact
+              selectedId={selectedQuestTemplateId}
+              onSelect={setSelectedQuestTemplateId}
+            />
             <label className="flex items-center gap-2 px-1 text-[11px] font-bold text-emerald-300 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -915,7 +999,11 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
                     <div className="min-w-0 flex-1 truncate">
                       <span className="font-black text-white">{p.displayName}</span>
                       <span className="ml-1.5 text-[10px] text-emerald-300">
-                        {p.sceneId === 'wutai_school_indoor' ? (p.seatId ? `🪑${p.seatId.replace('desk_', '')}` : (isZh ? '🏫教室' : '🏫Room')) : (isZh ? '🏔️室外' : '🏔️Out')}
+                        {p.sceneId === 'wutai_school_indoor'
+                          ? (p.seatId ? `🪑${p.seatId.replace('desk_', '')}` : (isZh ? '🏫教室' : '🏫Class'))
+                          : p.sceneId === 'wutai_home_indoor'
+                          ? (isZh ? '🏡在家' : '🏡Home')
+                          : (isZh ? '🏔️室外' : '🏔️Out')}
                       </span>
                       {p.questStatus === 'accepted' && <span className="ml-1 text-rose-400 font-black">!</span>}
                       {isBoughtQuestStatus(p.questStatus) && <span className="ml-1 text-amber-300">★</span>}
@@ -966,7 +1054,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
               <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-black text-amber-300">
-                    {activeQuestMeta?.icon || '🍎'} {isZh ? activeQuest.title : `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at Bear Supermarket!`}
+                    {activeQuestMeta?.icon || '🍎'} {isZh ? activeQuest.title : (activeQuestMeta?.titleEn || `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at ${activeQuestMeta?.shopNameEn || 'Shop'}!`)}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/30 font-mono text-xs font-black text-amber-200">
                     {isZh ? `剩 ${formatCountdown(questSecondsLeft)}` : formatCountdown(questSecondsLeft)}
@@ -1054,7 +1142,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
       {seatedInfo && !activeDialogueLocation && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900/85 backdrop-blur-md border border-sky-400/50 text-white shadow-xl">
           <span className="text-xs font-black text-sky-300">
-            💺 {isZh ? seatedInfo.label : seatedInfo.id.replace('desk_', 'Seat #')}
+            💺 {isZh ? seatedInfo.label : (seatedInfo.labelEn || seatedInfo.id.replace('desk_', 'Seat #'))}
             {activeQuest && `・${
               myQuestStatus === 'completed'
                 ? (isZh ? '✅ 任務已完成' : '✅ Done')
@@ -1142,13 +1230,18 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
           <div className="hidden md:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full bg-slate-900/65 backdrop-blur-md border border-white/15 text-[11px] font-bold text-slate-200 items-center gap-3 pointer-events-none">
             <span>⌨️ WASD / 方向鍵</span>
             <span>🖱️ 點地面走 / 拖曳視角</span>
-            {isIndoor ? (
+            {isHomeIndoor ? (
               <>
-                <span>💺 點課桌椅入座</span>
-                <span>📋 點右牆看任務牆</span>
+                <span>💺 {isZh ? '點沙發/椅子入座' : 'Click Seat'}</span>
+                <span>🔍 {isZh ? '點家具學 Book 4 方位英語' : 'Click Furniture for Book 4'}</span>
+              </>
+            ) : isIndoor ? (
+              <>
+                <span>💺 {isZh ? '點課桌椅入座' : 'Click Desk'}</span>
+                <span>📋 {isZh ? '點右牆看任務牆' : 'Click Quest Wall'}</span>
               </>
             ) : (
-              <span>👁️ V 切第一視角</span>
+              <span>👁️ {isZh ? 'V 切第一視角' : 'V 1st Person'}</span>
             )}
             <span>💬 E 互動</span>
           </div>
@@ -1273,7 +1366,26 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
       )}
 
       {/* ── Shared Sub-Modals ── */}
-      {isHomeOpen && <HomeScene onClose={() => setIsHomeOpen(false)} />}
+      {isHomeOpen && (
+        <HomeScene
+          initialRoomId={homeInitialRoomId}
+          onClose={() => setIsHomeOpen(false)}
+          onQuestProgress={handleQuestProgress}
+          onSwitchTo3DHome={(roomId) => {
+            setIsHomeOpen(false);
+            if (!isHomeIndoor) {
+              handleEnterIndoor('wutai_home_indoor', { x: -10.4, z: 15.8, yaw: 0 });
+            }
+            if (roomId) {
+              setTimeout(() => setTeleportRequest({ roomId, ts: Date.now() }), 320);
+            }
+          }}
+        />
+      )}
+
+      {isWisdomModalOpen && (
+        <WisdomCardModal onClose={() => setIsWisdomModalOpen(false)} />
+      )}
 
       {activeShopLocationId && (
         <ShopModal
@@ -1376,7 +1488,25 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
           onClose={() => setIsQuestBoardOpen(false)}
           onNavigateLocation={(targetLocId) => {
             if (isIndoor) {
+              const targetBuilding = WUTAI_3D_WORLD.buildings.find((b) => b.locationId === targetLocId);
+              const nx = targetBuilding?.npcPosition?.[0] ?? 0;
+              const nz = targetBuilding?.npcPosition?.[1] ?? 14;
+              const len = Math.hypot(nx, nz) || 1;
+              const px = nx - (nx / len) * 2.3;
+              const pz = nz - (nz / len) * 2.3;
+              const faceYaw = Math.atan2(nx - px, nz - pz);
+              if (seatedInfo) {
+                setSeatedInfo(null);
+                sendSeatRelease();
+              }
+              setOutdoorReturnSpawn({
+                x: px,
+                z: pz,
+                yaw: faceYaw,
+                camYaw: Math.atan2(-(nx - px), -(nz - pz))
+              });
               setActiveSceneId('wutai');
+              sendSceneChange('wutai', px, pz, faceYaw);
             }
             setTeleportRequest({ locationId: targetLocId, ts: Date.now() });
             setIsQuestBoardOpen(false);
