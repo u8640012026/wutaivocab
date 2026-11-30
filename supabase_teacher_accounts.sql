@@ -404,7 +404,9 @@ REVOKE ALL ON FUNCTION public.wutai_teacher_auth_login(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_auth_login(TEXT, TEXT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_teacher_admin_list(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_admin_list(TEXT) TO anon, authenticated;
-REVOKE ALL ON FUNCTION public.wutai_teacher_admin_set_tier(TEXT, TEXT, TEXT) TO PUBLIC;
+REVOKE ALL ON FUNCTION public.wutai_teacher_admin_set_tier(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_admin_set_tier(TEXT, TEXT, TEXT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_teacher_setup_superuser(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_setup_superuser(TEXT, TEXT, TEXT) TO anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
