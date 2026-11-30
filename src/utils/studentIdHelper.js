@@ -47,8 +47,18 @@ export const pad2 = (val) => {
  */
 export const formatStudentId = (grade, classNum, seat) => {
   if (String(grade) === '99') return '999999';
-  if (String(grade) === '98') return '980000';
+  if (String(grade) === '98') {
+    const c = pad2(classNum);
+    const s = pad2(seat);
+    if (c === '00' && s === '00') return '980001';
+    return `98${c}${s}`;
+  }
   return `${pad2(grade)}${pad2(classNum)}${pad2(seat)}`;
+};
+
+export const isSharedTeacherAccount = (studentOrId) => {
+  const id = typeof studentOrId === 'object' ? String(studentOrId?.student_id || studentOrId?.id || '') : String(studentOrId || '');
+  return id === '980001';
 };
 
 /**

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
+import { useEasterEgg } from '../../hooks/useEasterEgg';
 import { formatStudentDisplayName, isTeacherRoleStudent } from '../../utils/studentIdHelper';
 import { isSuperuserSession, isTeacherSessionVerified } from '../../services/teacherAuthService';
 import { TeacherAuthModal } from '../../components/TeacherAuthModal';
@@ -102,6 +103,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   const [isTeacherVerified, setIsTeacherVerified] = useState(() => isTeacherSessionVerified());
   const [isSuperuser, setIsSuperuser] = useState(() => isSuperuserSession());
   const [isTeacherAuthOpen, setIsTeacherAuthOpen] = useState(false);
+  const handleHiddenTeacherTrigger = useEasterEgg(() => setIsTeacherAuthOpen(true), 5, 2000);
   const [isTeacherPanelOpen, setIsTeacherPanelOpen] = useState(false);
   const [isQuestWallOpen, setIsQuestWallOpen] = useState(false);
   const [selectedQuestTemplateId, setSelectedQuestTemplateId] = useState(CLASS_QUEST_TEMPLATES[0].id);
@@ -438,7 +440,10 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
             <span className="hidden sm:inline">{isZh ? '回學習宇宙' : 'Home'}</span>
           </button>
 
-          <div className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg">
+          <div
+            onClick={handleHiddenTeacherTrigger}
+            className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg cursor-pointer select-none"
+          >
             <span>{isIndoor ? '🏫' : '🏔️'}</span>
             <span className="hidden xs:inline">{isIndoor ? (isZh ? activeWorldManifest.titleZh : activeWorldManifest.titleEn) : (isZh ? '霧臺小鎮 3D' : 'Wutai 3D')}</span>
             <span

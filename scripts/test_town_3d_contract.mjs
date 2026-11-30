@@ -12,14 +12,18 @@ const seatIds = new Set(school.desks.map((d) => d.id));
 assert.equal(seatIds.size, 30, 'All 30 seat IDs must be unique');
 assert.ok(school.principalNpc.waypoints.length >= 4, 'Principal must have classroom patrol waypoints');
 
-// 2. Verify Teacher Role ('98') helper behavior
+// 2. Verify Teacher Role ('98') helper behavior (980001 default shared, 980002+ personal, 980000 hidden superuser)
 const helper = await import(pathToFileURL(path.join(root, 'src/utils/studentIdHelper.js')).href);
-assert.equal(helper.formatStudentId('98', '01', '05'), '980000');
-assert.equal(helper.isTeacherRoleStudent('980000'), true);
-assert.equal(helper.isGuestStudent('980000'), false);
-assert.equal(helper.isNonRegularStudent('980000'), true);
+assert.equal(helper.formatStudentId('98', '00', '00'), '980001');
+assert.equal(helper.formatStudentId('98', '00', '02'), '980002');
+assert.equal(helper.isTeacherRoleStudent('980001'), true);
+assert.equal(helper.isTeacherRoleStudent('980002'), true);
+assert.equal(helper.isSharedTeacherAccount('980001'), true);
+assert.equal(helper.isSharedTeacherAccount('980002'), false);
+assert.equal(helper.isGuestStudent('980001'), false);
+assert.equal(helper.isNonRegularStudent('980001'), true);
 assert.equal(helper.isNonRegularStudent('040209'), false);
-assert.ok(helper.formatStudentDisplayName({ student_id: '980000', grade: '98', nickname: 'Mark老師' }, 'zh-TW').includes('[教師]'));
+assert.ok(helper.formatStudentDisplayName({ student_id: '980001', grade: '98', nickname: 'Mark老師' }, 'zh-TW').includes('[教師]'));
 
 // 3. Verify Supermarket textbook quest catalog & Worker DO rules
 const questMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/classQuestsCatalog.js')).href);
@@ -73,5 +77,7 @@ assert.ok(markerSrc.includes('createOverheadQuestMarker') && markerSrc.includes(
 
 const teacherHubSrc = fs.readFileSync(path.join(root, 'src/components/TeacherHub.jsx'), 'utf8');
 assert.ok(teacherHubSrc.includes('DOMAIN_CAPSULES') && teacherHubSrc.includes('PrioriTeacherDashboard'), 'TeacherHub must unify domains with top capsules');
+assert.ok(!teacherHubSrc.includes('wt7902230') && !authSrc.includes('16d704d1'), 'Zero hardcoded passcodes or hashes allowed in frontend source');
+assert.ok(fs.existsSync(path.join(root, 'supabase_teacher_accounts.sql')), 'supabase_teacher_accounts.sql migration must exist');
 
 console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

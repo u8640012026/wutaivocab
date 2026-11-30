@@ -21,6 +21,11 @@ import { AVATAR_LIST, AVATAR_FRAMES, getAvatarById, getAvatarFrameById } from '.
 import { getProfanityError } from '../services/profanityFilter';
 import { fetchLeaderboard, getWeekNumber } from '../services/supabase';
 import {
+  listPublicTeacherAccounts,
+  registerPersonalTeacherAccount,
+  verifyPersonalTeacherLogin
+} from '../services/teacherAccountService';
+import {
   User,
   Sparkles,
   Coins,
@@ -98,6 +103,29 @@ export const StudentProfileModal = () => {
   const [selectedSeat, setSelectedSeat] = useState('01');   // 預設 1 號
   const [nickname, setNickname] = useState('');
   const [nicknameError, setNicknameError] = useState('');
+
+  // 教師 (98) 帳號分流：共用 980001 / 個人 980002+ / 新增個人帳號 (980000 不出現於選單)
+  const [teacherMode, setTeacherMode] = useState('shared'); // 'shared' | 'personal' | 'register'
+  const [teacherAccountList, setTeacherAccountList] = useState([]);
+  const [selectedPersonalTeacherId, setSelectedPersonalTeacherId] = useState('');
+  const [teacherPassInput, setTeacherPassInput] = useState('');
+  const [teacherPinInput, setTeacherPinInput] = useState('');
+  const [teacherAuthMsg, setTeacherAuthMsg] = useState('');
+  const [isTeacherBusy, setIsTeacherBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isModalOpen || selectedGrade !== '98') return;
+    let alive = true;
+    listPublicTeacherAccounts().then((res) => {
+      if (!alive || !res?.accounts) return;
+      const personal = res.accounts.filter((a) => a.accountId !== '980001' && a.accountId !== '980000');
+      setTeacherAccountList(personal);
+      if (personal.length > 0 && !selectedPersonalTeacherId) {
+        setSelectedPersonalTeacherId(personal[0].accountId);
+      }
+    });
+    return () => { alive = false; };
+  }, [isModalOpen, selectedGrade]);
 
   // 學生榜單榮譽 Top 3 資料 (查核該學生在哪些模式名列前 3)
   const [studentTopHonors, setStudentTopHonors] = useState([]);
@@ -260,20 +288,77 @@ export const StudentProfileModal = () => {
   const handleConfirmLogin = async (e) => {
     e?.preventDefault();
     if (nicknameError) return;
+    setTeacherAuthMsg('');
 
     let finalNick = nickname.trim();
     if (!finalNick) {
       finalNick = getRandomFunNickname();
     }
 
+    let explicitStudentId = null;
+
+    if (selectedGrade === '98') {
+      if (teacherMode === 'shared') {
+        explicitStudentId = '980001';
+      } else if (teacherMode === 'personal') {
+        if (!selectedPersonalTeacherId) {
+          setTeacherAuthMsg('目前尚無個人教師帳號，請先點「新增個人帳號」或改用 980001 共用帳號');
+          return;
+        }
+        if (!teacherPassInput.trim() && !teacherPinInput.trim()) {
+          setTeacherAuthMsg('請輸入個人密碼（或換機 4 碼 PIN）');
+          return;
+        }
+        setIsTeacherBusy(true);
+        const vRes = await verifyPersonalTeacherLogin({
+          accountId: selectedPersonalTeacherId,
+          password: teacherPassInput,
+          pin4: teacherPinInput
+        });
+        setIsTeacherBusy(false);
+        if (!vRes?.ok) {
+          setTeacherAuthMsg(vRes?.error || '個人教師密碼驗證失敗');
+          return;
+        }
+        explicitStudentId = vRes.accountId || selectedPersonalTeacherId;
+        if (!nickname.trim() && vRes.displayName) {
+          finalNick = vRes.displayName;
+        }
+      } else if (teacherMode === 'register') {
+        if (teacherPassInput.trim().length < 4) {
+          setTeacherAuthMsg('個人密碼至少需設定 4 碼');
+          return;
+        }
+        if (teacherPinInput.trim() && !/^\d{4}$/.test(teacherPinInput.trim())) {
+          setTeacherAuthMsg('換機密碼須為 4 位數字（無須換機可留空）');
+          return;
+        }
+        setIsTeacherBusy(true);
+        const regRes = await registerPersonalTeacherAccount({
+          displayName: finalNick,
+          password: teacherPassInput,
+          pin4: teacherPinInput
+        });
+        setIsTeacherBusy(false);
+        if (!regRes?.ok || !regRes?.accountId) {
+          setTeacherAuthMsg(regRes?.error || '建立個人帳號失敗');
+          return;
+        }
+        explicitStudentId = regRes.accountId;
+      }
+    }
+
     const res = await loginStudent({
       grade: selectedGrade,
       classNum: selectedClass,
       seat: selectedSeat,
-      nickname: finalNick
+      nickname: finalNick,
+      explicitStudentId
     });
 
     if (res.success) {
+      setTeacherPassInput('');
+      setTeacherPinInput('');
       try {
         confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
       } catch (err) {}
@@ -1048,7 +1133,9 @@ export const StudentProfileModal = () => {
                             setSelectedSeat('99');
                           } else if (g.id === '98') {
                             setSelectedClass('00');
-                            setSelectedSeat('00');
+                            setSelectedSeat('01');
+                            setTeacherMode('shared');
+                            setTeacherAuthMsg('');
                           } else if (selectedGrade === '99' || selectedGrade === '98') {
                             setSelectedClass('01');
                             setSelectedSeat('01');
@@ -1070,8 +1157,115 @@ export const StudentProfileModal = () => {
               </div>
 
               {selectedGrade === '98' && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/50 text-[11px] font-bold text-amber-800 dark:text-amber-200 leading-relaxed">
-                  🏫 教師一般登入角色與學生／訪客相同權限，不具備課堂控制特權；須另行於右上角教師後台輸入密碼驗證後，才解鎖 3D 小鎮擺設、派發任務與管理功能。
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-400/50 space-y-2.5 text-xs">
+                  <div className="font-bold text-amber-200 text-[11px] leading-relaxed">
+                    🏫 教師登入預設為一般角色（不影響學生榜單）；進入教師後台並通過驗證後，依核可等級開啟輕度／高級權限。
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'shared', label: '980001 共用' },
+                      { id: 'personal', label: '個人帳號' },
+                      { id: 'register', label: '＋新增帳號' }
+                    ].map((opt) => (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        onClick={() => {
+                          setTeacherMode(opt.id);
+                          setTeacherAuthMsg('');
+                          if (opt.id === 'shared') {
+                            setSelectedClass('00');
+                            setSelectedSeat('01');
+                          } else if (opt.id === 'personal' && selectedPersonalTeacherId) {
+                            setSelectedClass(selectedPersonalTeacherId.slice(2, 4));
+                            setSelectedSeat(selectedPersonalTeacherId.slice(4, 6));
+                          }
+                        }}
+                        className={`py-1.5 px-2 rounded-xl font-black text-[11px] border cursor-pointer transition-all ${
+                          teacherMode === opt.id
+                            ? 'bg-amber-500 border-amber-200 text-white shadow'
+                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {teacherMode === 'personal' && (
+                    <div className="space-y-2">
+                      <select
+                        value={selectedPersonalTeacherId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedPersonalTeacherId(val);
+                          if (val.length === 6) {
+                            setSelectedClass(val.slice(2, 4));
+                            setSelectedSeat(val.slice(4, 6));
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white font-bold text-xs"
+                      >
+                        {teacherAccountList.length === 0 ? (
+                          <option value="">尚無個人帳號（可先按「＋新增帳號」）</option>
+                        ) : (
+                          teacherAccountList.map((a) => (
+                            <option key={a.accountId} value={a.accountId}>
+                              {a.accountId} — {a.displayName} ({a.tier === 'pending' ? '待審核' : a.tier === 'advanced' ? '高級教師' : '已核可'})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          value={teacherPassInput}
+                          onChange={(e) => setTeacherPassInput(e.target.value)}
+                          placeholder="個人密碼"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white font-bold text-xs"
+                        />
+                        <input
+                          type="password"
+                          value={teacherPinInput}
+                          onChange={(e) => setTeacherPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="換機 4 碼 PIN (選填)"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white font-mono font-bold text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {teacherMode === 'register' && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-emerald-300">
+                        系統將自動配發流水號（980002 起），建立後即擁有個人獨立背包／金幣／3D 人像；待管理員核准即可使用後台權限。
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="password"
+                          value={teacherPassInput}
+                          onChange={(e) => setTeacherPassInput(e.target.value)}
+                          placeholder="自設個人密碼 (至少4碼)"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white font-bold text-xs"
+                        />
+                        <input
+                          type="password"
+                          value={teacherPinInput}
+                          onChange={(e) => setTeacherPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="自設 4 碼換機密碼 (選填)"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white font-mono font-bold text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {teacherAuthMsg && (
+                    <div className="text-[11px] font-black text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{teacherAuthMsg}</span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1208,7 +1402,7 @@ export const StudentProfileModal = () => {
                   type="submit"
                   variant="emerald"
                   size="lg"
-                  disabled={isLoading || Boolean(nicknameError)}
+                  disabled={isLoading || isTeacherBusy || Boolean(nicknameError)}
                   icon={Sparkles}
                   className="w-full shadow-lg"
                 >

@@ -421,11 +421,12 @@ export function App() {
     } catch (e) {}
   };
 
-  // ── 全域管理者快捷鍵 (Ctrl+Shift+A 或 Ctrl+Alt+T) 與 Console 備援通道 ──
+  // ── 全域管理者快捷鍵 (Ctrl+Shift+A、Ctrl+Alt+T、Ctrl+Alt+M) 與 Console 備援通道 ──
   useEffect(() => {
     const handleKeyDown = (e) => {
       const isModifier = e.ctrlKey || e.metaKey;
-      if (isModifier && ((e.shiftKey && (e.key === 'A' || e.key === 'a')) || (e.altKey && (e.key === 't' || e.key === 'T')))) {
+      const k = String(e.key || '').toLowerCase();
+      if (isModifier && ((e.shiftKey && k === 'a') || (e.altKey && (k === 't' || k === 'm')))) {
         e.preventDefault();
         handleOpenTeacherHub();
       }
@@ -848,7 +849,7 @@ export function App() {
         </ErrorBoundary>
       </main>
 
-      {/* 教師工作台通行驗證彈窗 (密碼: wt7902230) */}
+      {/* 教師工作台通行驗證彈窗（全面伺服器端驗證，零前端寫死密碼） */}
       <TeacherAuthModal
         isOpen={isTeacherAuthOpen}
         onClose={() => setIsTeacherAuthOpen(false)}

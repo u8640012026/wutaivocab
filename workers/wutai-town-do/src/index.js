@@ -9,10 +9,11 @@ import { DurableObject } from 'cloudflare:workers';
  * - Token exp enforced on every connected admin op & strict prod secret requirement
  */
 
-const DEV_FALLBACK_PASSCODE_HASH = '16d704d1e4a6f3e1e6c8c1c2d8fa29c9d5e21e66a00de8aae48b04dcf752a7f4';
 const MAX_STUDENTS = 30;
 const MAX_TOTAL_USERS = 50;
 const MAX_FURNITURE = 120;
+const AUTH_MAX_FAILS = 5;
+const AUTH_LOCKOUT_MS = 15 * 60 * 1000;
 const KICK_COOLDOWN_MS = 15 * 60 * 1000;
 const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 const IDLE_ALARM_INTERVAL_MS = 5 * 60 * 1000;
@@ -124,7 +125,7 @@ async function getHmacKey(secret) {
 
 function resolveAuthSecrets(env) {
   const allowDevDefault = env.DEV_ALLOW_DEFAULT_AUTH === 'true';
-  const teacherHash = env.TEACHER_PASSCODE_HASH || (allowDevDefault ? DEV_FALLBACK_PASSCODE_HASH : '');
+  const teacherHash = env.TEACHER_PASSCODE_HASH || (allowDevDefault ? (env.DEV_PASSCODE_HASH || '') : '');
   const jwtSecret = env.TEACHER_JWT_SECRET || (allowDevDefault ? teacherHash : '');
   const superHash = env.SUPERUSER_PASSCODE_HASH || '';
   return { teacherHash, superHash, jwtSecret };
@@ -161,8 +162,8 @@ export async function verifyTeacherToken(token, secret) {
     if (payload?.role === 'superuser') {
       return { valid: true, role: 'superuser', isVerifiedTeacher: true, isSuperuser: true, exp };
     }
-    if (payload?.role === 'verified_teacher') {
-      return { valid: true, role: 'verified_teacher', isVerifiedTeacher: true, isSuperuser: false, exp };
+    if (payload?.role === 'verified_teacher' || payload?.role === 'basic' || payload?.role === 'advanced') {
+      return { valid: true, role: payload.role, isVerifiedTeacher: true, isSuperuser: false, exp };
     }
     return invalid;
   } catch {
@@ -183,36 +184,11 @@ export default {
       return Response.json({ ok: true, service: 'wutai-town-do' }, { headers: corsHeaders(origin) });
     }
 
-    if (url.pathname === '/api/teacher-auth' && request.method === 'POST') {
-      try {
-        const { teacherHash, superHash, jwtSecret } = resolveAuthSecrets(env);
-        if (!teacherHash || !jwtSecret) {
-          return Response.json(
-            { ok: false, error: 'Server auth secrets not configured' },
-            { status: 503, headers: corsHeaders(origin) }
-          );
-        }
-        const body = await request.json();
-
-        if (superHash && body?.passcodeHash === superHash) {
-          const token = await signTeacherToken(jwtSecret, 'superuser');
-          return Response.json({ ok: true, role: 'superuser', token }, { headers: corsHeaders(origin) });
-        }
-        if (body?.passcodeHash && body.passcodeHash === teacherHash) {
-          const token = await signTeacherToken(jwtSecret, 'verified_teacher');
-          return Response.json({ ok: true, role: 'verified_teacher', token }, { headers: corsHeaders(origin) });
-        }
-        return Response.json({ ok: false, error: 'Invalid passcode' }, { status: 401, headers: corsHeaders(origin) });
-      } catch {
-        return Response.json({ ok: false, error: 'Bad request' }, { status: 400, headers: corsHeaders(origin) });
-      }
-    }
-
-    if (url.pathname === '/ws/town' || url.pathname === '/api/town-queue') {
+    if (url.pathname === '/ws/town' || url.pathname === '/api/town-queue' || url.pathname === '/api/teacher-auth') {
       const id = env.WUTAI_TOWN_ROOM.idFromName('wutai-main-town');
       const stub = env.WUTAI_TOWN_ROOM.get(id);
       const resp = await stub.fetch(request);
-      if (url.pathname === '/api/town-queue') {
+      if (url.pathname !== '/ws/town') {
         const cloned = new Response(resp.body, resp);
         Object.entries(corsHeaders(origin)).forEach(([k, v]) => cloned.headers.set(k, v));
         return cloned;
@@ -278,6 +254,12 @@ export class WutaiTownRoom extends DurableObject {
         created_at INTEGER NOT NULL,
         last_seen_at INTEGER NOT NULL,
         reserved_until INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS auth_rate_limit (
+        client_key TEXT PRIMARY KEY,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        locked_until INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL DEFAULT 0
       );
     `);
     // Ensure newer columns exist if upgrading an existing SQLite DO
@@ -501,9 +483,63 @@ export class WutaiTownRoom extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    const { teacherHash, superHash, jwtSecret } = resolveAuthSecrets(this.env);
+
+    if (url.pathname === '/api/teacher-auth' && request.method === 'POST') {
+      const clientKey = String(request.headers.get('CF-Connecting-IP') || 'local').slice(0, 64);
+      const now = Date.now();
+      const row = this.ctx.storage.sql.exec(
+        'SELECT fail_count AS failCount, locked_until AS lockedUntil FROM auth_rate_limit WHERE client_key = ?',
+        clientKey
+      ).toArray()[0];
+
+      if (row && row.lockedUntil > now) {
+        const retrySec = Math.ceil((row.lockedUntil - now) / 1000);
+        return Response.json(
+          { ok: false, locked: true, error: `嘗試次數過多，請於 ${Math.ceil(retrySec / 60)} 分鐘後再試` },
+          { status: 429 }
+        );
+      }
+
+      if (!teacherHash || !jwtSecret) {
+        return Response.json({ ok: false, error: 'Server auth secrets not configured' }, { status: 503 });
+      }
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ ok: false, error: 'Bad request' }, { status: 400 });
+      }
+
+      if (superHash && body?.passcodeHash === superHash) {
+        this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
+        const token = await signTeacherToken(jwtSecret, 'superuser');
+        return Response.json({ ok: true, role: 'superuser', token });
+      }
+      if (body?.passcodeHash && body.passcodeHash === teacherHash) {
+        this.ctx.storage.sql.exec('DELETE FROM auth_rate_limit WHERE client_key = ?', clientKey);
+        const token = await signTeacherToken(jwtSecret, 'verified_teacher');
+        return Response.json({ ok: true, role: 'verified_teacher', token });
+      }
+
+      const nextFail = (row?.failCount || 0) + 1;
+      const lockedUntil = nextFail >= AUTH_MAX_FAILS ? now + AUTH_LOCKOUT_MS : 0;
+      this.ctx.storage.sql.exec(
+        'INSERT OR REPLACE INTO auth_rate_limit (client_key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)',
+        clientKey,
+        nextFail >= AUTH_MAX_FAILS ? 0 : nextFail,
+        lockedUntil,
+        now
+      );
+      return Response.json(
+        { ok: false, error: '密碼錯誤，請重新輸入', remainingAttempts: Math.max(0, AUTH_MAX_FAILS - nextFail) },
+        { status: lockedUntil ? 429 : 401 }
+      );
+    }
+
     const studentId = String(url.searchParams.get('studentId') || '999999').slice(0, 12);
     const teacherToken = url.searchParams.get('teacherToken') || '';
-    const { jwtSecret } = resolveAuthSecrets(this.env);
     const auth = await verifyTeacherToken(teacherToken, jwtSecret);
 
     if (url.pathname === '/api/town-queue') {
@@ -542,7 +578,7 @@ export class WutaiTownRoom extends DurableObject {
       }
 
       const activePlayers = this._getPlayersSnapshot();
-      const existingSameStudent = (studentId !== '999999' && !studentId.startsWith('98'))
+      const existingSameStudent = (studentId !== '999999' && studentId !== '980001')
         ? activePlayers.find((p) => p.studentId === studentId)
         : null;
 
@@ -596,7 +632,8 @@ export class WutaiTownRoom extends DurableObject {
 
     const connId = crypto.randomUUID();
     const connVer = now;
-    if (studentId !== '999999' && !studentId.startsWith('98')) {
+    const isSharedPoolAccount = studentId === '999999' || studentId === '980001';
+    if (!isSharedPoolAccount) {
       for (const oldSock of this.ctx.getWebSockets()) {
         const oldAtt = oldSock.deserializeAttachment();
         if (oldAtt && oldAtt.studentId === studentId) {
@@ -611,7 +648,7 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     const activeQuest = this._getActiveQuest();
-    const playerId = (studentId === '999999' || studentId.startsWith('98')) ? `${studentId}_${connId.slice(0, 6)}` : studentId;
+    const playerId = isSharedPoolAccount ? `${studentId}_${connId.slice(0, 6)}` : studentId;
     const questStatus = activeQuest ? this._getQuestStatusForStudent(activeQuest.id, playerId) : 'none';
 
     const playerAtt = {

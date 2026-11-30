@@ -22,8 +22,23 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { useStudent } from '../context/StudentContext';
 import { speakEnglish } from '../services/audio';
-import { resolveTownWorkerHttpUrl, verifyTeacherPasscode } from '../services/teacherAuthService';
+import {
+  resolveTownWorkerHttpUrl,
+  verifyTeacherPasscode,
+  getTeacherTier,
+  hasTeacherTier,
+  isSuperuserSession,
+  getTeacherRpcToken,
+  doesSuperuserNeedInit,
+  clearSuperuserNeedInit
+} from '../services/teacherAuthService';
+import {
+  listTeacherAccountsForSuperuser,
+  setTeacherAccountTier,
+  setupSuperuserCredentials
+} from '../services/teacherAccountService';
 import { CLASS_QUEST_TEMPLATES } from '../games/world3d/classQuestsCatalog';
 import { ExamAuditZone } from './exam/ExamAuditZone';
 import { TeacherMasteryAnalytics } from './exam/TeacherMasteryAnalytics';
@@ -119,11 +134,17 @@ export const TeacherHub = ({
 }) => {
   const { lang, toggleLang } = useI18n();
   const { isDark, toggleTheme } = useTheme();
+  const { loginStudent } = useStudent();
   const isZh = lang === 'zh-TW';
 
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return sessionStorage.getItem('wutai_teacher_authed') === 'true';
   });
+  const [teacherTier, setTeacherTier] = useState(() => getTeacherTier());
+  const [teacherAccounts, setTeacherAccounts] = useState([]);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(false);
+  const [superNewPw, setSuperNewPw] = useState('');
+  const [superNewPin, setSuperNewPin] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [activeDomain, setActiveDomain] = useState(() => resolveInitialSection(initialSection));
@@ -206,18 +227,30 @@ export const TeacherHub = ({
   const handleLogin = async (e) => {
     e.preventDefault();
     const res = await verifyTeacherPasscode(password);
-    if (res.success || password === 'wt7902230') {
+    if (res.success) {
       setIsAuthenticated(true);
-      sessionStorage.setItem('wutai_teacher_authed', 'true');
+      setTeacherTier(getTeacherTier());
       setAuthError('');
       showToast(isZh ? '統一教師後台身分驗證成功！' : 'Teacher Hub verified!');
     } else {
-      setAuthError(isZh ? '密碼錯誤，請重新輸入' : 'Incorrect passcode');
+      setAuthError(res.error || (isZh ? '密碼錯誤，請重新輸入' : 'Incorrect passcode'));
     }
+  };
+
+  const requireTier = (minTier, actionLabelZh) => {
+    if (hasTeacherTier(minTier)) return true;
+    showToast(
+      minTier === 'superuser'
+        ? `「${actionLabelZh}」僅限超級使用者執行`
+        : `「${actionLabelZh}」需先通過高級教師認證（980001 共用帳號僅限查閱與 3D 課堂控制）`,
+      'error'
+    );
+    return false;
   };
 
   // ── 題庫批次匯入 ──
   const handleBulkImport = async () => {
+    if (!requireTier('advanced', '匯入共用題庫')) return;
     if (!pasteContent.trim()) {
       showToast('請先貼上單字內容！', 'error');
       return;
@@ -265,6 +298,7 @@ export const TeacherHub = ({
 
   // ── 題庫單一刪除 ──
   const handleDeleteWord = async (id, en) => {
+    if (!requireTier('advanced', '刪除題庫單字')) return;
     if (!window.confirm(`確定要刪除單字「${en}」嗎？`)) return;
     try {
       await deleteWordById(id);
@@ -316,6 +350,7 @@ export const TeacherHub = ({
 
   // ── 成績管理：刪除單筆紀錄 ──
   const handleDeleteScoreEntry = async (id, name, score) => {
+    if (!requireTier('advanced', '刪除成績紀錄')) return;
     if (!window.confirm(`確定要刪除學生「${name}」的紀錄 (${score}分) 嗎？`)) return;
     try {
       await adminDeleteLeaderboardEntry(id);
@@ -328,6 +363,7 @@ export const TeacherHub = ({
 
   // ── 成績管理：一鍵清理異常紀錄 ──
   const handleClearAbnormal = async () => {
+    if (!requireTier('advanced', '清理異常分數')) return;
     if (!window.confirm('確定要一鍵清理極端異常數據 (例如分數破表大於 100,000 者) 嗎？')) return;
     try {
       await adminClearAbnormalScores();
@@ -340,6 +376,7 @@ export const TeacherHub = ({
 
   // ── 成績管理：清空當週成績 ──
   const handleResetCurrentWeek = async () => {
+    if (!requireTier('advanced', '清空本週排行榜')) return;
     const inputWeek = prompt(`⚠️ 危險操作：這將完全清空「第 ${scoreWeek} 週」所有學生成績！\n若確認執行，請在下方輸入週次數字「${scoreWeek}」：`);
     if (inputWeek !== String(scoreWeek)) {
       showToast('週次輸入不吻合，已取消清空操作', 'error');
@@ -447,6 +484,7 @@ export const TeacherHub = ({
   }, [activeTab, probeArenasInHub]);
 
   const handleResetArena = async (arenaId, arenaName) => {
+    if (!requireTier('advanced', '強制重置對戰擂台')) return;
     if (!window.confirm(`確定要強制重置「${arenaName}」嗎？這將廣播重置訊號給該擂台玩家並清空幽靈連線。`)) return;
     try {
       // 1. 發送至現代標準頻道 battle-${arenaId}
@@ -504,6 +542,7 @@ export const TeacherHub = ({
 
   // ── Tab 5: 儲存全校公告 ──
   const handleSaveAnnouncement = () => {
+    if (!requireTier('advanced', '發布全校公告')) return;
     try {
       const payload = { active: announcementActive, text: announcementText.trim() };
       localStorage.setItem('wutai_announcement', JSON.stringify(payload));
@@ -593,7 +632,11 @@ export const TeacherHub = ({
                 {isZh ? '霧臺統一教師管理中心' : 'Wutai Teacher Hub'}
               </h2>
               <span className="hidden sm:inline text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                ● {isZh ? '分域膠囊切換・已授權管理模式' : 'Verified Unified Console'}
+                ● {teacherTier === 'superuser'
+                  ? (isZh ? '最高系統管理模式' : 'Superuser Mode')
+                  : teacherTier === 'advanced'
+                  ? (isZh ? '高級授權教師模式' : 'Advanced Teacher')
+                  : (isZh ? '一般教師模式（唯讀＋3D 帶班）' : 'Basic Teacher Mode')}
               </span>
             </div>
           </div>
@@ -769,14 +812,25 @@ export const TeacherHub = ({
         <div className="flex flex-wrap gap-2 mb-5">
           {[
             { id: 'promotion', zh: '學年升級換號', en: 'Grade Promotion', icon: GraduationCap, cls: 'bg-violet-600 text-white shadow-violet-600/30' },
-            { id: 'system', zh: '雲端系統體檢', en: 'System Diagnostics', icon: Activity, cls: 'bg-blue-600 text-white shadow-blue-600/30' }
+            { id: 'system', zh: '雲端系統體檢', en: 'System Diagnostics', icon: Activity, cls: 'bg-blue-600 text-white shadow-blue-600/30' },
+            ...((isSuperuserSession() || doesSuperuserNeedInit())
+              ? [{ id: 'accounts', zh: '教師帳號授權', en: 'Teacher Approvals', icon: Shield, cls: 'bg-amber-600 text-white shadow-amber-600/30' }]
+              : [])
           ].map((sub) => {
             const SubIcon = sub.icon;
             const active = activeTab === sub.id;
             return (
               <button
                 key={sub.id}
-                onClick={() => setActiveTab(sub.id)}
+                onClick={() => {
+                  setActiveTab(sub.id);
+                  if (sub.id === 'accounts' && isSuperuserSession()) {
+                    setIsLoadingAccounts(true);
+                    listTeacherAccountsForSuperuser(getTeacherRpcToken())
+                      .then((r) => { if (r?.ok) setTeacherAccounts(r.accounts || []); })
+                      .finally(() => setIsLoadingAccounts(false));
+                  }
+                }}
                 className={`px-3.5 py-2 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer ${
                   active
                     ? `${sub.cls} shadow-md`
@@ -1376,7 +1430,164 @@ export const TeacherHub = ({
       {/* ── TAB 8: 學年升級與座號移轉中心 ── */}
       {/* ============================================================ */}
       {activeDomain === 'system' && activeTab === 'promotion' && (
-        <TeacherPromotionZone onNotify={(type, msg) => showToast(msg, type)} />
+        hasTeacherTier('superuser') ? (
+          <TeacherPromotionZone onNotify={(type, msg) => showToast(msg, type)} />
+        ) : (
+          <GlassCard className="p-6 text-center space-y-2 border-2 border-amber-300 dark:border-amber-700">
+            <Lock className="w-8 h-8 text-amber-500 mx-auto" />
+            <h3 className="text-base font-black text-slate-800 dark:text-white">
+              {isZh ? '「學年升級與座號移轉中心」限定超級使用者操作' : 'Superuser Access Required'}
+            </h3>
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              {isZh ? '為保護全校學生跨年級金幣與八星資料，此模組僅開放最高管理權限執行。' : 'Protected school-wide migration console.'}
+            </p>
+          </GlassCard>
+        )
+      )}
+
+      {activeDomain === 'system' && activeTab === 'accounts' && (isSuperuserSession() || doesSuperuserNeedInit()) && (
+        <div className="space-y-4">
+          <GlassCard className="p-5 sm:p-6 border-2 border-amber-300/70 dark:border-amber-700/60 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-slate-800 dark:text-white">
+                  {doesSuperuserNeedInit() && !isSuperuserSession()
+                    ? '🔐 首次設定最高管理密碼與選填 4 碼換機 PIN'
+                    : '🛡️ 教師個人帳號權限開通與最高管理設定'}
+                </h3>
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                  可自訂最高管理密碼（至少 6 碼）與選填 4 碼換機 PIN；核可教師為「輕度 (basic)」或「高級 (advanced)」。
+                </p>
+              </div>
+              {isSuperuserSession() && (
+                <Button3D
+                  variant="amber"
+                  size="sm"
+                  onClick={async () => {
+                    await loginStudent({
+                      grade: '98',
+                      classNum: '00',
+                      seat: '00',
+                      nickname: '超級使用者',
+                      explicitStudentId: '980000'
+                    });
+                    showToast('已切換為您的專屬雲端個人檔案（背包／金幣／3D人像獨立保存）');
+                  }}
+                >
+                  切換為我的個人 3D 檔案
+                </Button3D>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="password"
+                value={superNewPw}
+                onChange={(e) => setSuperNewPw(e.target.value)}
+                placeholder="自訂最高管理密碼 (至少6碼)"
+                className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
+              />
+              <input
+                type="password"
+                value={superNewPin}
+                onChange={(e) => setSuperNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="4 碼換機 PIN (無換機需求可留空)"
+                className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold text-slate-800 dark:text-white"
+              />
+              <Button3D
+                variant="emerald"
+                size="sm"
+                onClick={async () => {
+                  const res = await setupSuperuserCredentials(getTeacherRpcToken(), superNewPw, superNewPin);
+                  if (res?.ok) {
+                    clearSuperuserNeedInit();
+                    setSuperNewPw('');
+                    setSuperNewPin('');
+                    showToast('最高管理密碼／換機 PIN 已安全儲存！下次請以新密碼進入。');
+                  } else {
+                    showToast(res?.error || '設定失敗，請先確認 Supabase 腳本已執行', 'error');
+                  }
+                }}
+              >
+                儲存最高管理設定
+              </Button3D>
+            </div>
+          </GlassCard>
+
+          {isSuperuserSession() && (
+            <GlassCard className="p-5 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-black text-slate-800 dark:text-white">
+                  教師帳號授權名單 (980001 共用 ＋ 980002+ 個人流水號)
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsLoadingAccounts(true);
+                    listTeacherAccountsForSuperuser(getTeacherRpcToken())
+                      .then((r) => { if (r?.ok) setTeacherAccounts(r.accounts || []); })
+                      .finally(() => setIsLoadingAccounts(false));
+                  }}
+                  className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-black text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  {isLoadingAccounts ? '載入中...' : '重新整理'}
+                </button>
+              </div>
+              <div className="space-y-2">
+                {teacherAccounts.length === 0 ? (
+                  <p className="text-xs font-bold text-slate-400 py-4 text-center">
+                    尚無帳號資料（或請先於 Supabase SQL Editor 執行 supabase_teacher_accounts.sql）
+                  </p>
+                ) : (
+                  teacherAccounts.map((acc) => (
+                    <div
+                      key={acc.accountId}
+                      className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-mono font-black text-xs text-amber-600 dark:text-amber-400 mr-2">
+                          {acc.accountId}
+                        </span>
+                        <span className="font-black text-sm text-slate-800 dark:text-white">{acc.displayName}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { id: 'pending', label: '待審 (無權限)' },
+                          { id: 'basic', label: '輕度 (查閱+3D)' },
+                          { id: 'advanced', label: '高級 (含題庫/成績)' },
+                          { id: 'disabled', label: '停用' }
+                        ].map((tOpt) => (
+                          <button
+                            key={tOpt.id}
+                            type="button"
+                            onClick={async () => {
+                              const r = await setTeacherAccountTier(getTeacherRpcToken(), acc.accountId, tOpt.id);
+                              if (r?.ok) {
+                                setTeacherAccounts((prev) =>
+                                  prev.map((x) => (x.accountId === acc.accountId ? { ...x, tier: tOpt.id } : x))
+                                );
+                                showToast(`已更新 ${acc.accountId} 權限為 ${tOpt.label}`);
+                              } else {
+                                showToast(r?.error || '權限更新失敗', 'error');
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                              acc.tier === tOpt.id
+                                ? 'bg-indigo-600 border-indigo-400 text-white shadow'
+                                : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {tOpt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </GlassCard>
+          )}
+        </div>
       )}
 
       {/* ============================================================ */}

@@ -522,6 +522,7 @@ async function run() {
   await client.evaluate(`
     (() => {
       sessionStorage.setItem('wutai_teacher_authed', 'true');
+      sessionStorage.setItem('wutai_teacher_role', 'superuser');
     })()
   `);
   await client.send('Page.reload');

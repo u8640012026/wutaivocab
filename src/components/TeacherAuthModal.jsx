@@ -4,10 +4,12 @@ import { Button3D } from './ui/Button3D';
 import { Lock, KeyRound, X, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { soundEngine } from '../services/audio';
+import { useStudent } from '../context/StudentContext';
 import { verifyTeacherPasscode } from '../services/teacherAuthService';
 
 export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
   const { lang } = useI18n();
+  const { currentStudent } = useStudent();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -36,10 +38,12 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
 
     setIsVerifying(true);
     try {
-      const res = await verifyTeacherPasscode(password);
+      const sid = String(currentStudent?.student_id || '');
+      const accountId = sid.startsWith('98') && sid !== '980000' ? sid : null;
+      const res = await verifyTeacherPasscode(password, { accountId });
       if (res.success) {
         soundEngine.correct();
-        onSuccess();
+        onSuccess(res);
       } else {
         soundEngine.wrong();
         setErrorMsg(lang === 'zh-TW' ? (res.error || '密碼錯誤，請重新輸入') : 'Incorrect password');
