@@ -74,7 +74,8 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     claimTeacherBonus,
     addCoins,
     addQuestPoints,
-    completeTownClassQuest
+    completeTownClassQuest,
+    applyServerCoinPurchase
   } = useStudent();
 
   const inventoryRef = useRef(inventory);
@@ -162,7 +163,14 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     const result = await completeTownClassQuest({
       questId: targetQId,
       bonusPoints: pts,
-      paymentMethod: questMeta?.paymentMethod || 'coins'
+      paymentMethod: questMeta?.paymentMethod || 'coins',
+      settledFromWorker: Boolean(questMeta?.settled),
+      awarded: Boolean(questMeta?.awarded),
+      alreadyClaimed: Boolean(questMeta?.alreadyClaimed),
+      questPoints: questMeta?.questPoints ?? null,
+      inventory: questMeta?.inventory ?? null,
+      dailyQuest: questMeta?.dailyQuest ?? null,
+      expectedStudentId: currentStudent?.student_id || 'guest'
     });
     if (!result?.awarded) {
       return;
@@ -170,7 +178,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     soundEngine.win();
     setChalkToast(isZh ? `完成 5 分鐘課堂任務！獲得探索積分 +${pts}！` : `Quest delivered! +${pts} Quest Points!`);
     setTimeout(() => setChalkToast(null), 4000);
-  }, [completeTownClassQuest, isZh]);
+  }, [completeTownClassQuest, currentStudent?.student_id, isZh]);
 
   const handleKickedOut = useCallback((msg) => {
     setKickBanner(msg || '你已被暫時移出 3D 課堂小鎮');
@@ -193,6 +201,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   }, []);
 
   const {
+    isWorkerEnabled,
     wsStatus,
     rejectionReason,
     queueInfo,
@@ -1222,13 +1231,23 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
           activeQuest={activeQuest}
           myQuestStatus={myQuestStatus}
           questAllowance={questAllowance}
+          serverCoinsQuestMode={Boolean(isWorkerEnabled && currentStudent?.student_id && !currentStudent.student_id.startsWith('98'))}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
-          onPurchaseSuccess={(item, meta) =>
-            notifyBoughtItem(item, {
+          onPurchaseSuccess={async (item, meta) => {
+            const expectedSid = currentStudent?.student_id || 'guest';
+            const ack = await notifyBoughtItem(item, {
               paymentMethod: meta?.usedQuestAllowance ? 'allowance' : 'coins'
-            })
-          }
+            });
+            if (ack?.ok && ack.serverCoinsDeducted) {
+              applyServerCoinPurchase({
+                expectedStudentId: expectedSid,
+                coins: ack.coins,
+                inventory: ack.inventory
+              });
+            }
+            return ack;
+          }}
         />
       )}
 

@@ -78,11 +78,18 @@ export const getDeviceId = () => {
   return deviceId;
 };
 
+const rotateDeviceId = () => {
+  const KEY = 'wutai_device_id_v2';
+  const nextId = 'dev_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now().toString(36);
+  try { localStorage.setItem(KEY, nextId); } catch {}
+  return nextId;
+};
+
 const getDeviceSecret = () => {
   const KEY = 'wutai_device_secret_v1';
   try {
     let sec = localStorage.getItem(KEY);
-    if (!sec || sec.length < 16) {
+    if (!sec || sec.length < 24) {
       if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
         const bytes = new Uint8Array(18);
         crypto.getRandomValues(bytes);
@@ -94,7 +101,7 @@ const getDeviceSecret = () => {
     }
     return sec;
   } catch {
-    return 'fallback_device_secret_token';
+    return 'fallback_device_secret_token_32chars';
   }
 };
 
@@ -201,18 +208,25 @@ export const fetchWordsFromDb = async (force = false) => {
 };
 
 const upsertLeaderboardEntryRpc = async ({ deviceId, name, mode, book, score, time, week }) => {
-  const { data, error } = await supabase.rpc('wutai_upsert_leaderboard_entry', {
-    p_device_id: String(deviceId || ''),
-    p_device_secret: getDeviceSecret(),
-    p_name: String(name || ''),
-    p_mode: String(mode || ''),
-    p_book: String(book || 'abc'),
-    p_score: Number(score) || 0,
-    p_time: Number(time) || 0,
-    p_week: Number(week) || 1
-  });
-  if (error) throw error;
-  return data;
+  const callRpc = async (targetDevId) => {
+    const { data, error } = await supabase.rpc('wutai_upsert_leaderboard_entry', {
+      p_device_id: String(targetDevId || ''),
+      p_device_secret: getDeviceSecret(),
+      p_name: String(name || ''),
+      p_mode: String(mode || ''),
+      p_book: String(book || 'abc'),
+      p_score: Number(score) || 0,
+      p_time: Number(time) || 0,
+      p_week: Number(week) || 1
+    });
+    if (error) throw error;
+    return data;
+  };
+  const first = await callRpc(deviceId);
+  if (first && first.ok === false && String(first.error || '').includes('Legacy device_id')) {
+    return await callRpc(rotateDeviceId());
+  }
+  return first;
 };
 
 const readTeacherRpcTokenSafe = (explicitToken = '') => {
@@ -755,11 +769,13 @@ create table if not exists student_profiles (
   updated_at timestamp with time zone default timezone('utc'::text, now())
 );
 
--- 啟用 RLS 與開放讀寫策略 (供全校學童免登入直接暢玩)
+-- 啟用 RLS 與唯讀公開查詢策略（所有寫入皆經由受控 RPC 進行）
 alter table student_profiles enable row level security;
+drop policy if exists "Allow all insert on student_profiles" on student_profiles;
+drop policy if exists "Allow all update on student_profiles" on student_profiles;
+drop policy if exists "Allow all delete on student_profiles" on student_profiles;
+drop policy if exists "Allow all read on student_profiles" on student_profiles;
 create policy "Allow all read on student_profiles" on student_profiles for select using (true);
-create policy "Allow all insert on student_profiles" on student_profiles for insert with check (true);
-create policy "Allow all update on student_profiles" on student_profiles for update using (true);
 `;
 
 const getLocalStudentProfile = (studentId) => {
@@ -801,23 +817,6 @@ export const syncProfileToLeaderboard = async (profile) => {
   } catch (err) {
     console.warn('雲端雙軌同步護航提示:', err);
   }
-};
-
-export const claimTownQuestRewardRpc = async ({
-  studentId,
-  questId,
-  bonusPoints = 5,
-  paymentMethod = 'allowance'
-}) => {
-  if (!studentId || !questId) return { ok: false, error: 'Invalid params' };
-  const { data, error } = await supabase.rpc('wutai_claim_town_quest_reward', {
-    p_student_id: String(studentId),
-    p_quest_id: String(questId),
-    p_bonus_points: Number(bonusPoints) || 5,
-    p_payment_method: paymentMethod === 'allowance' ? 'allowance' : 'coins'
-  });
-  if (error) throw error;
-  return data || { ok: false, error: 'Claim failed' };
 };
 
 /**
@@ -909,22 +908,9 @@ export const fetchStudentProfile = async (studentId) => {
       setLocalStudentProfile(studentId, normalized);
       syncProfileToLeaderboard(normalized).catch(() => {});
 
-      // 若老師已建立 student_profiles 表，自動將融合後的最新資料回寫同步至 student_profiles
+      // 若老師已建立 student_profiles 表，自動將融合後的最新資料回寫同步至 student_profiles（走受控 RPC）
       if (!spError && (!spData || Number(spData.coins) < normalized.coins || Number(spData.quest_points) < normalized.quest_points)) {
-        supabase.from('student_profiles').upsert({
-          student_id: normalized.student_id,
-          grade: normalized.grade,
-          class: normalized.class,
-          seat: normalized.seat,
-          nickname: normalized.nickname,
-          coins: normalized.coins,
-          quest_points: normalized.quest_points,
-          semester_id: normalized.semester_id || getCurrentSemesterId(),
-          semester_history: normalized.semester_history || [],
-          inventory: normalized.inventory || [],
-          daily_quest: normalized.daily_quest || {},
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'student_id' }).then(() => {}).catch(() => {});
+        supabase.rpc('wutai_save_student_profile', { p_profile: normalized }).then(() => {}).catch(() => {});
       }
 
       return normalized;
@@ -943,7 +929,7 @@ export const fetchStudentProfile = async (studentId) => {
 };
 
 /**
- * 建立或更新學生雲端檔案 (Upsert)
+ * 建立或更新學生雲端檔案 (Upsert via controlled RPC)
  */
 export const upsertStudentProfile = async (profileData) => {
   if (!profileData?.student_id) return null;
@@ -967,22 +953,20 @@ export const upsertStudentProfile = async (profileData) => {
   // 1. 立即寫入本機快取保證即時響應
   setLocalStudentProfile(sanitized.student_id, sanitized);
 
-  // 2. 雲端雙軌同步護航：同時寫入 leaderboard 的 profile-sync 模式！
-  syncProfileToLeaderboard(sanitized).catch(() => {});
-
-  // 3. 嘗試非同步同步至 Supabase 專屬 student_profiles 資料表
+  // 2. 嘗試透過受控 RPC 同步至 Supabase student_profiles，再觸發伺服器可信雙軌備份
   try {
-    const { data, error } = await supabase
-      .from('student_profiles')
-      .upsert(sanitized, { onConflict: 'student_id' })
-      .select()
-      .maybeSingle();
+    const { data, error } = await supabase.rpc('wutai_save_student_profile', {
+      p_profile: sanitized
+    });
 
-    if (error) {
-      console.warn('Supabase upsert 學生檔案提示 (資料已安全暫存本機與雙軌備份):', error.message);
+    if (error || !data?.ok) {
+      console.warn('Supabase 學生檔案受控 RPC 提示 (資料已安全暫存本機):', error?.message || data?.error);
       return sanitized;
     }
-    return data || sanitized;
+    const savedProfile = data.profile || sanitized;
+    setLocalStudentProfile(sanitized.student_id, savedProfile);
+    syncProfileToLeaderboard(savedProfile).catch(() => {});
+    return savedProfile;
   } catch (err) {
     console.warn('學生檔案雲端同步暫緩，本機安全保留:', err);
     return sanitized;
@@ -1378,10 +1362,24 @@ export const executeTeacherBatchPromotion = async (
     }
   }
 
+  const teacherUpsert = async (prof) => {
+    const token = readTeacherRpcTokenSafe();
+    const { data, error } = await supabase.rpc('wutai_teacher_upsert_student_profile', {
+      p_token: token,
+      p_profile: prof
+    });
+    if (error || !data?.ok) {
+      throw new Error(error?.message || data?.error || '需進階教師權限才能執行升班座號移轉');
+    }
+    const saved = data.profile || prof;
+    setLocalStudentProfile(saved.student_id, saved);
+    syncProfileToLeaderboard(saved).catch(() => {});
+  };
+
   // 2. 依序寫入所有目標新檔案
   let movedCount = 0;
   for (const targetProfile of targetWrites) {
-    await upsertStudentProfile(targetProfile);
+    await teacherUpsert(targetProfile);
     replaceLocalGrimoire(
       targetProfile.student_id,
       targetProfile.daily_quest?._grimoire || {},
@@ -1401,7 +1399,7 @@ export const executeTeacherBatchPromotion = async (
       transferredTo: item.transferredTo,
       academicYear
     });
-    await upsertStudentProfile(archivedProfile);
+    await teacherUpsert(archivedProfile);
     archivedCount++;
   }
 
@@ -1483,8 +1481,20 @@ export const executeStudentSelfTransfer = async ({
     academicYear
   });
 
-  await upsertStudentProfile(nextTargetProfile);
-  await upsertStudentProfile(archivedSource);
+  const { data: xferData, error: xferErr } = await supabase.rpc('wutai_self_transfer_student_profile', {
+    p_source_id: srcId,
+    p_pin4: cleanPin,
+    p_target_profile: nextTargetProfile,
+    p_archived_source: archivedSource
+  });
+  if (xferErr || !xferData?.ok) {
+    return { success: false, error: xferData?.error || xferErr?.message || '跨座號搬移失敗，請確認 4 碼 PIN 是否正確。' };
+  }
+  const settledTarget = xferData.targetProfile || nextTargetProfile;
+  setLocalStudentProfile(tgtId, settledTarget);
+  setLocalStudentProfile(srcId, archivedSource);
+  syncProfileToLeaderboard(settledTarget).catch(() => {});
+  syncProfileToLeaderboard(archivedSource).catch(() => {});
 
   replaceLocalGrimoire(
     tgtId,

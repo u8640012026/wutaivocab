@@ -9,8 +9,7 @@ import {
   updateStudentDailyQuest as apiUpdateDailyQuest,
   syncStudentGrimoireToCloud,
   updateStudentTransferPin as apiUpdateTransferPin,
-  executeStudentSelfTransfer,
-  claimTownQuestRewardRpc
+  executeStudentSelfTransfer
 } from '../services/supabase';
 import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
@@ -94,6 +93,7 @@ export const StudentProvider = ({ children }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [semesterNotice, setSemesterNotice] = useState(null);
   const claimedQuestLockRef = React.useRef(new Set());
+  const sessionGenRef = React.useRef(0);
 
   // 初始化：嘗試自本機記憶載入上次漫遊座號或訪客狀態
   useEffect(() => {
@@ -186,6 +186,7 @@ export const StudentProvider = ({ children }) => {
    * 登入 / 切換座號雲端漫遊身分
    */
   const loginStudent = useCallback(async ({ grade, classNum, seat, nickname, explicitStudentId = null }) => {
+    const loginGen = ++sessionGenRef.current;
     setIsLoading(true);
     try {
       let studentId = explicitStudentId ? String(explicitStudentId) : formatStudentId(grade, classNum, seat);
@@ -249,6 +250,9 @@ export const StudentProvider = ({ children }) => {
       };
 
       const saved = await upsertStudentProfile(profileToSave);
+      if (sessionGenRef.current !== loginGen) {
+        return { success: false, error: 'Session switched' };
+      }
       const finalProfile = saved || profileToSave;
 
       const hydrated = hydrateGrimoireFromProfile(studentId, finalProfile);
@@ -272,6 +276,7 @@ export const StudentProvider = ({ children }) => {
    * 登出當前身分 (切換前置作業，確保共用 iPad 不殘留上一位學生座號)
    */
   const logoutStudent = useCallback(() => {
+    sessionGenRef.current += 1;
     setCurrentStudent(null);
     clearTeacherVerification();
     try {
@@ -394,20 +399,50 @@ export const StudentProvider = ({ children }) => {
   }, [currentStudent]);
 
   /**
+   * 套用伺服器端扣款後之金幣與背包狀態（避免共用平板切換帳號時覆蓋他人資料）
+   */
+  const applyServerCoinPurchase = useCallback(({ expectedStudentId = null, coins = null, inventory = null }) => {
+    const activeSid = currentStudent?.student_id || 'guest';
+    if (expectedStudentId && expectedStudentId !== activeSid) return false;
+    const callGen = sessionGenRef.current;
+    setCurrentStudent((prev) => {
+      if (!prev || prev.student_id !== activeSid || sessionGenRef.current !== callGen) return prev;
+      return {
+        ...prev,
+        ...(typeof coins === 'number' ? { coins: Math.max(0, coins) } : {}),
+        ...(Array.isArray(inventory) ? { inventory } : {}),
+        updated_at: new Date().toISOString()
+      };
+    });
+    return true;
+  }, [currentStudent?.student_id]);
+
+  /**
    * 原子完成 3D 課堂任務結算：
-   * - 正式雲端學生帳號直接呼叫 SQL FOR UPDATE RPC (wutai_claim_town_quest_reward)，保證跨裝置零重複、扣物加分單筆交易完成；
-   * - 寫入失敗時絕不回傳 awarded: true，確保前端 UI 與雲端帳本一致。
+   * - 正式雲端學生帳號由 DO Worker 透過 service_role RPC 完成伺服端結算，前端僅核對帳號世代後更新畫面；
+   * - 訪客與本機隔離教師帳號 (980000 / 980001) 採本機結算；跨帳號切換時絕不將舊結果寫入新學生。
    */
   const completeTownClassQuest = useCallback(async ({
     questId,
     bonusPoints = 5,
-    paymentMethod = 'allowance'
+    paymentMethod = 'allowance',
+    settledFromWorker = false,
+    awarded = false,
+    alreadyClaimed = false,
+    questPoints = null,
+    inventory = null,
+    dailyQuest = null,
+    expectedStudentId = null
   }) => {
     const cleanQId = String(questId || '').trim();
     if (!cleanQId || bonusPoints <= 0) return { awarded: false };
 
-    const sidKey = currentStudent?.student_id || 'guest';
-    const lockKey = `${sidKey}::${cleanQId}`;
+    const activeSid = currentStudent?.student_id || 'guest';
+    if (expectedStudentId && expectedStudentId !== activeSid) {
+      return { awarded: false, staleSession: true };
+    }
+    const callGen = sessionGenRef.current;
+    const lockKey = `${activeSid}::${cleanQId}`;
     if (claimedQuestLockRef.current.has(lockKey)) {
       return { awarded: false, alreadyClaimed: true };
     }
@@ -421,38 +456,35 @@ export const StudentProvider = ({ children }) => {
       return { awarded: false, alreadyClaimed: true };
     }
 
-    // 正式雲端學生與 980002+ 個人教師走伺服器 FOR UPDATE 原子結算 RPC
+    // 正式雲端學生：只接受 DO Worker 已驗證並經 service_role RPC 完成之結算結果
     if (currentStudent?.student_id && !isIsolatedLocalAccount(currentStudent)) {
-      claimedQuestLockRef.current.add(lockKey);
-      try {
-        const res = await claimTownQuestRewardRpc({
-          studentId: currentStudent.student_id,
-          questId: cleanQId,
-          bonusPoints,
-          paymentMethod
-        });
-        if (!res?.ok) {
-          claimedQuestLockRef.current.delete(lockKey);
-          return { awarded: false, error: res?.error || 'Claim failed' };
-        }
-        if (res.profile) {
-          setCurrentStudent((prev) => ({
-            ...(prev || {}),
-            ...res.profile,
-            avatar_id: prev?.avatar_id || res.profile.avatar_id || 'boy_scout',
-            avatar_frame: prev?.avatar_frame || res.profile.avatar_frame || 'frame_slate'
-          }));
-        }
-        return {
-          awarded: Boolean(res.awarded),
-          alreadyClaimed: Boolean(res.alreadyClaimed),
-          questPoints: res.questPoints
-        };
-      } catch (e) {
-        claimedQuestLockRef.current.delete(lockKey);
-        console.warn('3D 任務結算雲端 RPC 異常:', e);
-        return { awarded: false, error: e?.message || 'Network error' };
+      if (!settledFromWorker) {
+        return { awarded: false };
       }
+      claimedQuestLockRef.current.add(lockKey);
+      if (awarded || alreadyClaimed) {
+        setCurrentStudent((prev) => {
+          if (!prev || prev.student_id !== activeSid || sessionGenRef.current !== callGen) return prev;
+          const prevDq = (prev.daily_quest && typeof prev.daily_quest === 'object') ? prev.daily_quest : {};
+          const mergedDq = dailyQuest
+            ? mergeDailyQuestPreservingMeta(prevDq, dailyQuest)
+            : mergeDailyQuestPreservingMeta(prevDq, { _claimed_quests: [cleanQId] });
+          return {
+            ...prev,
+            quest_points: typeof questPoints === 'number'
+              ? Math.max(Number(prev.quest_points) || 0, questPoints)
+              : ((Number(prev.quest_points) || 0) + (awarded ? Number(bonusPoints || 0) : 0)),
+            inventory: Array.isArray(inventory) ? inventory : prev.inventory,
+            daily_quest: mergedDq,
+            updated_at: new Date().toISOString()
+          };
+        });
+      }
+      return {
+        awarded: Boolean(awarded),
+        alreadyClaimed: Boolean(alreadyClaimed),
+        questPoints
+      };
     }
 
     claimedQuestLockRef.current.add(lockKey);
@@ -480,7 +512,7 @@ export const StudentProvider = ({ children }) => {
         inventory: nextInv,
         daily_quest: nextDq
       };
-      setCurrentStudent(updated);
+      setCurrentStudent((prev) => (sessionGenRef.current === callGen ? updated : prev));
       try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
       return { awarded: true, questPoints: nextPoints };
     }
@@ -492,7 +524,7 @@ export const StudentProvider = ({ children }) => {
       daily_quest: nextDq,
       updated_at: new Date().toISOString()
     };
-    setCurrentStudent(updatedProfile);
+    setCurrentStudent((prev) => (prev?.student_id === activeSid && sessionGenRef.current === callGen ? updatedProfile : prev));
     saveLocalTeacherProfile(updatedProfile);
     return { awarded: true, questPoints: nextPoints };
   }, [currentStudent]);
@@ -739,6 +771,7 @@ export const StudentProvider = ({ children }) => {
     purchaseShopItem,
     addQuestPoints,
     completeTownClassQuest,
+    applyServerCoinPurchase,
     updateInventory,
     updateDailyQuest,
     claimTeacherBonus,

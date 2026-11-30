@@ -18,7 +18,8 @@ export const ShopModal = ({
   onPurchaseSuccess,
   activeQuest = null,
   myQuestStatus = 'none',
-  questAllowance = 0
+  questAllowance = 0,
+  serverCoinsQuestMode = false
 }) => {
   const { lang } = useI18n();
   const isZh = lang === 'zh-TW';
@@ -108,7 +109,12 @@ export const ShopModal = ({
         ? { ...item, questId: activeQuest.id }
         : item;
       let success = false;
-      if (purchaseShopItem) {
+      let alreadyConfirmedWorker = false;
+      if (serverCoinsQuestMode && questTaggedItem.questId && onPurchaseSuccess) {
+        const ack = await onPurchaseSuccess(item, { usedQuestAllowance: false });
+        success = Boolean(ack?.ok);
+        alreadyConfirmedWorker = success;
+      } else if (purchaseShopItem) {
         success = await purchaseShopItem(questTaggedItem);
       } else {
         success = await spendCoins(item.price);
@@ -134,7 +140,7 @@ export const ShopModal = ({
         if (onQuestProgress) {
           onQuestProgress('buy', item.category, item.id);
         }
-        if (onPurchaseSuccess) {
+        if (onPurchaseSuccess && !alreadyConfirmedWorker) {
           await onPurchaseSuccess(item, { usedQuestAllowance: false });
         }
       } else {

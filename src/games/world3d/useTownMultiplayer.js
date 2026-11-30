@@ -133,15 +133,6 @@ export function useTownMultiplayer({
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
-          if (msg.completedQuest?.questId && msg.completedQuest?.bonusPoints) {
-            callbacksRef.current.onQuestBonusPoints?.(msg.completedQuest.bonusPoints, {
-              questId: msg.completedQuest.questId,
-              targetItemId: msg.completedQuest.targetItemId || null,
-              paymentMethod: msg.completedQuest.paymentMethod || 'coins',
-              alreadyCompleted: true,
-              silentIfClaimed: true
-            });
-          }
         } else if (msg.type === 'player_joined') {
           if (msg.player?.id && msg.player.id !== selfIdRef.current) {
             setLivePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
@@ -191,7 +182,16 @@ export function useTownMultiplayer({
           ) {
             setMyQuestStatus('bought_item');
             clearTimeout(pending.timer);
-            pending.resolve({ ok: true, questId: msg.questId, itemId: msg.itemId, paymentMethod: msg.paymentMethod, opId: msg.opId });
+            pending.resolve({
+              ok: true,
+              questId: msg.questId,
+              itemId: msg.itemId,
+              paymentMethod: msg.paymentMethod,
+              opId: msg.opId,
+              serverCoinsDeducted: Boolean(msg.serverCoinsDeducted),
+              coins: msg.coins ?? null,
+              inventory: msg.inventory ?? null
+            });
             pendingBuyRef.current = null;
           } else if (activeQuestRef.current?.id === msg.questId && Boolean(msg.opId)) {
             setMyQuestStatus('bought_item');
@@ -204,7 +204,14 @@ export function useTownMultiplayer({
               questId: msg.questId || curQ?.id || null,
               targetItemId: msg.targetItemId || curQ?.targetItemId || null,
               paymentMethod: msg.paymentMethod || 'coins',
-              alreadyCompleted: Boolean(msg.alreadyCompleted)
+              alreadyCompleted: Boolean(msg.alreadyCompleted),
+              settled: Boolean(msg.settled),
+              awarded: Boolean(msg.awarded),
+              alreadyClaimed: Boolean(msg.alreadyClaimed),
+              questPoints: msg.questPoints ?? null,
+              inventory: msg.inventory ?? null,
+              dailyQuest: msg.dailyQuest ?? null,
+              error: msg.error || null
             });
           }
         } else if (msg.type === 'action_rejected') {
@@ -591,6 +598,7 @@ export function useTownMultiplayer({
   }, [sendPacket, wsUrl]);
 
   return {
+    isWorkerEnabled: Boolean(wsUrl),
     wsStatus,
     rejectionReason,
     queueInfo,
