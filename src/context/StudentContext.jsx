@@ -9,7 +9,8 @@ import {
   updateStudentDailyQuest as apiUpdateDailyQuest,
   syncStudentGrimoireToCloud,
   updateStudentTransferPin as apiUpdateTransferPin,
-  executeStudentSelfTransfer
+  executeStudentSelfTransfer,
+  claimTownQuestRewardRpc
 } from '../services/supabase';
 import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
@@ -393,7 +394,9 @@ export const StudentProvider = ({ children }) => {
   }, [currentStudent]);
 
   /**
-   * 原子完成 3D 課堂任務結算：在同一筆資料寫入內完成跨裝置去重 (_claimed_quests)、+積分與金幣購買物品扣除
+   * 原子完成 3D 課堂任務結算：
+   * - 正式雲端學生帳號直接呼叫 SQL FOR UPDATE RPC (wutai_claim_town_quest_reward)，保證跨裝置零重複、扣物加分單筆交易完成；
+   * - 寫入失敗時絕不回傳 awarded: true，確保前端 UI 與雲端帳本一致。
    */
   const completeTownClassQuest = useCallback(async ({
     questId,
@@ -416,6 +419,40 @@ export const StudentProvider = ({ children }) => {
     if (existingClaimed.includes(cleanQId)) {
       claimedQuestLockRef.current.add(lockKey);
       return { awarded: false, alreadyClaimed: true };
+    }
+
+    // 正式雲端學生與 980002+ 個人教師走伺服器 FOR UPDATE 原子結算 RPC
+    if (currentStudent?.student_id && !isIsolatedLocalAccount(currentStudent)) {
+      claimedQuestLockRef.current.add(lockKey);
+      try {
+        const res = await claimTownQuestRewardRpc({
+          studentId: currentStudent.student_id,
+          questId: cleanQId,
+          bonusPoints,
+          paymentMethod
+        });
+        if (!res?.ok) {
+          claimedQuestLockRef.current.delete(lockKey);
+          return { awarded: false, error: res?.error || 'Claim failed' };
+        }
+        if (res.profile) {
+          setCurrentStudent((prev) => ({
+            ...(prev || {}),
+            ...res.profile,
+            avatar_id: prev?.avatar_id || res.profile.avatar_id || 'boy_scout',
+            avatar_frame: prev?.avatar_frame || res.profile.avatar_frame || 'frame_slate'
+          }));
+        }
+        return {
+          awarded: Boolean(res.awarded),
+          alreadyClaimed: Boolean(res.alreadyClaimed),
+          questPoints: res.questPoints
+        };
+      } catch (e) {
+        claimedQuestLockRef.current.delete(lockKey);
+        console.warn('3D 任務結算雲端 RPC 異常:', e);
+        return { awarded: false, error: e?.message || 'Network error' };
+      }
     }
 
     claimedQuestLockRef.current.add(lockKey);
@@ -456,18 +493,7 @@ export const StudentProvider = ({ children }) => {
       updated_at: new Date().toISOString()
     };
     setCurrentStudent(updatedProfile);
-
-    if (isIsolatedLocalAccount(currentStudent)) {
-      saveLocalTeacherProfile(updatedProfile);
-      return { awarded: true, questPoints: nextPoints };
-    }
-
-    try {
-      const saved = await upsertStudentProfile(updatedProfile);
-      if (saved) setCurrentStudent(saved);
-    } catch (e) {
-      console.warn('3D 任務結算雲端同步異常:', e);
-    }
+    saveLocalTeacherProfile(updatedProfile);
     return { awarded: true, questPoints: nextPoints };
   }, [currentStudent]);
 

@@ -291,6 +291,7 @@ export class WutaiTownRoom extends DurableObject {
         payment_method TEXT NOT NULL DEFAULT 'coins',
         allowance_spent INTEGER NOT NULL DEFAULT 0,
         buy_op_id TEXT NOT NULL DEFAULT '',
+        target_item_id TEXT NOT NULL DEFAULT '',
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (quest_id, student_id)
       );
@@ -339,6 +340,9 @@ export class WutaiTownRoom extends DurableObject {
     try {
       this.ctx.storage.sql.exec("ALTER TABLE quest_receipts ADD COLUMN buy_op_id TEXT NOT NULL DEFAULT ''");
     } catch {}
+    try {
+      this.ctx.storage.sql.exec("ALTER TABLE quest_receipts ADD COLUMN target_item_id TEXT NOT NULL DEFAULT ''");
+    } catch {}
   }
 
   _getFurniture() {
@@ -362,17 +366,35 @@ export class WutaiTownRoom extends DurableObject {
   }
 
   _getQuestReceiptForStudent(questId, studentId) {
-    if (!questId || !studentId) return { status: 'none', paymentMethod: 'coins', buyOpId: '' };
+    if (!questId || !studentId) return { status: 'none', paymentMethod: 'coins', buyOpId: '', targetItemId: '' };
     const row = this.ctx.storage.sql.exec(
-      'SELECT status, payment_method AS paymentMethod, buy_op_id AS buyOpId FROM quest_receipts WHERE quest_id = ? AND student_id = ?',
+      'SELECT status, payment_method AS paymentMethod, buy_op_id AS buyOpId, target_item_id AS targetItemId FROM quest_receipts WHERE quest_id = ? AND student_id = ?',
       questId,
       studentId
     ).toArray()[0];
-    return row || { status: 'accepted', paymentMethod: 'coins', buyOpId: '' };
+    return row || { status: 'accepted', paymentMethod: 'coins', buyOpId: '', targetItemId: '' };
   }
 
   _getQuestStatusForStudent(questId, studentId) {
     return this._getQuestReceiptForStudent(questId, studentId).status;
+  }
+
+  _toPublicPlayer(att) {
+    if (!att) return null;
+    return {
+      id: att.id,
+      studentId: att.studentId,
+      displayName: att.displayName,
+      isVerifiedTeacher: Boolean(att.isVerifiedTeacher),
+      isSuperuser: Boolean(att.isSuperuser),
+      sceneId: att.sceneId,
+      x: att.x,
+      z: att.z,
+      yaw: att.yaw,
+      seatId: att.seatId || null,
+      questStatus: att.questStatus || 'none',
+      hasApple: Boolean(att.hasApple)
+    };
   }
 
   _getPlayersSnapshot() {
@@ -380,7 +402,7 @@ export class WutaiTownRoom extends DurableObject {
     for (const sock of this.ctx.getWebSockets()) {
       const att = sock.deserializeAttachment();
       if (att && att.id && !att.evicted) {
-        players.push(att);
+        players.push(this._toPublicPlayer(att));
       }
     }
     return players;
@@ -396,18 +418,24 @@ export class WutaiTownRoom extends DurableObject {
     }
     if (att.rpcToken) {
       const check = await verifySupabaseTeacherRpcToken(this.env, att.rpcToken);
+      const fresh = ws.deserializeAttachment();
+      if (!fresh || fresh.evicted || fresh.connVer !== att.connVer) {
+        return false;
+      }
       if (!check.valid || (requireSuperuser && check.tier !== 'superuser')) {
-        att.isVerifiedTeacher = false;
-        att.isSuperuser = false;
-        att.teacherExp = 0;
-        att.rpcToken = '';
-        ws.serializeAttachment(att);
+        fresh.isVerifiedTeacher = false;
+        fresh.isSuperuser = false;
+        fresh.teacherExp = 0;
+        fresh.rpcToken = '';
+        ws.serializeAttachment(fresh);
         try {
           ws.send(JSON.stringify({ type: 'action_rejected', reason: 'teacher_session_revoked' }));
         } catch {}
         return false;
       }
-      att.isSuperuser = check.tier === 'superuser';
+      fresh.isSuperuser = check.tier === 'superuser';
+      ws.serializeAttachment(fresh);
+      Object.assign(att, fresh);
     }
     return true;
   }
@@ -851,7 +879,7 @@ export class WutaiTownRoom extends DurableObject {
 
     pair[1].send(JSON.stringify({
       type: 'room_snapshot',
-      self: playerAtt,
+      self: this._toPublicPlayer(playerAtt),
       players: this._getPlayersSnapshot(),
       furniture: this._getFurniture(),
       activeQuest,
@@ -867,7 +895,7 @@ export class WutaiTownRoom extends DurableObject {
       lectureMode: this._getConfig('lecture_mode') === '1'
     }));
 
-    this._broadcast({ type: 'player_joined', player: playerAtt }, { excludeConnId: connId });
+    this._broadcast({ type: 'player_joined', player: this._toPublicPlayer(playerAtt) }, { excludeConnId: connId });
     await this._scheduleNextAlarm();
 
     return new Response(null, { status: 101, webSocket: pair[0] });
@@ -914,7 +942,7 @@ export class WutaiTownRoom extends DurableObject {
       att.z = Number(msg.z) || 0;
       att.yaw = Number(msg.yaw) || 0;
       ws.serializeAttachment(att);
-      this._broadcast({ type: 'player_updated', player: att });
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 
@@ -939,14 +967,14 @@ export class WutaiTownRoom extends DurableObject {
       att.z = Number(msg.z) || att.z;
       att.yaw = Number(msg.yaw) || Math.PI;
       ws.serializeAttachment(att);
-      this._broadcast({ type: 'player_updated', player: att });
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 
     if (msg.type === 'seat_release') {
       att.seatId = null;
       ws.serializeAttachment(att);
-      this._broadcast({ type: 'player_updated', player: att });
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 
@@ -1004,14 +1032,36 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (msg.type === 'quest_bought_apple' || msg.type === 'quest_bought_item') {
+      const reqQuestId = String(msg.questId || '').trim();
+      const opId = String(msg.opId || '').trim();
+
+      // Replay stored receipt cleanly before checking activeQuest expiry or shop distance
+      if (reqQuestId && opId) {
+        const stored = this._getQuestReceiptForStudent(reqQuestId, att.id);
+        if (
+          (stored.status === 'bought_item' || stored.status === 'bought_apple' || stored.status === 'completed') &&
+          stored.buyOpId &&
+          stored.buyOpId === opId
+        ) {
+          ws.serializeAttachment(att);
+          ws.send(JSON.stringify({
+            type: 'quest_bought_ack',
+            questId: reqQuestId,
+            itemId: String(stored.targetItemId || msg.itemId || ''),
+            paymentMethod: stored.paymentMethod || 'coins',
+            opId: stored.buyOpId,
+            replayed: true
+          }));
+          return;
+        }
+      }
+
       const activeQuest = this._getActiveQuest();
       if (!activeQuest) {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_expired' }));
         return;
       }
-      const reqQuestId = String(msg.questId || '');
-      const opId = String(msg.opId || '').trim();
       if (!reqQuestId || reqQuestId !== String(activeQuest.id) || !opId) {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_mismatch' }));
@@ -1035,18 +1085,6 @@ export class WutaiTownRoom extends DurableObject {
       const existing = this._getQuestReceiptForStudent(activeQuest.id, att.id);
       if (existing.status === 'completed' || existing.status === 'bought_item' || existing.status === 'bought_apple') {
         ws.serializeAttachment(att);
-        // Same opId replay returns exact stored receipt cleanly even if prior ACK was lost
-        if (existing.buyOpId && existing.buyOpId === opId) {
-          ws.send(JSON.stringify({
-            type: 'quest_bought_ack',
-            questId: activeQuest.id,
-            itemId,
-            paymentMethod: existing.paymentMethod,
-            opId: existing.buyOpId,
-            replayed: true
-          }));
-          return;
-        }
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'allowance_already_used' }));
         return;
       }
@@ -1058,20 +1096,21 @@ export class WutaiTownRoom extends DurableObject {
 
       const allowanceSpent = paymentMethod === 'allowance' ? (Number(activeQuest.allowanceCoins) || 0) : 0;
       this.ctx.storage.sql.exec(
-        'INSERT OR REPLACE INTO quest_receipts (quest_id, student_id, status, payment_method, allowance_spent, buy_op_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO quest_receipts (quest_id, student_id, status, payment_method, allowance_spent, buy_op_id, target_item_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         activeQuest.id,
         att.id,
         'bought_item',
         paymentMethod,
         allowanceSpent,
         opId,
+        itemId,
         Date.now()
       );
       att.questStatus = 'bought_item';
       att.hasApple = true;
       ws.serializeAttachment(att);
       ws.send(JSON.stringify({ type: 'quest_bought_ack', questId: activeQuest.id, itemId, paymentMethod, opId }));
-      this._broadcast({ type: 'player_updated', player: att });
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 
@@ -1140,7 +1179,7 @@ export class WutaiTownRoom extends DurableObject {
         targetItemId: activeQuest.targetItemId,
         paymentMethod
       }));
-      this._broadcast({ type: 'player_updated', player: att });
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 

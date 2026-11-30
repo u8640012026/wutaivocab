@@ -12,7 +12,8 @@ export const INTERNAL_DQ_META_KEYS = [
   '_grimoire_epoch',
   '_transfer_pin',
   '_transfer_meta',
-  '_archived_status'
+  '_archived_status',
+  '_claimed_quests'
 ];
 
 /**
@@ -82,6 +83,13 @@ export const mergeDailyQuestPreservingMeta = (existingDq = {}, incomingDq = {}) 
       base._grimoire_history || [],
       next._grimoire_history || []
     );
+  }
+
+  if (Array.isArray(base._claimed_quests) || Array.isArray(next._claimed_quests)) {
+    const mergedClaimed = Array.from(
+      new Set([...(Array.isArray(base._claimed_quests) ? base._claimed_quests : []), ...(Array.isArray(next._claimed_quests) ? next._claimed_quests : [])])
+    ).slice(-40);
+    result._claimed_quests = mergedClaimed;
   }
 
   return result;

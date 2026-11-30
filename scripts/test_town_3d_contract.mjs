@@ -85,11 +85,11 @@ assert.ok(!teacherHubSrc.includes('wt7902230') && !authSrc.includes('16d704d1'),
 const sqlSrc = fs.readFileSync(path.join(root, 'supabase_teacher_accounts.sql'), 'utf8');
 assert.ok(!sqlSrc.includes('TO PUBLIC;'), 'SQL REVOKE statements must use FROM PUBLIC');
 assert.ok(sqlSrc.includes('wutai_internal_assert_teacher_tier') && sqlSrc.includes('wutai_teacher_insert_words'), 'SQL must enforce advanced+ tier inside DB write RPCs');
-assert.ok(sqlSrc.includes('DROP POLICY IF EXISTS "Allow public insert words"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public update leaderboard"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public delete leaderboard"'), 'SQL must drop permissive public admin write/update/delete policies');
-assert.ok(sqlSrc.includes('FOR UPDATE;') && sqlSrc.includes('wutai_sync_student_profile_backup') && sqlSrc.includes("mode NOT IN ('profile-sync'"), 'SQL must serialize auth rows with FOR UPDATE and protect profile-sync backups');
+assert.ok(sqlSrc.includes('DROP POLICY IF EXISTS "Allow public insert words"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public insert leaderboard"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public update leaderboard"') && sqlSrc.includes('DROP POLICY IF EXISTS "Allow public delete leaderboard"'), 'SQL must drop all permissive public write/update/delete policies on words and leaderboard');
+assert.ok(sqlSrc.includes('FOR UPDATE;') && sqlSrc.includes('wutai_sync_student_profile_backup') && sqlSrc.includes('wutai_claim_town_quest_reward') && sqlSrc.includes('wutai_device_bindings') && sqlSrc.includes("mode NOT IN ('profile-sync'"), 'SQL must serialize auth/claims with FOR UPDATE, bind devices, protect profile-sync backups, and settle rewards atomically');
 assert.ok(sqlSrc.includes("WHERE account_id = '980000' AND tier = 'superuser'"), 'wutai_teacher_setup_superuser must restrict updates strictly to verified 980000');
 assert.ok(studentCtxSrc.includes('wutai_superuser_profile') && studentCtxSrc.includes('completeTownClassQuest'), 'StudentContext must isolate 980000 and provide atomic cross-device completeTownClassQuest');
 assert.ok(hookSrc.includes('quest_bought_ack') && hookSrc.includes('opId') && town3dSrc.includes('completeTownClassQuest'), '3D quest flow must match opId in DO ACK and settle atomically');
-assert.ok(workerSrc.includes('_assertLiveAdmin') && workerSrc.includes('CLASSROOM_NPC_WAYPOINTS'), 'Worker DO must verify live session revocation and classroom NPC proximity');
+assert.ok(workerSrc.includes('_assertLiveAdmin') && workerSrc.includes('_toPublicPlayer') && workerSrc.includes('CLASSROOM_NPC_WAYPOINTS'), 'Worker DO must whitelist public player fields, verify live session revocation, and enforce classroom NPC proximity');
 
 console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

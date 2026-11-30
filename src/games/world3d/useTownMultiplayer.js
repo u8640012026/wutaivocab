@@ -184,15 +184,16 @@ export function useTownMultiplayer({
           const pending = pendingBuyRef.current;
           if (
             pending &&
-            (!pending.questId || msg.questId === pending.questId) &&
-            (!pending.itemId || msg.itemId === pending.itemId) &&
-            (!pending.opId || !msg.opId || msg.opId === pending.opId)
+            Boolean(msg.opId) &&
+            msg.questId === pending.questId &&
+            msg.itemId === pending.itemId &&
+            msg.opId === pending.opId
           ) {
             setMyQuestStatus('bought_item');
             clearTimeout(pending.timer);
             pending.resolve({ ok: true, questId: msg.questId, itemId: msg.itemId, paymentMethod: msg.paymentMethod, opId: msg.opId });
             pendingBuyRef.current = null;
-          } else if (activeQuestRef.current?.id === msg.questId) {
+          } else if (activeQuestRef.current?.id === msg.questId && Boolean(msg.opId)) {
             setMyQuestStatus('bought_item');
           }
         } else if (msg.type === 'quest_submit_ack') {

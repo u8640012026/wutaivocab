@@ -1376,18 +1376,18 @@ async function run() {
 
   // 5A-2. 第 5 冊直達可玩、第 9 冊未收錄友善卡片、以及舊版 ?view=quiz-choice / quiz-hard 退役練習橫幅驗證
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=sentence&grade=5&book=5` });
-  await new Promise(r => setTimeout(r, 500));
+  await waitForAppReady();
   await client.send('Page.reload');
-  await new Promise(r => setTimeout(r, 700));
+  await waitForAppReady();
   const sentenceReloadAlive = await client.evaluate(`document.body.innerText.includes('造句槽') && !document.body.innerText.includes('畫面載入遇到小插曲')`);
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=sentence&book=9` });
-  await new Promise(r => setTimeout(r, 550));
+  await waitForAppReady();
   const book9GuardOk = await client.evaluate(`document.body.innerText.includes('此冊別尚未收錄至句型庫') && document.body.innerText.includes('一鍵體驗第 1 冊')`);
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=quiz-choice&grade=3&book=1` });
-  await new Promise(r => setTimeout(r, 550));
+  await waitForAppReady();
   const legacyChoiceOk = await client.evaluate(`document.body.innerText.includes('退役為純練習模式') && !document.body.innerText.includes('畫面載入遇到小插曲')`);
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=quiz-hard&grade=3&book=1` });
-  await new Promise(r => setTimeout(r, 550));
+  await waitForAppReady();
   const legacyHardOk = await client.evaluate(`document.body.innerText.includes('退役為純練習模式') && !document.body.innerText.includes('畫面載入遇到小插曲')`);
   if (!sentenceReloadAlive || !book9GuardOk || !legacyChoiceOk || !legacyHardOk) {
     failures.push({ target: 'Sentence Direct/Reload/Guard & Legacy Quiz Practice Modes', details: { sentenceReloadAlive, book9GuardOk, legacyChoiceOk, legacyHardOk } });
@@ -1553,7 +1553,7 @@ async function run() {
   for (const interactiveGame of ['sentence', 'quiz-listening', 'quiz-choice', 'spelling', 'memory', 'meteor', 'swipe', 'mole']) {
     client.exceptions = [];
     await client.send('Page.navigate', { url: `${BASE_URL}/?view=${interactiveGame}&grade=3&book=1` });
-    await new Promise(r => setTimeout(r, 750));
+    await waitForAppReady();
     await client.evaluate(`
       (() => {
         const btns = Array.from(document.querySelectorAll('button')).filter(b => {
@@ -1575,7 +1575,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 900));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 300));
   const mcqMobileCheck = await client.evaluate(`
     (async () => {
       const textbookEntry = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('課本題庫練習'));
@@ -1625,7 +1626,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 2, mobile: false });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 850));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const textbookLandscapeCheck = await client.evaluate(`
     (async () => {
       const entry = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('課本題庫練習'));
@@ -1660,7 +1662,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 900));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 300));
   const saaWizardCheck = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -1732,7 +1735,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 650, deviceScaleFactor: 1, mobile: false });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saaLaptopNoScrollCheck = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -1775,7 +1779,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saa113GroupCheck = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -1856,7 +1861,8 @@ async function run() {
   client.exceptions = [];
   await client.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saa114G4Check = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -1931,7 +1937,8 @@ async function run() {
   `);
 
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saa114G5Check = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -1987,7 +1994,8 @@ async function run() {
   // 5D-7. 115 年 SAA G4 Q1 (官方音檔 + 4圖選項 + 放大視窗) & G6 Q3 (獨立圖卡 + 放大視窗) E2E
   client.exceptions = [];
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saa115G4Check = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -2040,7 +2048,8 @@ async function run() {
   `);
 
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const saa115G6Check = await client.evaluate(`
     (async () => {
       const buttons = () => Array.from(document.querySelectorAll('button'));
@@ -2095,7 +2104,8 @@ async function run() {
   // 5E. 課本題庫檢定館 (mcq-exam) 一頁式免捲動選範圍 -> 開始檢定 -> 選答案 -> 下一題 深度驗證
   client.exceptions = [];
   await client.send('Page.navigate', { url: `${BASE_URL}/?view=mcq-exam` });
-  await new Promise(r => setTimeout(r, 800));
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 250));
   const mcqExamCheck = await client.evaluate(`
     (async () => {
       const textbookEntry = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('課本題庫練習'));

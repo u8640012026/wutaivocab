@@ -78,6 +78,26 @@ export const getDeviceId = () => {
   return deviceId;
 };
 
+const getDeviceSecret = () => {
+  const KEY = 'wutai_device_secret_v1';
+  try {
+    let sec = localStorage.getItem(KEY);
+    if (!sec || sec.length < 16) {
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const bytes = new Uint8Array(18);
+        crypto.getRandomValues(bytes);
+        sec = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      } else {
+        sec = `sec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
+      }
+      localStorage.setItem(KEY, sec);
+    }
+    return sec;
+  } catch {
+    return 'fallback_device_secret_token';
+  }
+};
+
 // ── 取得當前年第幾週 (ISO Week) ──
 export const getWeekNumber = () => {
   const d = new Date();
@@ -183,6 +203,7 @@ export const fetchWordsFromDb = async (force = false) => {
 const upsertLeaderboardEntryRpc = async ({ deviceId, name, mode, book, score, time, week }) => {
   const { data, error } = await supabase.rpc('wutai_upsert_leaderboard_entry', {
     p_device_id: String(deviceId || ''),
+    p_device_secret: getDeviceSecret(),
     p_name: String(name || ''),
     p_mode: String(mode || ''),
     p_book: String(book || 'abc'),
@@ -770,31 +791,33 @@ export const syncProfileToLeaderboard = async (profile) => {
   if (!profile?.student_id) return;
   try {
     const studentId = String(profile.student_id);
-    const coins = Math.max(0, Number(profile.coins) || 0);
-    const questPoints = Math.max(0, Number(profile.quest_points) || 0);
-    const currentWeek = getWeekNumber();
-    const cleanNick = String(profile.nickname || '好學生').trim();
-    const metaPayload = JSON.stringify({
-      v: 1,
-      inv: Array.isArray(profile.inventory) ? profile.inventory : [],
-      dq: (typeof profile.daily_quest === 'object' && profile.daily_quest) ? profile.daily_quest : {},
-      sem: profile.semester_id || getCurrentSemesterId(),
-      hist: Array.isArray(profile.semester_history) ? profile.semester_history : []
-    });
-
     if (studentId === '980000' || studentId === '980001') return;
 
+    const currentWeek = getWeekNumber();
     await supabase.rpc('wutai_sync_student_profile_backup', {
       p_student_id: studentId,
-      p_name: cleanNick,
-      p_coins: coins,
-      p_quest_points: questPoints,
-      p_device_id: metaPayload,
       p_week: currentWeek
     });
   } catch (err) {
     console.warn('雲端雙軌同步護航提示:', err);
   }
+};
+
+export const claimTownQuestRewardRpc = async ({
+  studentId,
+  questId,
+  bonusPoints = 5,
+  paymentMethod = 'allowance'
+}) => {
+  if (!studentId || !questId) return { ok: false, error: 'Invalid params' };
+  const { data, error } = await supabase.rpc('wutai_claim_town_quest_reward', {
+    p_student_id: String(studentId),
+    p_quest_id: String(questId),
+    p_bonus_points: Number(bonusPoints) || 5,
+    p_payment_method: paymentMethod === 'allowance' ? 'allowance' : 'coins'
+  });
+  if (error) throw error;
+  return data || { ok: false, error: 'Claim failed' };
 };
 
 /**
@@ -1874,18 +1897,13 @@ export const submitStudentQuestionReport = async ({
         reports: [reportItem]
       };
 
-      const { error: insertError } = await supabase
-        .from('leaderboard')
-        .insert([{
-          device_id: 'student-report',
-          name: questionId,
-          mode: 'exam-student-report',
-          book: JSON.stringify(initialPayload),
-          score: 1,
-          time: nowSec,
-          week: 0
-        }]);
-      if (insertError) throw insertError;
+      const { data: rpcRes, error: insertError } = await supabase.rpc('wutai_report_student_question', {
+        p_question_id: questionId,
+        p_book: JSON.stringify(initialPayload),
+        p_score: 1,
+        p_time: nowSec
+      });
+      if (insertError || !rpcRes?.ok) throw (insertError || new Error('Report failed'));
     }
 
     return { success: true };

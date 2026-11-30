@@ -8,8 +8,6 @@
 
 import { supabase } from './supabase';
 import {
-  loginPrioriTeacherServer,
-  savePrioriTeacherSession,
   clearPrioriTeacherSession
 } from '../features/priori/prioriSecurity';
 
@@ -197,56 +195,15 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
   }
 
   const myEpoch = authEpoch;
-  let workerResult = null;
   const workerBaseUrl = resolveTownWorkerHttpUrl();
-  if (workerBaseUrl) {
-    try {
-      const hashed = await computeSha256(cleanPw);
-      const resp = await fetch(`${workerBaseUrl}/api/teacher-auth`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcodeHash: hashed })
-      });
-      if (myEpoch !== authEpoch) {
-        return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
-      }
-      const data = await resp.json().catch(() => ({}));
-      if (resp.status === 429 || data?.locked) {
-        return { success: false, locked: true, error: data?.error || '嘗試次數過多，請稍後再試' };
-      }
-      if (resp.ok && data?.ok && data?.token) {
-        workerResult = {
-          token: data.token,
-          tier: data.role === 'superuser' ? 'superuser' : 'basic'
-        };
-      }
-    } catch (e) {
-      // Network error on optional 3D worker; Supabase RPC check still runs below
-    }
-  }
 
-  // Try unified Supabase teacher RPC first (supports 3-arg hardened signature and backward-compatible 2-arg fallback prior to SQL migration)
+  // Primary authority: unified Supabase wutai_teacher_auth_login RPC -> mints revocable rpcToken, then exchanges for Worker WS token
   try {
-    let { data, error } = await supabase.rpc('wutai_teacher_auth_login', {
+    const { data, error } = await supabase.rpc('wutai_teacher_auth_login', {
       p_password: cleanPw,
       p_account_id: accountId || null,
       p_gate: cleanGate
     });
-    let schemaUpgradeNeeded = false;
-
-    if (error && (error.code === 'PGRST202' || error.code === '42883' || String(error.message || '').toLowerCase().includes('wutai_teacher_auth_login'))) {
-      const legacyAttempt = await supabase.rpc('wutai_teacher_auth_login', {
-        p_password: cleanPw,
-        p_account_id: accountId || null
-      });
-      if (!legacyAttempt.error) {
-        data = legacyAttempt.data;
-        error = null;
-        schemaUpgradeNeeded = true;
-      } else {
-        error = legacyAttempt.error;
-      }
-    }
 
     if (myEpoch !== authEpoch) {
       return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
@@ -265,9 +222,8 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
           return { success: false, error: '請改由首頁最下方開發團隊文字或 Ctrl+Shift+A 進入 980000' };
         }
 
-        let finalWorkerToken = workerResult?.token || '';
-        // If personal account (980002+) didn't match Worker's static hash, exchange Supabase rpcToken for a Worker WS token
-        if (workerBaseUrl && !finalWorkerToken && !schemaUpgradeNeeded) {
+        let finalWorkerToken = '';
+        if (workerBaseUrl) {
           try {
             const exResp = await fetch(`${workerBaseUrl}/api/teacher-auth`, {
               method: 'POST',
@@ -278,6 +234,9 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
               return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
             }
             const exData = await exResp.json().catch(() => ({}));
+            if (exResp.status === 429 || exData?.locked) {
+              return { success: false, locked: true, error: exData?.error || '嘗試次數過多，請稍後再試' };
+            }
             if (exResp.ok && exData?.ok && exData?.token) {
               finalWorkerToken = exData.token;
             }
@@ -291,7 +250,7 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
           accountId: data.accountId || accountId || '980001',
           workerToken: finalWorkerToken,
           rpcToken: data.token,
-          schemaPending: schemaUpgradeNeeded
+          schemaPending: false
         });
         return {
           success: true,
@@ -300,94 +259,57 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
           accountId: data.accountId || accountId || '980001',
           displayName: data.displayName || '',
           hasPin: Boolean(data.hasPin),
-          schemaPending: schemaUpgradeNeeded,
+          schemaPending: false,
           token: finalWorkerToken,
           rpcToken: data.token,
           mode: 'server'
         };
       }
       return { success: false, error: data?.error || '密碼錯誤，請重新輸入' };
-    } else {
-      // If wutai_teacher_auth_login does not exist yet (PGRST202/42883), delegate general teacher gate cleanly to PRIORI RPC
-      const msg = String(error.message || '').toLowerCase();
-      if (cleanGate !== 'superuser' && (error.code === 'PGRST202' || error.code === '42883' || msg.includes('wutai_teacher_auth_login'))) {
-        const prioriRes = await loginPrioriTeacherServer(cleanPw, { autoSaveSession: false, skipUnifiedCheck: true });
+    }
+    return { success: false, error: error.message || '教師認證服務尚未就緒，請通知管理員確認 SQL 設定' };
+  } catch (err) {
+    // Offline/network outage fallback ONLY when Supabase RPC is unreachable and optional local Worker is present
+    if (workerBaseUrl) {
+      try {
+        const hashed = await computeSha256(cleanPw);
+        const resp = await fetch(`${workerBaseUrl}/api/teacher-auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcodeHash: hashed })
+        });
         if (myEpoch !== authEpoch) {
           return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
         }
-        if (prioriRes.ok && prioriRes.session) {
-          savePrioriTeacherSession(prioriRes.session);
-          const resolvedTier = workerResult?.tier === 'superuser' ? 'superuser' : 'basic';
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429 || data?.locked) {
+          return { success: false, locked: true, error: data?.error || '嘗試次數過多，請稍後再試' };
+        }
+        if (resp.ok && data?.ok && data?.token) {
+          const wTier = data.role === 'superuser' ? 'superuser' : 'basic';
+          if (cleanGate === 'superuser' && wTier !== 'superuser') {
+            return { success: false, error: '此為 980000 專屬通道，請輸入最高管理密碼' };
+          }
+          if (cleanGate !== 'superuser' && wTier === 'superuser') {
+            return { success: false, error: '請改由首頁最下方開發團隊文字或 Ctrl+Shift+A 進入 980000' };
+          }
           persistAuthSession({
-            tier: resolvedTier,
-            accountId: prioriRes.session.teacherId || '980001',
-            workerToken: workerResult?.token || '',
-            rpcToken: prioriRes.session.token || '',
-            schemaPending: true
+            tier: wTier,
+            accountId: wTier === 'superuser' ? '980000' : '980001',
+            workerToken: data.token,
+            rpcToken: ''
           });
           return {
             success: true,
-            tier: resolvedTier,
-            role: resolvedTier,
-            accountId: prioriRes.session.teacherId || '980001',
-            displayName: prioriRes.session.displayName || '授權教師',
-            schemaPending: true,
-            token: workerResult?.token || '',
-            mode: 'priori_rpc'
+            tier: wTier,
+            role: wTier,
+            accountId: wTier === 'superuser' ? '980000' : '980001',
+            token: data.token,
+            mode: 'worker'
           };
         }
-        if (!workerResult) {
-          return { success: false, error: prioriRes.error || '密碼錯誤，請重新輸入' };
-        }
-      }
+      } catch {}
     }
-  } catch (err) {
-    if (cleanGate !== 'superuser' && !workerResult) {
-      const prioriRes = await loginPrioriTeacherServer(cleanPw, { autoSaveSession: false, skipUnifiedCheck: true });
-      if (myEpoch !== authEpoch) {
-        return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
-      }
-      if (prioriRes.ok && prioriRes.session) {
-        savePrioriTeacherSession(prioriRes.session);
-        persistAuthSession({
-          tier: 'basic',
-          accountId: prioriRes.session.teacherId || '980001',
-          workerToken: '',
-          rpcToken: prioriRes.session.token || '',
-          schemaPending: true
-        });
-        return {
-          success: true,
-          tier: 'basic',
-          role: 'basic',
-          accountId: prioriRes.session.teacherId || '980001',
-          displayName: prioriRes.session.displayName || '授權教師',
-          schemaPending: true,
-          token: '',
-          mode: 'priori_rpc'
-        };
-      }
-    }
-  }
-
-  if (workerResult && myEpoch === authEpoch) {
-    if (cleanGate === 'superuser' && workerResult.tier !== 'superuser') {
-      return { success: false, error: '此為 980000 專屬通道，請輸入最高管理密碼' };
-    }
-    persistAuthSession({
-      tier: workerResult.tier,
-      accountId: workerResult.tier === 'superuser' ? '980000' : '980001',
-      workerToken: workerResult.token,
-      rpcToken: ''
-    });
-    return {
-      success: true,
-      tier: workerResult.tier,
-      role: workerResult.tier,
-      accountId: workerResult.tier === 'superuser' ? '980000' : '980001',
-      token: workerResult.token,
-      mode: 'worker'
-    };
   }
 
   return { success: false, error: '密碼錯誤，請重新輸入' };

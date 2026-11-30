@@ -68,21 +68,12 @@ DROP POLICY IF EXISTS "Allow public insert words" ON public.words;
 DROP POLICY IF EXISTS "Allow public update words" ON public.words;
 DROP POLICY IF EXISTS "Allow public delete words" ON public.words;
 
--- 排行榜權限：允許所有人讀取榜單（永久排除 PRIORI 隔離紀錄）
+-- 排行榜權限：僅允許讀取榜單（所有寫入／更新／刪除皆已收斂至受控 SECURITY DEFINER RPC）
 DROP POLICY IF EXISTS "Allow public read leaderboard" ON public.leaderboard;
 CREATE POLICY "Allow public read leaderboard" ON public.leaderboard FOR SELECT
   USING (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
 
--- 排行榜權限：僅允許新成績/回報單筆寫入；既有列更新、備份合併、審核備註與刪除全部收斂至受控 SECURITY DEFINER RPC
 DROP POLICY IF EXISTS "Allow public insert leaderboard" ON public.leaderboard;
-CREATE POLICY "Allow public insert leaderboard" ON public.leaderboard FOR INSERT
-  WITH CHECK (
-    mode IS DISTINCT FROM 'priori-record'
-    AND mode IS DISTINCT FROM 'priori-roster'
-    AND mode IS DISTINCT FROM 'profile-sync'
-    AND mode IS DISTINCT FROM 'exam-audit-note'
-  );
-
 DROP POLICY IF EXISTS "Allow public update leaderboard" ON public.leaderboard;
 DROP POLICY IF EXISTS "Allow public delete leaderboard" ON public.leaderboard;
 
