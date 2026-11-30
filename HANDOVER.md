@@ -120,6 +120,15 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+**2026-12-01 第一批正式結案（`4d49d20`）＋ 第二批 Books 1–8 盤點基線**
+- **第一批安全性與教師四級體系正式結案 (`4d49d20`)**：
+  - 補齊 3D 專屬官方伺服器帳本 `wutai_town_wallets`（與 2D `student_profiles` 免密存檔徹底隔離，延遲 2D 存檔不再覆蓋 3D 扣款／獎勵）、私密雜湊憑證表 `wutai_student_credentials`（清除公開表與 `profile-sync` 內之明文 `_transfer_pin`）、伺服器簽發且綁定學生／房號／4 小時效期之 3D 入房短票 `wutai_town_entry_tickets`、DO Worker 扣款前 `pending_spend` 預寫與任務結束自動退款 (`wutai_refund_quest_coins`)、舊 `_claimed_quests` 升級遷移進 `wutai_town_quest_claims`，以及瀏覽器 `quest_ack_received` 回執閉環與共用平板 `sessionGen` 核對。
+  - 已完成正式庫 Supabase SQL 更新、Cloudflare Worker `wutai-town-do` 部署（`e9eca656-b392-4a26-9670-7eb44e60d915`，綁定 `TEACHER_JWT_SECRET`＋`SUPABASE_SERVICE_ROLE_KEY`）、PGlite 隔離測試、真實 `wrangler dev` (`workerd`) 5 項 E2E 安全性實測、以及 6 階段 `smoke_test.mjs` 全通。
+- **第二批開發藍圖與 8 冊盤點摘要（待新對話視窗施工）**：
+  - **缺漏重點**：3D 課堂限時任務（`classQuestsCatalog.js`）目前僅 6 題且 100% 集中在超市；Book 4 句型命中僅 29%（缺 5 間居家小屋房間與方位/進行式/時間任務）、Book 2 僅 32%（缺寵物大小/能力/職業對話與道具）、Book 1 34%、Book 5–8 50%–55%（缺星期課表、診療道具、各國交通紀念、服飾價格與四季）。
+  - **商店與對話整理**：`TOWN_ITEMS` 29 件過度集中於 `plaza`(9)／`bookstore`(6)／`supermarket`(6)，`cinema`(2)／`station`(3)／`clinic`(3) 偏少且 `home` 尚無 5 間可切換互動房間（客廳、臥室、廚房、浴室、書房）；2D 52 題任務有 28 題偏重「單純說話」、對話高頻重複詞如 `shop (39x)` / `buy (20x)` / `open (20x)` 與固定結尾套語需改編為 Books 1–8 情境分支。
+  - **施工目標**：(1) 建立「學生溫馨的家」5 間互動房間（2D + 3D 室內支援 Book 4 方位與進行式）；(2) 擴充 7 棟商店與 50 套對話樹對齊 Books 1–8、去重精簡；(3) 升級 `classQuestsCatalog.js` 與 Worker `QUEST_CATALOG` 為支援關鍵字／冊別／地標搜尋之全冊任務樹（遵守 `AGENTS.md` 第 8 條中英雙語／日夜／手機端自適應與本地 4 層自審流程）。
+
 **2026-11-30 統一教師管理膠囊後台、教師四級分權 (`980000` 隱藏／`980001` 共用／`980002+` 個人)、3D `!`/`★` 與全 3D 雙語化**
 - **清除前端寫死密碼與分級帳號體系 (`teacherAuthService.js` / `teacherAccountService.js` / `supabase_teacher_accounts.sql` / `StudentProfileModal.jsx` / `StudentContext.jsx` / `TeacherAuthModal.jsx` / `TeacherHub.jsx`)**：全面拔除前端明文 `wt7902230` 與 `TEACHER_AUTH_HASH`，統一改走伺服器端驗證（優先執行 `wutai_teacher_auth_login` 取得可撤銷 `rpcToken` 並換發 Worker 權杖，撤銷舊 `priori_teacher_login` 匿名直接呼叫且 980001 停權連動清空 PRIORI 會話；`FOR UPDATE` 序列化 5 次錯碼鎖定；`words`／`leaderboard` 徹底收斂為純 `SELECT`，所有寫入走裝置秘密綁定 `wutai_device_bindings`＋單調較佳成績 RPC、唯讀信賴來源 `wutai_sync_student_profile_backup` 與週次清榜排除 `profile-sync`）。Worker DO 全面改用 `_toPublicPlayer()` 欄位白名單（嚴禁對外廣播 `rpcToken`／私密欄位）、非同步即時查驗後重讀最新 `att`、`opId` 預檢可跨越任務過期重放 ACK、與後端 `wutai_claim_town_quest_reward`＋`_claimed_quests` 聯集保護實現跨裝置原子扣物加分。**入口嚴格分流**：**`Ctrl+Shift+A` 與首頁底部開發文字 5 連點專屬 `980000`**，登入學生即清痕並於 `studentIdHelper.js` 排除無效 `00xxxx` 進入學年升級名冊。
 - **統一教師管理中心 (`TeacherHub.jsx` / `App.jsx` / `PrioriPracticeHub.jsx` / `PrioriTeacherDashboard.jsx` / `Lobby.jsx`)**：將原先分散之單字後台、學扶 PRIORI 診斷台與 3D 小鎮管理整併為單一響應式「雙層頂端膠囊切換後台」（`單字與排行`｜`檢定與精熟`｜`學扶 PRIORI`｜`3D 霧臺小鎮`｜`名冊與系統`），依進入頁面情境自動開啟對應分頁，並恢復單字大廳 `Lobby`（整治頁標題膠囊連點 5 下）與榮譽榜手機端隱藏觸發入口，同時保留 3D 課堂內免重載浮動控台（附「完整後台」直達鈕）。
