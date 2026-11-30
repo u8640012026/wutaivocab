@@ -400,7 +400,9 @@ export function App() {
     }
 
     const isAuthed = sessionStorage.getItem('wutai_teacher_authed') === 'true';
-    const canReuseSession = isAuthed && (!isSuperuserSession() || activeSid === '980000');
+    const canReuseSession = isAuthed && (
+      !isSuperuserSession() || (options?.allowActiveSuperuser === true && activeSid === '980000')
+    );
     if (canReuseSession) {
       handleNavigate('teacher-hub', resolvedSection !== 'vocab' ? { section: resolvedSection } : null);
     } else {
@@ -820,7 +822,7 @@ export function App() {
             <PrioriPracticeHub
               initialPaperId={initialPrioriPaper}
               onBack={() => handleNavigate('portal')}
-              onOpenTeacherHub={() => handleOpenTeacherHub('priori')}
+              onOpenTeacherHub={() => handleOpenTeacherHub('priori', { allowActiveSuperuser: true })}
             />
           )}
 
@@ -835,7 +837,7 @@ export function App() {
             <WutaiTown3DGame
               onBack={() => handleNavigate('portal')}
               onSwitchTo2D={() => handleNavigate('town')}
-              onOpenTeacherHub={() => handleOpenTeacherHub('town-3d')}
+              onOpenTeacherHub={() => handleOpenTeacherHub('town-3d', { allowActiveSuperuser: true })}
             />
           )}
 

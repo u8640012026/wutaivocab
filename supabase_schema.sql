@@ -73,16 +73,17 @@ DROP POLICY IF EXISTS "Allow public read leaderboard" ON public.leaderboard;
 CREATE POLICY "Allow public read leaderboard" ON public.leaderboard FOR SELECT
   USING (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
 
--- 排行榜權限：允許學生上傳成績（管理刪除與重置已移至 advanced+ 教師 RPC，關閉公開 DELETE）
+-- 排行榜權限：僅允許新成績/回報單筆寫入；既有列更新、備份合併、審核備註與刪除全部收斂至受控 SECURITY DEFINER RPC
 DROP POLICY IF EXISTS "Allow public insert leaderboard" ON public.leaderboard;
 CREATE POLICY "Allow public insert leaderboard" ON public.leaderboard FOR INSERT
-  WITH CHECK (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
+  WITH CHECK (
+    mode IS DISTINCT FROM 'priori-record'
+    AND mode IS DISTINCT FROM 'priori-roster'
+    AND mode IS DISTINCT FROM 'profile-sync'
+    AND mode IS DISTINCT FROM 'exam-audit-note'
+  );
 
 DROP POLICY IF EXISTS "Allow public update leaderboard" ON public.leaderboard;
-CREATE POLICY "Allow public update leaderboard" ON public.leaderboard FOR UPDATE
-  USING (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster')
-  WITH CHECK (mode IS DISTINCT FROM 'priori-record' AND mode IS DISTINCT FROM 'priori-roster');
-
 DROP POLICY IF EXISTS "Allow public delete leaderboard" ON public.leaderboard;
 
 -- ============================================================

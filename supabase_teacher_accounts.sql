@@ -2,14 +2,11 @@
 -- 霧臺國小 英語學習宇宙 - 教師分級帳號、隱藏超級使用者與資料庫強制權限腳本
 -- 請於 Supabase Dashboard -> SQL Editor 貼上執行（支援重複冪等執行）
 -- ============================================================
--- 帳號編號設計：
--- - 980000：超級使用者 (Mark) — 完全不出現在公開選單，僅透過 Ctrl+Shift+A / 首頁底部開發文字登入
---           ※ 基於最高資安原則，980000 僅得於 Supabase SQL Editor 首次建立，前台無法從低階會話建立 980000。
--- - 980001：共用教師帳號 (預設 tier = 'basic'，唯讀檢視＋3D 課堂控制，不可修改題庫與排行榜)
--- - 980002+：教師個人帳號流水號 (新註冊預設 tier = 'pending'，須由 980000 核可為 basic 或 advanced)
--- ============================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+
+-- 禁止低權限角色於 public schema 建立可能造成名稱陰影之物件
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 -- 1. 教師分級帳號資料表（RLS 嚴格鎖死，禁止 anon/authenticated 直接讀寫）
 CREATE TABLE IF NOT EXISTS public.wutai_teacher_accounts (
@@ -24,7 +21,7 @@ CREATE TABLE IF NOT EXISTS public.wutai_teacher_accounts (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
--- 2. 伺服器簽發教師／超級使用者會話表（12 小時有效，並於權限變更／改密時立即撤銷）
+-- 2. 伺服器簽發教師／超級使用者會話表（12 小時有效，並於權限變更／改密／停權時立即撤銷）
 CREATE TABLE IF NOT EXISTS public.wutai_teacher_sessions (
     token_hash TEXT PRIMARY KEY,
     account_id TEXT NOT NULL REFERENCES public.wutai_teacher_accounts(account_id) ON DELETE CASCADE,
@@ -38,12 +35,16 @@ REVOKE ALL ON TABLE public.wutai_teacher_sessions FROM PUBLIC, anon, authenticat
 ALTER TABLE public.wutai_teacher_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wutai_teacher_sessions ENABLE ROW LEVEL SECURITY;
 
--- 預置 980001 共同教師帳號（密碼委派既有 priori_teacher_auth，無須寫死明文）
+-- 預置 980001 共用教師帳號（委派 priori_teacher_auth，無須明文）
 INSERT INTO public.wutai_teacher_accounts (account_id, display_name, pass_hash, tier)
 VALUES ('980001', '共用教師帳號', '__DELEGATE_PRIORI__', 'basic')
 ON CONFLICT (account_id) DO NOTHING;
 
--- ※ 若為全新資料庫首次部署尚未建立 980000，請於本 SQL Editor 手動取消下行註解並換上自訂強密碼執行一次：
+-- 清理舊版曾誤寫入公開表之 980000 資料列，確保最高管理者僅存於隔離域
+DELETE FROM public.student_profiles WHERE student_id = '980000';
+DELETE FROM public.leaderboard WHERE mode = 'profile-sync' AND book = '980000';
+
+-- ※ 全新資料庫首次建立 980000 時，僅可於本 SQL Editor 手動執行一次：
 -- INSERT INTO public.wutai_teacher_accounts (account_id, display_name, pass_hash, tier)
 -- VALUES ('980000', '超級使用者', extensions.crypt('請改成您的980000強密碼', extensions.gen_salt('bf')), 'superuser')
 -- ON CONFLICT (account_id) DO NOTHING;
@@ -188,7 +189,7 @@ BEGIN
 END;
 $$;
 
--- 6. 個人教師換機／跨裝置驗證密碼與選填 4 碼 PIN（僅限 980001+，不可驗證 980000）
+-- 6. 個人教師換機／跨裝置驗證（FOR UPDATE 序列鎖定，僅限 980001+，不可驗證 980000）
 CREATE OR REPLACE FUNCTION public.wutai_teacher_verify_account(
     p_account_id TEXT,
     p_password TEXT,
@@ -209,7 +210,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'error', '無效教師帳號');
     END IF;
 
-    SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = v_id;
+    SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = v_id FOR UPDATE;
     IF NOT FOUND OR v_rec.tier = 'disabled' THEN
         RETURN jsonb_build_object('ok', false, 'error', '查無此教師帳號');
     END IF;
@@ -239,7 +240,7 @@ BEGIN
 END;
 $$;
 
--- 7. 統一教師／超級使用者登入 RPC（嚴格分流 p_gate，含原子 5 次失敗鎖定，指定個人帳號絕不回退 980001）
+-- 7. 統一教師／超級使用者登入 RPC（FOR UPDATE 並發序列化＋嚴格分流 p_gate，絕不回退 980001）
 DROP FUNCTION IF EXISTS public.wutai_teacher_auth_login(TEXT, TEXT);
 CREATE OR REPLACE FUNCTION public.wutai_teacher_auth_login(
     p_password TEXT,
@@ -267,9 +268,9 @@ BEGIN
         RETURN jsonb_build_object('authorized', false, 'error', '請輸入通行密碼');
     END IF;
 
-    -- 分流 A：980000 專屬通道（僅檢驗 980000，含原子 5 次錯碼鎖定 15 分鐘，絕不委派 980001）
+    -- 分流 A：980000 專屬通道（FOR UPDATE 行級鎖序列化併發驗密／鎖定）
     IF v_gate = 'superuser' THEN
-        SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = '980000';
+        SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = '980000' FOR UPDATE;
         IF NOT FOUND OR v_rec.tier <> 'superuser' OR v_rec.pass_hash NOT LIKE '$2%' THEN
             RETURN jsonb_build_object('authorized', false, 'error', '980000 超級使用者尚未於 SQL Editor 完成初始化');
         END IF;
@@ -300,13 +301,13 @@ BEGIN
         RETURN jsonb_build_object('authorized', false, 'error', '980000 超級使用者密碼錯誤');
     END IF;
 
-    -- 分流 B：指定個人教師帳號 (980002+) — 絕不回退 980001 PRIORI，含原子失敗鎖定
+    -- 分流 B：指定個人教師帳號 (980002+) — FOR UPDATE 行鎖＋絕不回退 980001 PRIORI
     IF v_id <> '' AND v_id <> '980001' THEN
         IF v_id = '980000' OR v_id !~ '^98\d{4}$' THEN
             RETURN jsonb_build_object('authorized', false, 'error', '無效教師帳號');
         END IF;
 
-        SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = v_id;
+        SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = v_id FOR UPDATE;
         IF NOT FOUND OR v_rec.tier = 'disabled' THEN
             RETURN jsonb_build_object('authorized', false, 'error', '查無此教師帳號或已停權');
         END IF;
@@ -339,8 +340,8 @@ BEGIN
         RETURN jsonb_build_object('authorized', false, 'error', '個人教師密碼錯誤');
     END IF;
 
-    -- 分流 C：980001 共用教師（檢驗帳號未停權與未鎖定後，委派現有 PRIORI 教師密碼驗證）
-    SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = '980001';
+    -- 分流 C：980001 共用教師（FOR UPDATE 行鎖序列化＋檢查停用狀態＋委派 PRIORI）
+    SELECT * INTO v_rec FROM public.wutai_teacher_accounts WHERE account_id = '980001' FOR UPDATE;
     IF NOT FOUND OR v_rec.tier IN ('disabled', 'pending') THEN
         RETURN jsonb_build_object('authorized', false, 'error', '共用教師帳號目前已停用或暫停權限');
     END IF;
@@ -376,7 +377,7 @@ BEGIN
 END;
 $$;
 
--- 8. 輕量會話驗證 RPC（供 Worker DO 為 980002+ 個人教師換發 3D 教室 WebSocket 權杖）
+-- 8. 輕量會話驗證 RPC（供 Worker DO 換發權杖與每次即時管理操作檢核是否已停權／改密）
 CREATE OR REPLACE FUNCTION public.wutai_teacher_check_session(p_token TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -393,7 +394,7 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$;
 
--- 9. 超級使用者 (980000) 專屬：查詢清單、審核升降停權（即時撤銷該帳號所有舊會話）與變更自身密鑰
+-- 9. 超級使用者 (980000) 專屬管理
 CREATE OR REPLACE FUNCTION public.wutai_teacher_admin_list(p_token TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -447,7 +448,6 @@ BEGIN
     SET tier = p_tier, updated_at = timezone('utc'::text, now())
     WHERE account_id = p_target_id;
 
-    -- 權限變更或停權時，立即撤銷該帳號所有已發放會話
     DELETE FROM public.wutai_teacher_sessions WHERE account_id = p_target_id;
 
     RETURN jsonb_build_object('ok', true);
@@ -479,7 +479,6 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'error', '換機密碼須為 4 位數字（可留空）');
     END IF;
 
-    -- 嚴格要求現有有效 980000 超級使用者本人會話，絕不允許一般教師或未授權者建立或覆寫 980000
     SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'superuser');
 
     UPDATE public.wutai_teacher_accounts
@@ -490,7 +489,6 @@ BEGIN
         updated_at = timezone('utc'::text, now())
     WHERE account_id = '980000' AND tier = 'superuser';
 
-    -- 變更最高管理密碼後，立即撤銷所有其他裝置之舊 980000 會話
     DELETE FROM public.wutai_teacher_sessions
     WHERE account_id = '980000' AND token_hash <> v_th;
 
@@ -501,12 +499,21 @@ END;
 $$;
 
 -- ============================================================
--- 10. 資料庫端強制題庫與排行榜管理寫入權限（落實 basic 唯讀，僅 advanced / superuser 可異動）
+-- 10. 全面關閉 words 公開寫入與 leaderboard 公開 UPDATE / DELETE，並保護 profile-sync 備份
 -- ============================================================
 DROP POLICY IF EXISTS "Allow public insert words" ON public.words;
 DROP POLICY IF EXISTS "Allow public update words" ON public.words;
 DROP POLICY IF EXISTS "Allow public delete words" ON public.words;
+DROP POLICY IF EXISTS "Allow public update leaderboard" ON public.leaderboard;
 DROP POLICY IF EXISTS "Allow public delete leaderboard" ON public.leaderboard;
+DROP POLICY IF EXISTS "Allow public insert leaderboard" ON public.leaderboard;
+CREATE POLICY "Allow public insert leaderboard" ON public.leaderboard FOR INSERT
+  WITH CHECK (
+    mode IS DISTINCT FROM 'priori-record'
+    AND mode IS DISTINCT FROM 'priori-roster'
+    AND mode IS DISTINCT FROM 'profile-sync'
+    AND mode IS DISTINCT FROM 'exam-audit-note'
+  );
 
 CREATE OR REPLACE FUNCTION public.wutai_teacher_insert_words(
     p_token TEXT,
@@ -578,7 +585,9 @@ DECLARE
     v_caller RECORD;
 BEGIN
     SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
-    DELETE FROM public.leaderboard WHERE id = p_entry_id;
+    DELETE FROM public.leaderboard
+    WHERE id = p_entry_id
+      AND mode NOT IN ('profile-sync', 'exam-audit-note', 'exam-student-report', 'priori-record', 'priori-roster');
     RETURN jsonb_build_object('ok', true);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
@@ -595,13 +604,16 @@ DECLARE
     v_caller RECORD;
 BEGIN
     SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
-    DELETE FROM public.leaderboard WHERE score > 100000 OR score < 0;
+    DELETE FROM public.leaderboard
+    WHERE (score > 100000 OR score < 0)
+      AND mode NOT IN ('profile-sync', 'exam-audit-note', 'exam-student-report', 'priori-record', 'priori-roster');
     RETURN jsonb_build_object('ok', true);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
 END;
 $$;
 
+-- 週次清榜明確排除 profile-sync 與系統隔離通道，嚴禁刪除學生雲端備份
 CREATE OR REPLACE FUNCTION public.wutai_teacher_reset_week_scores(
     p_token TEXT,
     p_week INT
@@ -615,7 +627,204 @@ DECLARE
     v_caller RECORD;
 BEGIN
     SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
-    DELETE FROM public.leaderboard WHERE week = p_week;
+    DELETE FROM public.leaderboard
+    WHERE week = p_week
+      AND mode NOT IN ('profile-sync', 'exam-audit-note', 'exam-student-report', 'priori-record', 'priori-roster');
+    RETURN jsonb_build_object('ok', true);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+-- 窄權限 RPC：取代公開 leaderboard UPDATE（嚴限同 device_id/mode/book 且不可動系統通道）
+CREATE OR REPLACE FUNCTION public.wutai_upsert_leaderboard_entry(
+    p_device_id TEXT,
+    p_name TEXT,
+    p_mode TEXT,
+    p_book TEXT,
+    p_score INT,
+    p_time INT,
+    p_week INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_dev TEXT := trim(COALESCE(p_device_id, ''));
+    v_name TEXT := left(trim(COALESCE(p_name, '')), 20);
+    v_mode TEXT := trim(COALESCE(p_mode, ''));
+    v_book TEXT := trim(COALESCE(p_book, 'abc'));
+    v_id UUID;
+BEGIN
+    IF v_dev = '' OR v_name = '' OR v_mode = '' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid params');
+    END IF;
+    IF v_mode IN ('priori-record', 'priori-roster', 'profile-sync', 'exam-audit-note', 'exam-student-report') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Reserved mode');
+    END IF;
+    IF p_score < 0 OR p_score > 100000 OR p_time < 0 OR p_time > 7200 OR p_week < 0 OR p_week > 53 THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Out of range');
+    END IF;
+
+    SELECT id INTO v_id
+    FROM public.leaderboard
+    WHERE device_id = v_dev
+      AND name = v_name
+      AND week = p_week
+      AND mode = v_mode
+      AND book = v_book
+    LIMIT 1
+    FOR UPDATE;
+
+    IF FOUND THEN
+        UPDATE public.leaderboard
+        SET score = p_score, time = p_time, created_at = timezone('utc'::text, now())
+        WHERE id = v_id;
+    ELSE
+        INSERT INTO public.leaderboard (device_id, name, mode, book, score, time, week)
+        VALUES (v_dev, v_name, v_mode, v_book, p_score, p_time, p_week);
+    END IF;
+
+    RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 單調向上備份 RPC：保證 Math.max 金幣與積分絕不遭向下覆寫，並隔離 980000
+CREATE OR REPLACE FUNCTION public.wutai_sync_student_profile_backup(
+    p_student_id TEXT,
+    p_name TEXT,
+    p_coins INT,
+    p_quest_points INT,
+    p_device_id TEXT,
+    p_week INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_name TEXT := left(COALESCE(NULLIF(trim(p_name), ''), '好學生'), 20);
+    v_coins INT := GREATEST(0, LEAST(COALESCE(p_coins, 0), 100000));
+    v_pts INT := GREATEST(0, LEAST(COALESCE(p_quest_points, 0), 7200));
+    v_id UUID;
+    v_old_coins INT;
+    v_old_pts INT;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid = '980000' OR v_sid = '980001' THEN
+        RETURN jsonb_build_object('ok', false);
+    END IF;
+
+    SELECT id, score, time INTO v_id, v_old_coins, v_old_pts
+    FROM public.leaderboard
+    WHERE mode = 'profile-sync' AND book = v_sid
+    LIMIT 1
+    FOR UPDATE;
+
+    IF FOUND THEN
+        UPDATE public.leaderboard
+        SET name = v_name,
+            score = GREATEST(COALESCE(v_old_coins, 0), v_coins),
+            time = GREATEST(COALESCE(v_old_pts, 0), v_pts),
+            device_id = COALESCE(p_device_id, device_id),
+            created_at = timezone('utc'::text, now())
+        WHERE id = v_id;
+    ELSE
+        INSERT INTO public.leaderboard (device_id, name, mode, book, score, time, week)
+        VALUES (COALESCE(p_device_id, '{}'), v_name, 'profile-sync', v_sid, v_coins, v_pts, LEAST(53, GREATEST(0, COALESCE(p_week, 1))));
+    END IF;
+
+    RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_report_student_question(
+    p_question_id TEXT,
+    p_book TEXT,
+    p_score INT,
+    p_time INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_qid TEXT := left(trim(COALESCE(p_question_id, '')), 20);
+    v_id UUID;
+BEGIN
+    IF v_qid = '' THEN
+        RETURN jsonb_build_object('ok', false);
+    END IF;
+    SELECT id INTO v_id FROM public.leaderboard WHERE mode = 'exam-student-report' AND name = v_qid LIMIT 1 FOR UPDATE;
+    IF FOUND THEN
+        UPDATE public.leaderboard
+        SET book = COALESCE(p_book, '{}'), score = GREATEST(0, COALESCE(p_score, 1)), time = GREATEST(0, COALESCE(p_time, 0)), created_at = timezone('utc'::text, now())
+        WHERE id = v_id;
+    ELSE
+        INSERT INTO public.leaderboard (device_id, name, mode, book, score, time, week)
+        VALUES ('student-report', v_qid, 'exam-student-report', COALESCE(p_book, '{}'), GREATEST(1, COALESCE(p_score, 1)), GREATEST(0, COALESCE(p_time, 0)), 0);
+    END IF;
+    RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_save_audit_note(
+    p_token TEXT,
+    p_question_id TEXT,
+    p_book TEXT,
+    p_score INT,
+    p_time INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_qid TEXT := left(trim(COALESCE(p_question_id, '')), 20);
+    v_id UUID;
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
+    IF v_qid = '' THEN RETURN jsonb_build_object('ok', false); END IF;
+    SELECT id INTO v_id FROM public.leaderboard WHERE mode = 'exam-audit-note' AND name = v_qid LIMIT 1 FOR UPDATE;
+    IF FOUND THEN
+        UPDATE public.leaderboard
+        SET book = COALESCE(p_book, '{}'), score = COALESCE(p_score, 0), time = GREATEST(0, COALESCE(p_time, 0)), created_at = timezone('utc'::text, now())
+        WHERE id = v_id;
+    ELSE
+        INSERT INTO public.leaderboard (device_id, name, mode, book, score, time, week)
+        VALUES ('teacher-audit', v_qid, 'exam-audit-note', COALESCE(p_book, '{}'), COALESCE(p_score, 0), GREATEST(0, COALESCE(p_time, 0)), 0);
+    END IF;
+    RETURN jsonb_build_object('ok', true);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_resolve_report(
+    p_token TEXT,
+    p_question_id TEXT,
+    p_book TEXT,
+    p_time INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_qid TEXT := left(trim(COALESCE(p_question_id, '')), 20);
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
+    UPDATE public.leaderboard
+    SET book = COALESCE(p_book, '{}'), score = 0, time = GREATEST(0, COALESCE(p_time, 0)), created_at = timezone('utc'::text, now())
+    WHERE mode = 'exam-student-report' AND name = v_qid;
     RETURN jsonb_build_object('ok', true);
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
@@ -648,5 +857,15 @@ REVOKE ALL ON FUNCTION public.wutai_teacher_clear_abnormal_scores(TEXT) FROM PUB
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_clear_abnormal_scores(TEXT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_teacher_reset_week_scores(TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_reset_week_scores(TEXT, INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_upsert_leaderboard_entry(TEXT, TEXT, TEXT, TEXT, INT, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_upsert_leaderboard_entry(TEXT, TEXT, TEXT, TEXT, INT, INT, INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_sync_student_profile_backup(TEXT, TEXT, INT, INT, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_sync_student_profile_backup(TEXT, TEXT, INT, INT, TEXT, INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_report_student_question(TEXT, TEXT, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_report_student_question(TEXT, TEXT, INT, INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_teacher_save_audit_note(TEXT, TEXT, TEXT, INT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_save_audit_note(TEXT, TEXT, TEXT, INT, INT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_teacher_resolve_report(TEXT, TEXT, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_resolve_report(TEXT, TEXT, TEXT, INT) TO anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';

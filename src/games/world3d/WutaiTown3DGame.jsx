@@ -47,7 +47,8 @@ const ACTION_REJECT_MESSAGES = {
   allowance_already_used: '本輪任務臨時代金僅可使用一次喔！',
   allowance_confirm_timeout: '伺服器確認任務代金逾時，請再試一次！',
   must_return_to_classroom: '請走回霧臺國小教室內再交回任務！',
-  must_approach_teacher_npc: '請走進霧臺國小教室內向校長／老師交回任務！',
+  must_approach_teacher_npc: '請走近教室內校長／老師身邊再交回任務！',
+  teacher_session_revoked: '您的教師工作階段已失效或變更，請重新驗證！',
   must_buy_item_first: '請先於 3D 小鎮商店購買指定商品！',
   furniture_limit_reached: '小鎮教師擺設數量已達上限！',
   reconnecting: '3D 多人連線重連中，請稍候幾秒再試！'
@@ -72,7 +73,8 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     updateDailyQuest,
     claimTeacherBonus,
     addCoins,
-    addQuestPoints
+    addQuestPoints,
+    completeTownClassQuest
   } = useStudent();
 
   const inventoryRef = useRef(inventory);
@@ -111,17 +113,6 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   useEffect(() => {
     setIsTeacherVerified(isTeacherSessionVerified());
     setIsSuperuser(isSuperuserSession());
-  }, [currentStudent?.student_id]);
-
-  const claimedQuestIdsRef = useRef(new Set());
-  useEffect(() => {
-    const sid = currentStudent?.student_id || 'guest';
-    try {
-      const saved = sessionStorage.getItem(`wutai_claimed_quests_${sid}`);
-      claimedQuestIdsRef.current = new Set(saved ? JSON.parse(saved) : []);
-    } catch {
-      claimedQuestIdsRef.current = new Set();
-    }
   }, [currentStudent?.student_id]);
   const [isTeacherAuthOpen, setIsTeacherAuthOpen] = useState(false);
   const handleHiddenTeacherTrigger = useEasterEgg(() => setIsTeacherAuthOpen(true), 5, 2000);
@@ -164,36 +155,22 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     return formatStudentDisplayName(currentStudent, 'zh-TW');
   }, [currentStudent]);
 
-  const handleQuestBonusPoints = useCallback((pts, questMeta = null) => {
+  const handleQuestBonusPoints = useCallback(async (pts, questMeta = null) => {
     const targetQId = questMeta?.questId;
-    if (targetQId && claimedQuestIdsRef.current.has(targetQId)) {
-      return;
-    }
-    if (targetQId) {
-      claimedQuestIdsRef.current.add(targetQId);
-      const sid = currentStudent?.student_id || 'guest';
-      try {
-        const recent = Array.from(claimedQuestIdsRef.current).slice(-25);
-        sessionStorage.setItem(`wutai_claimed_quests_${sid}`, JSON.stringify(recent));
-      } catch {}
-    }
+    if (!targetQId) return;
 
-    if (addQuestPoints && pts > 0) {
-      addQuestPoints(pts);
-    }
-    // Consume 1 matching quest-tagged item ONLY if paid with real coins (allowance purchases never write inventory)
-    if (questMeta?.paymentMethod !== 'allowance' && targetQId && updateInventoryRef.current) {
-      const inv = Array.isArray(inventoryRef.current) ? [...inventoryRef.current] : [];
-      const idx = inv.findIndex((it) => it?.questId === targetQId);
-      if (idx !== -1) {
-        inv.splice(idx, 1);
-        updateInventoryRef.current(inv);
-      }
+    const result = await completeTownClassQuest({
+      questId: targetQId,
+      bonusPoints: pts,
+      paymentMethod: questMeta?.paymentMethod || 'coins'
+    });
+    if (!result?.awarded) {
+      return;
     }
     soundEngine.win();
     setChalkToast(isZh ? `完成 5 分鐘課堂任務！獲得探索積分 +${pts}！` : `Quest delivered! +${pts} Quest Points!`);
     setTimeout(() => setChalkToast(null), 4000);
-  }, [addQuestPoints, isZh, currentStudent?.student_id]);
+  }, [completeTownClassQuest, isZh]);
 
   const handleKickedOut = useCallback((msg) => {
     setKickBanner(msg || '你已被暫時移出 3D 課堂小鎮');

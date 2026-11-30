@@ -59,15 +59,45 @@ export function clearPrioriTeacherSession() {
 
 /**
  * 透過 Supabase SECURITY DEFINER RPC 在伺服器端以 bcrypt 驗證教師身分並核發 12 小時不透明工作階段 Token
- * （前端不包含任何明文或雜湊教師密碼）
+ * （統一優先經過 wutai_teacher_auth_login，受 980001 停用與 5 次鎖定管制，支援 autoSaveSession=false 防競態）
  */
-export async function loginPrioriTeacherServer(password) {
+export async function loginPrioriTeacherServer(password, { autoSaveSession = true, skipUnifiedCheck = false } = {}) {
   const clean = typeof password === 'string' ? password.trim() : '';
   if (!clean) {
     return { ok: false, error: '請輸入教師密碼' };
   }
 
   try {
+    if (!skipUnifiedCheck) {
+      const { data: uData, error: uErr } = await supabase.rpc('wutai_teacher_auth_login', {
+        p_password: clean,
+        p_account_id: '980001',
+        p_gate: 'teacher',
+      });
+      if (!uErr) {
+        if (uData?.authorized && uData?.prioriSession?.token) {
+          const ps = uData.prioriSession;
+          const session = {
+            token: ps.token,
+            teacherId: ps.teacher_id || 'admin',
+            displayName: ps.display_name || '授權教師',
+            allowedClasses: Array.isArray(ps.allowed_classes) ? ps.allowed_classes : ['*'],
+            schemaPendingOnly: false,
+            expiresAt: ps.expires_at || new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
+          };
+          if (autoSaveSession) {
+            savePrioriTeacherSession(session);
+          }
+          return { ok: true, session, schemaPending: false };
+        }
+        return {
+          ok: false,
+          locked: Boolean(uData?.locked),
+          error: uData?.error || '教師密碼錯誤，請再試一次。',
+        };
+      }
+    }
+
     const { data, error } = await supabase.rpc('priori_teacher_login', {
       p_password: clean,
     });
@@ -93,7 +123,9 @@ export async function loginPrioriTeacherServer(password) {
         schemaPendingOnly: false,
         expiresAt: data.expires_at || new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
       };
-      savePrioriTeacherSession(session);
+      if (autoSaveSession) {
+        savePrioriTeacherSession(session);
+      }
       return { ok: true, session, schemaPending: false };
     }
 

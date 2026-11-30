@@ -180,6 +180,20 @@ export const fetchWordsFromDb = async (force = false) => {
   }
 };
 
+const upsertLeaderboardEntryRpc = async ({ deviceId, name, mode, book, score, time, week }) => {
+  const { data, error } = await supabase.rpc('wutai_upsert_leaderboard_entry', {
+    p_device_id: String(deviceId || ''),
+    p_name: String(name || ''),
+    p_mode: String(mode || ''),
+    p_book: String(book || 'abc'),
+    p_score: Number(score) || 0,
+    p_time: Number(time) || 0,
+    p_week: Number(week) || 1
+  });
+  if (error) throw error;
+  return data;
+};
+
 const readTeacherRpcTokenSafe = (explicitToken = '') => {
   if (explicitToken) return explicitToken;
   try {
@@ -261,21 +275,26 @@ export const uploadScore = async ({ mode, book, name, score, time }) => {
           ))
         : (score > existing.score || (score === existing.score && (existing.time === 0 || time < existing.time)));
       if (isBetter) {
-        await supabase
-          .from('leaderboard')
-          .update({ score, time, created_at: new Date().toISOString() })
-          .eq('id', existing.id);
+        await upsertLeaderboardEntryRpc({
+          deviceId,
+          name: cleanName,
+          mode,
+          book: actualBook,
+          score,
+          time,
+          week: currentWeek
+        });
       }
     } else {
-      await supabase.from('leaderboard').insert([{
-        device_id: deviceId,
+      await upsertLeaderboardEntryRpc({
+        deviceId,
         name: cleanName,
         mode,
         book: actualBook,
         score,
         time,
         week: currentWeek
-      }]);
+      });
     }
     return true;
   } catch (err) {
@@ -372,27 +391,15 @@ export const recordBattleWin = async ({ book, name }) => {
       .eq('book', String(book))
       .maybeSingle();
 
-    if (existing) {
-      await supabase
-        .from('leaderboard')
-        .update({
-          score: (existing.score || 0) + 1,
-          created_at: new Date().toISOString()
-        })
-        .eq('id', existing.id);
-    } else {
-      await supabase
-        .from('leaderboard')
-        .insert([{
-          device_id: deviceId,
-          name: cleanName,
-          mode,
-          book: String(book),
-          score: 1,
-          time: 0,
-          week: currentWeek
-        }]);
-    }
+    await upsertLeaderboardEntryRpc({
+      deviceId,
+      name: cleanName,
+      mode,
+      book: String(book),
+      score: existing ? (existing.score || 0) + 1 : 1,
+      time: 0,
+      week: currentWeek
+    });
     return true;
   } catch (err) {
     console.error('連線勝場紀錄失敗:', err);
@@ -442,38 +449,15 @@ export const recordMcqExamStats = async ({ grade, book, name, correctCount, tota
     const kingScore = Math.max(1, Math.round(totalCorrect * accuracyRatio));
 
     const upsertModeRow = async (modeKey, scoreVal, timeVal) => {
-      const { data: row } = await supabase
-        .from('leaderboard')
-        .select('id')
-        .eq('device_id', deviceId)
-        .eq('name', cleanName)
-        .eq('week', currentWeek)
-        .eq('mode', modeKey)
-        .eq('book', canonicalBook)
-        .maybeSingle();
-
-      if (row?.id) {
-        await supabase
-          .from('leaderboard')
-          .update({
-            score: scoreVal,
-            time: timeVal,
-            created_at: new Date().toISOString()
-          })
-          .eq('id', row.id);
-      } else {
-        await supabase.from('leaderboard').insert([
-          {
-            device_id: deviceId,
-            name: cleanName,
-            mode: modeKey,
-            book: canonicalBook,
-            score: scoreVal,
-            time: timeVal,
-            week: currentWeek
-          }
-        ]);
-      }
+      await upsertLeaderboardEntryRpc({
+        deviceId,
+        name: cleanName,
+        mode: modeKey,
+        book: canonicalBook,
+        score: scoreVal,
+        time: timeVal,
+        week: currentWeek
+      });
     };
 
     await Promise.all([
@@ -524,30 +508,16 @@ export const recordPreA1MasteryLeaderboard = async ({ grade, name, studentId, ma
       .eq('mode', 'prea1-mastery')
       .maybeSingle();
 
-    if (row?.id) {
-      if (masteredCount >= (row.score || 0)) {
-        await supabase
-          .from('leaderboard')
-          .update({
-            score: masteredCount,
-            time: masteryRate,
-            book: canonicalBook,
-            created_at: new Date().toISOString()
-          })
-          .eq('id', row.id);
-      }
-    } else {
-      await supabase.from('leaderboard').insert([
-        {
-          device_id: deviceId,
-          name: cleanName,
-          mode: 'prea1-mastery',
-          book: canonicalBook,
-          score: masteredCount,
-          time: masteryRate,
-          week: currentWeek
-        }
-      ]);
+    if (!row?.id || masteredCount >= (row.score || 0)) {
+      await upsertLeaderboardEntryRpc({
+        deviceId,
+        name: cleanName,
+        mode: 'prea1-mastery',
+        book: canonicalBook,
+        score: masteredCount,
+        time: masteryRate,
+        week: currentWeek
+      });
     }
 
     // 清除英雄榜快取
@@ -812,36 +782,16 @@ export const syncProfileToLeaderboard = async (profile) => {
       hist: Array.isArray(profile.semester_history) ? profile.semester_history : []
     });
 
-    const { data: existing } = await supabase
-      .from('leaderboard')
-      .select('id, score, time, device_id')
-      .eq('mode', 'profile-sync')
-      .eq('book', studentId)
-      .limit(1)
-      .maybeSingle();
+    if (studentId === '980000' || studentId === '980001') return;
 
-    if (existing) {
-      await supabase
-        .from('leaderboard')
-        .update({
-          score: coins,
-          time: questPoints,
-          name: cleanNick,
-          device_id: metaPayload,
-          created_at: new Date().toISOString()
-        })
-        .eq('id', existing.id);
-    } else {
-      await supabase.from('leaderboard').insert([{
-        device_id: metaPayload,
-        name: cleanNick,
-        mode: 'profile-sync',
-        book: studentId,
-        score: coins,
-        time: questPoints,
-        week: currentWeek
-      }]);
-    }
+    await supabase.rpc('wutai_sync_student_profile_backup', {
+      p_student_id: studentId,
+      p_name: cleanNick,
+      p_coins: coins,
+      p_quest_points: questPoints,
+      p_device_id: metaPayload,
+      p_week: currentWeek
+    });
   } catch (err) {
     console.warn('雲端雙軌同步護航提示:', err);
   }
@@ -1746,39 +1696,17 @@ export const saveTeacherAuditRecordToCloud = async ({
     // 專屬表未建立，繼續走軌道 B
   }
 
-  // 軌道 B: 寫入保證可用的 leaderboard (mode='exam-audit-note')
+  // 軌道 B: 經高級教師權限 RPC 寫入 leaderboard (mode='exam-audit-note')
   try {
-    const { data: existingRows } = await supabase
-      .from('leaderboard')
-      .select('id')
-      .eq('mode', 'exam-audit-note')
-      .eq('name', questionId)
-      .limit(1);
-
     const jsonStr = JSON.stringify(payload);
-    if (existingRows && existingRows.length > 0) {
-      await supabase
-        .from('leaderboard')
-        .update({
-          book: jsonStr,
-          score: payload.verified ? 1 : 0,
-          time: Math.floor(now / 1000),
-          created_at: new Date(now).toISOString()
-        })
-        .eq('id', existingRows[0].id);
-    } else {
-      await supabase
-        .from('leaderboard')
-        .insert([{
-          device_id: 'teacher-audit',
-          name: questionId,
-          mode: 'exam-audit-note',
-          book: jsonStr,
-          score: payload.verified ? 1 : 0,
-          time: Math.floor(now / 1000),
-          week: 0
-        }]);
-    }
+    const { data, error } = await supabase.rpc('wutai_teacher_save_audit_note', {
+      p_token: readTeacherRpcTokenSafe(),
+      p_question_id: questionId,
+      p_book: jsonStr,
+      p_score: payload.verified ? 1 : 0,
+      p_time: Math.floor(now / 1000)
+    });
+    if (error || !data?.ok) return false;
     return true;
   } catch (err) {
     console.warn('雲端儲存試題檢核意見失敗:', err);
@@ -1928,16 +1856,13 @@ export const submitStudentQuestionReport = async ({
         reports: updatedReports
       };
 
-      const { error: updateError } = await supabase
-        .from('leaderboard')
-        .update({
-          book: JSON.stringify(updatedPayload),
-          score: newCount,
-          time: nowSec,
-          created_at: nowIso
-        })
-        .eq('id', row.id);
-      if (updateError) throw updateError;
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('wutai_report_student_question', {
+        p_question_id: questionId,
+        p_book: JSON.stringify(updatedPayload),
+        p_score: newCount,
+        p_time: nowSec
+      });
+      if (rpcErr || !rpcRes?.ok) throw (rpcErr || new Error('Report failed'));
     } else {
       const initialPayload = {
         questionId,
@@ -2049,17 +1974,15 @@ export const resolveStudentQuestionReportInCloud = async (questionId) => {
       payload.status = 'resolved';
       payload.resolvedAt = new Date().toISOString();
 
-      const { error: updateError } = await supabase
-        .from('leaderboard')
-        .update({
-          book: JSON.stringify(payload),
-          score: 0,
-          time: Math.floor(Date.now() / 1000)
-        })
-        .eq('id', row.id);
+      const { data: rpcRes, error: updateError } = await supabase.rpc('wutai_teacher_resolve_report', {
+        p_token: readTeacherRpcTokenSafe(),
+        p_question_id: questionId,
+        p_book: JSON.stringify(payload),
+        p_time: Math.floor(Date.now() / 1000)
+      });
 
-      if (updateError) {
-        console.warn('解除學生疑義回報更新失敗 (updateError):', updateError);
+      if (updateError || !rpcRes?.ok) {
+        console.warn('解除學生疑義回報更新失敗 (updateError):', updateError || rpcRes?.error);
         return false;
       }
       return true;

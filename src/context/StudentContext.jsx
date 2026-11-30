@@ -92,6 +92,7 @@ export const StudentProvider = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [semesterNotice, setSemesterNotice] = useState(null);
+  const claimedQuestLockRef = React.useRef(new Set());
 
   // 初始化：嘗試自本機記憶載入上次漫遊座號或訪客狀態
   useEffect(() => {
@@ -392,6 +393,85 @@ export const StudentProvider = ({ children }) => {
   }, [currentStudent]);
 
   /**
+   * 原子完成 3D 課堂任務結算：在同一筆資料寫入內完成跨裝置去重 (_claimed_quests)、+積分與金幣購買物品扣除
+   */
+  const completeTownClassQuest = useCallback(async ({
+    questId,
+    bonusPoints = 5,
+    paymentMethod = 'allowance'
+  }) => {
+    const cleanQId = String(questId || '').trim();
+    if (!cleanQId || bonusPoints <= 0) return { awarded: false };
+
+    const sidKey = currentStudent?.student_id || 'guest';
+    const lockKey = `${sidKey}::${cleanQId}`;
+    if (claimedQuestLockRef.current.has(lockKey)) {
+      return { awarded: false, alreadyClaimed: true };
+    }
+
+    const baseDq = (typeof currentStudent?.daily_quest === 'object' && currentStudent?.daily_quest)
+      ? currentStudent.daily_quest
+      : {};
+    const existingClaimed = Array.isArray(baseDq._claimed_quests) ? baseDq._claimed_quests : [];
+    if (existingClaimed.includes(cleanQId)) {
+      claimedQuestLockRef.current.add(lockKey);
+      return { awarded: false, alreadyClaimed: true };
+    }
+
+    claimedQuestLockRef.current.add(lockKey);
+    const nextClaimed = [...existingClaimed, cleanQId].slice(-40);
+    const nextDq = { ...baseDq, _claimed_quests: nextClaimed };
+    const nextPoints = (currentStudent?.quest_points || 0) + Number(bonusPoints || 0);
+
+    const prevInv = Array.isArray(currentStudent?.inventory) ? [...currentStudent.inventory] : [];
+    let nextInv = prevInv;
+    if (paymentMethod !== 'allowance' && prevInv.length > 0) {
+      const idx = prevInv.findIndex((it) => it?.questId === cleanQId);
+      if (idx !== -1) {
+        nextInv = [...prevInv];
+        nextInv.splice(idx, 1);
+      }
+    }
+
+    if (!currentStudent?.student_id) {
+      const updated = {
+        nickname: currentStudent?.nickname || '好學生',
+        student_id: 'guest',
+        grade: currentStudent?.grade || '00',
+        coins: currentStudent?.coins ?? 100,
+        quest_points: nextPoints,
+        inventory: nextInv,
+        daily_quest: nextDq
+      };
+      setCurrentStudent(updated);
+      try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      return { awarded: true, questPoints: nextPoints };
+    }
+
+    const updatedProfile = {
+      ...currentStudent,
+      quest_points: nextPoints,
+      inventory: nextInv,
+      daily_quest: nextDq,
+      updated_at: new Date().toISOString()
+    };
+    setCurrentStudent(updatedProfile);
+
+    if (isIsolatedLocalAccount(currentStudent)) {
+      saveLocalTeacherProfile(updatedProfile);
+      return { awarded: true, questPoints: nextPoints };
+    }
+
+    try {
+      const saved = await upsertStudentProfile(updatedProfile);
+      if (saved) setCurrentStudent(saved);
+    } catch (e) {
+      console.warn('3D 任務結算雲端同步異常:', e);
+    }
+    return { awarded: true, questPoints: nextPoints };
+  }, [currentStudent]);
+
+  /**
    * 更新背包物品庫
    */
   const updateInventory = useCallback(async (newInventory) => {
@@ -632,6 +712,7 @@ export const StudentProvider = ({ children }) => {
     spendCoins,
     purchaseShopItem,
     addQuestPoints,
+    completeTownClassQuest,
     updateInventory,
     updateDailyQuest,
     claimTeacherBonus,

@@ -39,6 +39,7 @@ import {
 } from './prioriStorage';
 import {
   getPrioriTeacherSession,
+  savePrioriTeacherSession,
   clearPrioriTeacherSession,
   loginPrioriTeacherServer,
   logoutPrioriTeacherServer,
@@ -317,9 +318,10 @@ export function PrioriTeacherDashboard({ onBack, embedded = false }) {
     setIsLoggingIn(true);
     setAuthError('');
     try {
-      const res = await loginPrioriTeacherServer(password);
+      const res = await loginPrioriTeacherServer(password, { autoSaveSession: false });
       if (loginAttemptEpoch !== sessionEpochRef.current) return;
       if (res.ok && res.session) {
+        savePrioriTeacherSession(res.session);
         resetTeacherWorkspaceState();
         const allowed = res.session.allowedClasses || ['*'];
         if (!allowed.includes('*') && allowed.length > 0) {

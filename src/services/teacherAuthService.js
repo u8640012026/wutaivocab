@@ -7,7 +7,11 @@
  */
 
 import { supabase } from './supabase';
-import { loginPrioriTeacherServer, clearPrioriTeacherSession } from '../features/priori/prioriSecurity';
+import {
+  loginPrioriTeacherServer,
+  savePrioriTeacherSession,
+  clearPrioriTeacherSession
+} from '../features/priori/prioriSecurity';
 
 const TEACHER_AUTH_FLAG_KEY = 'wutai_teacher_authed';
 const TEACHER_TOKEN_KEY = 'wutai_teacher_token';
@@ -307,11 +311,12 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
       // If wutai_teacher_auth_login does not exist yet (PGRST202/42883), delegate general teacher gate cleanly to PRIORI RPC
       const msg = String(error.message || '').toLowerCase();
       if (cleanGate !== 'superuser' && (error.code === 'PGRST202' || error.code === '42883' || msg.includes('wutai_teacher_auth_login'))) {
-        const prioriRes = await loginPrioriTeacherServer(cleanPw);
+        const prioriRes = await loginPrioriTeacherServer(cleanPw, { autoSaveSession: false, skipUnifiedCheck: true });
         if (myEpoch !== authEpoch) {
           return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
         }
         if (prioriRes.ok && prioriRes.session) {
+          savePrioriTeacherSession(prioriRes.session);
           const resolvedTier = workerResult?.tier === 'superuser' ? 'superuser' : 'basic';
           persistAuthSession({
             tier: resolvedTier,
@@ -338,11 +343,12 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
     }
   } catch (err) {
     if (cleanGate !== 'superuser' && !workerResult) {
-      const prioriRes = await loginPrioriTeacherServer(cleanPw);
+      const prioriRes = await loginPrioriTeacherServer(cleanPw, { autoSaveSession: false, skipUnifiedCheck: true });
       if (myEpoch !== authEpoch) {
         return { success: false, cancelled: true, error: '登入身分已切換，請重新驗證' };
       }
       if (prioriRes.ok && prioriRes.session) {
+        savePrioriTeacherSession(prioriRes.session);
         persistAuthSession({
           tier: 'basic',
           accountId: prioriRes.session.teacherId || '980001',

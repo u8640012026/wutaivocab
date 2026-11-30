@@ -133,6 +133,15 @@ export function useTownMultiplayer({
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
+          if (msg.completedQuest?.questId && msg.completedQuest?.bonusPoints) {
+            callbacksRef.current.onQuestBonusPoints?.(msg.completedQuest.bonusPoints, {
+              questId: msg.completedQuest.questId,
+              targetItemId: msg.completedQuest.targetItemId || null,
+              paymentMethod: msg.completedQuest.paymentMethod || 'coins',
+              alreadyCompleted: true,
+              silentIfClaimed: true
+            });
+          }
         } else if (msg.type === 'player_joined') {
           if (msg.player?.id && msg.player.id !== selfIdRef.current) {
             setLivePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
@@ -172,11 +181,19 @@ export function useTownMultiplayer({
             setLivePlayers((prev) => prev.map((p) => ({ ...p, questStatus: 'none', hasApple: false })));
           }
         } else if (msg.type === 'quest_bought_ack') {
-          setMyQuestStatus('bought_item');
-          if (pendingBuyRef.current) {
-            clearTimeout(pendingBuyRef.current.timer);
-            pendingBuyRef.current.resolve({ ok: true, questId: msg.questId, itemId: msg.itemId, paymentMethod: msg.paymentMethod });
+          const pending = pendingBuyRef.current;
+          if (
+            pending &&
+            (!pending.questId || msg.questId === pending.questId) &&
+            (!pending.itemId || msg.itemId === pending.itemId) &&
+            (!pending.opId || !msg.opId || msg.opId === pending.opId)
+          ) {
+            setMyQuestStatus('bought_item');
+            clearTimeout(pending.timer);
+            pending.resolve({ ok: true, questId: msg.questId, itemId: msg.itemId, paymentMethod: msg.paymentMethod, opId: msg.opId });
             pendingBuyRef.current = null;
+          } else if (activeQuestRef.current?.id === msg.questId) {
+            setMyQuestStatus('bought_item');
           }
         } else if (msg.type === 'quest_submit_ack') {
           setMyQuestStatus('completed');
@@ -433,41 +450,61 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, wsUrl]);
 
-  const notifyBoughtItem = useCallback((item, { paymentMethod = 'coins' } = {}) => {
-    if (!item || !activeQuest) return Promise.resolve({ ok: false, reason: 'quest_expired' });
-    if (item.id !== activeQuest.targetItemId) return Promise.resolve({ ok: false, reason: 'quest_mismatch' });
+  const notifyBoughtItem = useCallback(async (item, { paymentMethod = 'coins' } = {}) => {
+    if (!item || !activeQuest) return { ok: false, reason: 'quest_expired' };
+    if (item.id !== activeQuest.targetItemId) return { ok: false, reason: 'quest_mismatch' };
 
+    const cleanMethod = paymentMethod === 'allowance' ? 'allowance' : 'coins';
     if (!wsUrl) {
       setMyQuestStatus('bought_item');
-      return Promise.resolve({ ok: true, questId: activeQuest.id, itemId: item.id, paymentMethod });
+      return { ok: true, questId: activeQuest.id, itemId: item.id, paymentMethod: cleanMethod };
     }
 
-    const sent = sendPacket({
-      type: 'quest_bought_item',
-      questId: activeQuest.id,
-      itemId: item.id,
-      paymentMethod: paymentMethod === 'allowance' ? 'allowance' : 'coins'
-    });
-    if (!sent) {
-      callbacksRef.current.onActionRejected?.('reconnecting');
-      return Promise.resolve({ ok: false, reason: 'reconnecting' });
-    }
+    const opId = `${activeQuest.id}_${item.id}_${cleanMethod}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    if (pendingBuyRef.current) {
-      clearTimeout(pendingBuyRef.current.timer);
-      pendingBuyRef.current.resolve({ ok: false, reason: 'cancelled' });
-    }
+    const attemptOnce = () => {
+      const sent = sendPacket({
+        type: 'quest_bought_item',
+        questId: activeQuest.id,
+        itemId: item.id,
+        paymentMethod: cleanMethod,
+        opId
+      });
+      if (!sent) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return Promise.resolve({ ok: false, reason: 'reconnecting' });
+      }
+      if (pendingBuyRef.current) {
+        clearTimeout(pendingBuyRef.current.timer);
+        pendingBuyRef.current.resolve({ ok: false, reason: 'cancelled' });
+      }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          if (pendingBuyRef.current?.resolve === resolve) {
+            pendingBuyRef.current = null;
+            resolve({ ok: false, reason: 'allowance_confirm_timeout' });
+          }
+        }, 4000);
+        pendingBuyRef.current = {
+          resolve,
+          timer,
+          questId: activeQuest.id,
+          itemId: item.id,
+          opId
+        };
+      });
+    };
 
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        if (pendingBuyRef.current?.resolve === resolve) {
-          pendingBuyRef.current = null;
-          callbacksRef.current.onActionRejected?.('allowance_confirm_timeout');
-          resolve({ ok: false, reason: 'allowance_confirm_timeout' });
-        }
-      }, 5000);
-      pendingBuyRef.current = { resolve, timer };
-    });
+    const first = await attemptOnce();
+    if (first.ok || first.reason !== 'allowance_confirm_timeout') {
+      return first;
+    }
+    // Replay exact same opId once if the initial ACK was dropped
+    const retry = await attemptOnce();
+    if (!retry.ok && retry.reason === 'allowance_confirm_timeout') {
+      callbacksRef.current.onActionRejected?.('allowance_confirm_timeout');
+    }
+    return retry;
   }, [sendPacket, activeQuest, wsUrl]);
 
   const submitClassQuest = useCallback(() => {
