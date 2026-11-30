@@ -102,13 +102,25 @@ export const isGuestStudent = (studentOrId) => {
     const sId = String(studentOrId.student_id || studentOrId.id || '');
     const name = String(studentOrId.nickname || studentOrId.name || '');
     const grade = String(studentOrId.grade || '');
-    return sId === '999999' || sId.startsWith('99') || grade === '99' || name.includes('訪客') || name.includes('Guest');
+    return (
+      sId === '999999' ||
+      sId.startsWith('99') ||
+      sId.startsWith('00') ||
+      grade === '99' ||
+      grade === '00' ||
+      name.includes('訪客') ||
+      name.includes('Guest')
+    );
   }
   const str = String(studentOrId);
-  return str === '999999' || str.startsWith('99') || str === 'guest';
+  return str === '999999' || str.startsWith('99') || str.startsWith('00') || str === 'guest';
 };
 
+export const isRegularSchoolStudentId = (sid) => /^0[1-6]\d{4}$/.test(String(sid || ''));
+
 export const isNonRegularStudent = (studentOrId) => {
+  const sid = typeof studentOrId === 'object' ? String(studentOrId?.student_id || studentOrId?.id || '') : String(studentOrId || '');
+  if (sid && sid.length === 6 && !isRegularSchoolStudentId(sid)) return true;
   return isGuestStudent(studentOrId) || isTeacherRoleStudent(studentOrId);
 };
 
