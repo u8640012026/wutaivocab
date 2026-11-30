@@ -201,7 +201,7 @@ export const Lobby = ({
   const { currentStudent, isLoggedIn, openModal } = useStudent();
   const { isDark, toggleTheme, isAuto } = useTheme();
   const [isMuted, setIsMuted] = useState(soundEngine.isMuted);
-  const handleAdminTrigger = useEasterEgg(() => onOpenTeacherHub?.('vocab'), 5, 2000);
+  const handleAdminTrigger = useEasterEgg(() => onOpenTeacherHub?.('vocab', { mode: 'teacher' }), 5, 2000);
 
   // ── 流程步驟：'game' (選遊戲手風琴) | 'scope' (專屬整備選冊/秘境頁) ──
   const [step, setStep] = useState('game');

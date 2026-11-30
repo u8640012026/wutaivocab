@@ -25,11 +25,16 @@ export const Portal = ({
   onNavigate,
   onOpenLeaderboard,
   onOpenTeacherHub,
+  onOpenSuperuserGate,
   wordsCount = 0
 }) => {
   const { t } = useI18n();
   const { isDark } = useTheme();
-  const handleAdminTrigger = useEasterEgg(onOpenTeacherHub, 5, 2000);
+  const handleSuperuserTrigger = useEasterEgg(
+    () => (onOpenSuperuserGate ? onOpenSuperuserGate() : onOpenTeacherHub?.(null, { mode: 'superuser' })),
+    5,
+    2000
+  );
   const [showMobileQr, setShowMobileQr] = useState(false);
 
   return (
@@ -581,7 +586,7 @@ export const Portal = ({
           </div>
 
           <p
-            onClick={handleAdminTrigger}
+            onClick={handleSuperuserTrigger}
             className="text-[11px] font-bold text-slate-400 mt-3 cursor-pointer select-none active:scale-95 transition-transform"
             title={t.appName}
           >

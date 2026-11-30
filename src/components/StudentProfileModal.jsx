@@ -73,7 +73,7 @@ export const StudentProfileModal = () => {
   const { t, lang } = useI18n();
   const handleHiddenAuthFromPassport = useEasterEgg(() => {
     closeModal();
-    window.__openTeacherHub?.();
+    window.__openTeacherHub?.(null, { mode: 'teacher' });
   }, 5, 2000);
 
   // 內部狀態：是否正在切換/編輯身分

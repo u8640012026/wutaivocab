@@ -7,7 +7,7 @@
  */
 
 import { supabase } from './supabase';
-import { loginPrioriTeacherServer } from '../features/priori/prioriSecurity';
+import { loginPrioriTeacherServer, clearPrioriTeacherSession } from '../features/priori/prioriSecurity';
 
 const TEACHER_AUTH_FLAG_KEY = 'wutai_teacher_authed';
 const TEACHER_TOKEN_KEY = 'wutai_teacher_token';
@@ -147,6 +147,7 @@ export function clearTeacherVerification() {
     sessionStorage.removeItem(TEACHER_ACCOUNT_KEY);
     sessionStorage.removeItem(SUPERUSER_NEEDS_INIT_KEY);
     sessionStorage.removeItem(TEACHER_SCHEMA_PENDING_KEY);
+    clearPrioriTeacherSession();
   } catch (e) {}
 }
 

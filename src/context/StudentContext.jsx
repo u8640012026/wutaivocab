@@ -21,7 +21,7 @@ import {
   isTeacherRoleStudent,
   isSharedTeacherAccount
 } from '../utils/studentIdHelper';
-import { isSuperuserSession } from '../services/teacherAuthService';
+import { isSuperuserSession, clearTeacherVerification } from '../services/teacherAuthService';
 import {
   getCurrentSemesterId,
   getSemesterDisplayName,
@@ -82,6 +82,11 @@ export const StudentProvider = ({ children }) => {
       try {
         const lastId = localStorage.getItem(LAST_STUDENT_ID_KEY);
         if (lastId && lastId.length === 6) {
+          // 980000 超級使用者絕不在無驗證會話下跨重整自動還原
+          if (lastId === '980000' && !isSuperuserSession()) {
+            try { localStorage.removeItem(LAST_STUDENT_ID_KEY); } catch (e) {}
+            return;
+          }
           // 共用教師帳號 (980001) 採本機裝置獨立儲存，不覆寫雲端；980002+ 個人教師與學生各自同步雲端專屬列
           if (isSharedTeacherAccount(lastId)) {
             if (!isCancelled) {
@@ -167,6 +172,10 @@ export const StudentProvider = ({ children }) => {
       if (studentId === '980000' && !isSuperuserSession()) {
         studentId = '980001';
       }
+      // 登入任何非 98 教師之學生/訪客帳號，立即清除本機所有教師與超級使用者驗證痕跡
+      if (!studentId.startsWith('98')) {
+        clearTeacherVerification();
+      }
       let cleanNick = (nickname || '').trim();
       if (!cleanNick) {
         cleanNick = getRandomFunNickname();
@@ -244,6 +253,7 @@ export const StudentProvider = ({ children }) => {
    */
   const logoutStudent = useCallback(() => {
     setCurrentStudent(null);
+    clearTeacherVerification();
     try {
       localStorage.removeItem(LAST_STUDENT_ID_KEY);
     } catch (e) {}

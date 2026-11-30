@@ -1237,6 +1237,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
 
       <TeacherAuthModal
         isOpen={isTeacherAuthOpen}
+        mode="teacher"
         onClose={() => setIsTeacherAuthOpen(false)}
         onSuccess={() => {
           setIsTeacherAuthOpen(false);

@@ -34,6 +34,8 @@ import { StudentProfileModal } from './components/StudentProfileModal';
 import { InactivityGuard } from './components/common/InactivityGuard';
 import { useI18n } from './context/I18nContext';
 import { useTheme } from './context/ThemeContext';
+import { useStudent } from './context/StudentContext';
+import { isSuperuserSession } from './services/teacherAuthService';
 import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
 
@@ -98,6 +100,7 @@ class ErrorBoundary extends React.Component {
 export function App() {
   const { lang, setLang } = useI18n();
   const { isDark, toggleTheme } = useTheme();
+  const { currentStudent } = useStudent();
 
   const resolveViewFromUrl = () => {
     try {
@@ -352,6 +355,7 @@ export function App() {
   }, [settings.selectedUnits, words]);
 
   const [isTeacherAuthOpen, setIsTeacherAuthOpen] = useState(false);
+  const [teacherAuthMode, setTeacherAuthMode] = useState('teacher');
   const [teacherHubSection, setTeacherHubSection] = useState(() => {
     try {
       const sec = new URLSearchParams(window.location.search).get('section');
@@ -363,6 +367,8 @@ export function App() {
   const [teacherHubReturnView, setTeacherHubReturnView] = useState('lobby');
   const currentViewRef = React.useRef(currentView);
   currentViewRef.current = currentView;
+  const currentStudentRef = React.useRef(currentStudent);
+  currentStudentRef.current = currentStudent;
 
   const resolveTeacherSectionForView = (viewName) => {
     if (viewName === 'town-3d' || viewName === 'town') return 'town-3d';
@@ -371,8 +377,10 @@ export function App() {
     return 'vocab';
   };
 
-  const handleOpenTeacherHub = (sectionHint = null) => {
+  const handleOpenTeacherHub = (sectionHint = null, options = {}) => {
     const activeView = currentViewRef.current;
+    const requestedMode = options?.mode === 'superuser' ? 'superuser' : 'teacher';
+    const activeSid = String(currentStudentRef.current?.student_id || '');
     const resolvedSection = (typeof sectionHint === 'string' && sectionHint)
       ? sectionHint
       : resolveTeacherSectionForView(activeView);
@@ -380,9 +388,23 @@ export function App() {
     if (activeView && activeView !== 'teacher-hub') {
       setTeacherHubReturnView(activeView);
     }
-    if (sessionStorage.getItem('wutai_teacher_authed') === 'true') {
+
+    if (requestedMode === 'superuser') {
+      if (isSuperuserSession() && activeSid === '980000') {
+        handleNavigate('teacher-hub', resolvedSection !== 'vocab' ? { section: resolvedSection } : null);
+      } else {
+        setTeacherAuthMode('superuser');
+        setIsTeacherAuthOpen(true);
+      }
+      return;
+    }
+
+    const isAuthed = sessionStorage.getItem('wutai_teacher_authed') === 'true';
+    const canReuseSession = isAuthed && (!isSuperuserSession() || activeSid === '980000');
+    if (canReuseSession) {
       handleNavigate('teacher-hub', resolvedSection !== 'vocab' ? { section: resolvedSection } : null);
     } else {
+      setTeacherAuthMode('teacher');
       setIsTeacherAuthOpen(true);
     }
   };
@@ -421,14 +443,17 @@ export function App() {
     } catch (e) {}
   };
 
-  // ── 全域管理者快捷鍵 (Ctrl+Shift+A、Ctrl+Alt+T、Ctrl+Alt+M) 與 Console 備援通道 ──
+  // ── 全域快捷鍵：Ctrl+Shift+A 僅供 980000 超級使用者；Ctrl+Alt+T/M 供一般教師 ──
   useEffect(() => {
     const handleKeyDown = (e) => {
       const isModifier = e.ctrlKey || e.metaKey;
       const k = String(e.key || '').toLowerCase();
-      if (isModifier && ((e.shiftKey && k === 'a') || (e.altKey && (k === 't' || k === 'm')))) {
+      if (isModifier && e.shiftKey && k === 'a') {
         e.preventDefault();
-        handleOpenTeacherHub();
+        handleOpenTeacherHub(null, { mode: 'superuser' });
+      } else if (isModifier && e.altKey && (k === 't' || k === 'm')) {
+        e.preventDefault();
+        handleOpenTeacherHub(null, { mode: 'teacher' });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -593,6 +618,7 @@ export function App() {
               onNavigate={handleNavigate}
               onOpenLeaderboard={() => handleNavigate('leaderboard')}
               onOpenTeacherHub={handleOpenTeacherHub}
+              onOpenSuperuserGate={() => handleOpenTeacherHub(null, { mode: 'superuser' })}
               wordsCount={words.length}
             />
           )}
@@ -849,13 +875,16 @@ export function App() {
         </ErrorBoundary>
       </main>
 
-      {/* 教師工作台通行驗證彈窗（全面伺服器端驗證，零前端寫死密碼） */}
+      {/* 教師工作台通行驗證彈窗（全面伺服器端驗證，980000 與其他教師徹底分流） */}
       <TeacherAuthModal
         isOpen={isTeacherAuthOpen}
+        mode={teacherAuthMode}
         onClose={() => setIsTeacherAuthOpen(false)}
-        onSuccess={() => {
+        onSuccess={(res) => {
           setIsTeacherAuthOpen(false);
-          handleNavigate('teacher-hub', teacherHubSection && teacherHubSection !== 'vocab' ? { section: teacherHubSection } : null);
+          if (res?.openHub !== false) {
+            handleNavigate('teacher-hub', teacherHubSection && teacherHubSection !== 'vocab' ? { section: teacherHubSection } : null);
+          }
         }}
       />
 

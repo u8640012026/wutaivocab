@@ -372,8 +372,8 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
   const [boardData, setBoardData] = useState({});
   const [isLoading, setIsLoading] = useState(false);
 
-  // 隱藏管理後台彩蛋 (點擊學期標籤 5 次)
-  const handleTeacherHubEgg = useEasterEgg(onOpenTeacherHub, 5, 2000);
+  // 隱藏管理後台彩蛋 (點擊學期標籤 5 次，專供一般教師登入)
+  const handleTeacherHubEgg = useEasterEgg(() => onOpenTeacherHub?.('vocab', { mode: 'teacher' }), 5, 2000);
 
   // 當前學期親切標籤 (例如 "115學年度 第2學期")
   const semesterDisplayName = useMemo(() => {

@@ -21,10 +21,9 @@ export const Header = ({
   const { currentStudent, isLoggedIn, openModal } = useStudent();
   const [isMuted, setIsMuted] = useState(soundEngine.isMuted);
 
-  const handleAdminTrigger = useEasterEgg(onOpenTeacherHub, 5, 2000);
+  const handleTeacherTrigger = useEasterEgg(() => onOpenTeacherHub?.(null, { mode: 'teacher' }), 5, 2000);
 
-  const handleLeaderboardClick = (e) => {
-    handleAdminTrigger(e);
+  const handleLeaderboardClick = () => {
     if (onOpenLeaderboard) {
       onOpenLeaderboard();
     }
@@ -39,14 +38,15 @@ export const Header = ({
     <header className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 py-2 sm:py-3 flex items-center justify-between gap-2 relative z-20">
       {/* 學校標題與連線狀態 */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-        {/* 一鍵回首頁圖示 (手機版專用回首頁鈕，電腦版點擊星光 5 次直通後台) */}
+        {/* 首頁頂圖標連點 5 下開啟一般教師登入；其餘分頁點擊返回首頁 */}
         <div
-          onClick={() => {
-            if (onGoHome) onGoHome();
-            else handleAdminTrigger();
+          onClick={(e) => {
+            if (currentView === 'portal') handleTeacherTrigger(e);
+            else if (onGoHome) onGoHome();
+            else handleTeacherTrigger(e);
           }}
           className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-emerald-500 to-lime-400 dark:from-indigo-600 dark:to-cyan-400 flex items-center justify-center text-white shadow-md shadow-emerald-500/20 dark:shadow-indigo-500/30 cursor-pointer select-none active:scale-95 transition-transform shrink-0"
-          title={lang === 'zh-TW' ? '返回英語學習宇宙首頁' : 'Go Home'}
+          title={currentView === 'portal' ? t.appName : (lang === 'zh-TW' ? '返回英語學習宇宙首頁' : 'Go Home')}
         >
           <Home className="w-4 h-4 sm:hidden pointer-events-none" />
           <Sparkles className="w-5 h-5 hidden sm:block pointer-events-none" />
@@ -107,12 +107,12 @@ export const Header = ({
           </button>
         )}
 
-        {/* 2. 🏆 全校排行榜圓形金盃按鈕 (連續點選 5 次可開啟教師後台) */}
+        {/* 2. 🏆 全校排行榜圓形金盃按鈕 */}
         {onOpenLeaderboard && (
           <button
             type="button"
             onClick={handleLeaderboardClick}
-            title={lang === 'zh-TW' ? '全校榮譽排行榜 (連續點選 5 次開啟教師後台)' : 'School Leaderboard'}
+            title={lang === 'zh-TW' ? '全校榮譽排行榜' : 'School Leaderboard'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-tr from-amber-400/20 via-yellow-400/30 to-amber-500/20 hover:from-amber-400/40 hover:to-yellow-400/50 border border-amber-400/60 dark:border-yellow-400/50 text-amber-500 dark:text-yellow-300 flex items-center justify-center shadow-sm hover:shadow-amber-400/25 active:scale-95 transition-all cursor-pointer shrink-0"
           >
             <Trophy className="w-4 h-4 text-amber-500 dark:text-yellow-300 fill-amber-400/30 dark:fill-yellow-400/20 drop-shadow-xs" />
