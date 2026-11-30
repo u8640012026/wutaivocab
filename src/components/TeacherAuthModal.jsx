@@ -9,7 +9,7 @@ import { verifyTeacherPasscode } from '../services/teacherAuthService';
 
 export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
   const { lang } = useI18n();
-  const { currentStudent } = useStudent();
+  const { currentStudent, loginStudent } = useStudent();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -42,6 +42,15 @@ export const TeacherAuthModal = ({ isOpen, onClose, onSuccess }) => {
       const accountId = sid.startsWith('98') && sid !== '980000' ? sid : null;
       const res = await verifyTeacherPasscode(password, { accountId });
       if (res.success) {
+        if (res.tier === 'superuser') {
+          await loginStudent({
+            grade: '98',
+            classNum: '00',
+            seat: '00',
+            nickname: res.displayName || '超級使用者',
+            explicitStudentId: '980000'
+          });
+        }
         soundEngine.correct();
         onSuccess(res);
       } else {

@@ -18,7 +18,7 @@ import {
   FileSpreadsheet, Sparkles, Trophy, Swords, Shield, Activity,
   Megaphone, Download, RotateCw, Search, Calendar, Filter, Users,
   Database, Clock, AlertTriangle, FileCheck2, ZoomIn, Award, BarChart3,
-  GraduationCap, Globe, Sun, Moon, BookOpen, Compass, Volume2
+  GraduationCap, Globe, Sun, Moon, BookOpen, Compass, Volume2, Copy, ExternalLink
 } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
@@ -32,8 +32,11 @@ import {
   isSuperuserSession,
   getTeacherRpcToken,
   doesSuperuserNeedInit,
-  clearSuperuserNeedInit
+  doesTeacherSchemaNeedSql,
+  clearSuperuserNeedInit,
+  clearTeacherVerification
 } from '../services/teacherAuthService';
+import teacherAccountsSql from '../../supabase_teacher_accounts.sql?raw';
 import {
   listTeacherAccountsForSuperuser,
   setTeacherAccountTier,
@@ -231,7 +234,20 @@ export const TeacherHub = ({
       setIsAuthenticated(true);
       setTeacherTier(getTeacherTier());
       setAuthError('');
-      showToast(isZh ? '統一教師後台身分驗證成功！' : 'Teacher Hub verified!');
+      if (res.tier === 'superuser') {
+        await loginStudent({
+          grade: '98',
+          classNum: '00',
+          seat: '00',
+          nickname: res.displayName || '超級使用者',
+          explicitStudentId: '980000'
+        });
+      }
+      showToast(
+        res.tier === 'superuser'
+          ? (isZh ? '已以 980000 超級使用者身分登入統一後台！' : 'Signed in as 980000 Superuser!')
+          : (isZh ? '統一教師後台身分驗證成功！' : 'Teacher Hub verified!')
+      );
     } else {
       setAuthError(res.error || (isZh ? '密碼錯誤，請重新輸入' : 'Incorrect passcode'));
     }
@@ -753,6 +769,36 @@ export const TeacherHub = ({
         </div>
       )}
 
+      {isAuthenticated && (doesSuperuserNeedInit() || doesTeacherSchemaNeedSql()) && !isSuperuserSession() && (
+        <div className="mb-5 p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/45 border-2 border-amber-300 dark:border-amber-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs font-bold text-amber-950 dark:text-amber-100 leading-relaxed">
+              <div className="font-black text-xs sm:text-sm">
+                {doesTeacherSchemaNeedSql()
+                  ? (isZh ? '980000 帳號腳本尚未部署於 Supabase（目前以備援共用密碼登入）' : '980000 schema is not deployed in Supabase yet (fallback login active)')
+                  : (isZh ? '尚未設定 980000 專屬超級使用者密碼' : '980000 superuser password not initialized yet')}
+              </div>
+              <div className="text-[11px] opacity-85">
+                {isZh
+                  ? '請先於「名冊與系統 → 教師帳號授權」一鍵複製 SQL 貼到 Supabase 執行，即可登入 980000 並審核 980002+ 教師。'
+                  : 'Open System → Teacher Approvals to copy & run the SQL in Supabase, then unlock 980000.'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveDomain('system');
+              setActiveTab('accounts');
+            }}
+            className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-sm cursor-pointer transition-colors"
+          >
+            {isZh ? '前往啟用 980000' : 'Setup 980000'}
+          </button>
+        </div>
+      )}
+
       {/* ── 第二層：對應分館子功能膠囊列 ── */}
       {activeDomain === 'vocab' && (
         <div className="flex flex-wrap gap-2 mb-5">
@@ -813,7 +859,7 @@ export const TeacherHub = ({
           {[
             { id: 'promotion', zh: '學年升級換號', en: 'Grade Promotion', icon: GraduationCap, cls: 'bg-violet-600 text-white shadow-violet-600/30' },
             { id: 'system', zh: '雲端系統體檢', en: 'System Diagnostics', icon: Activity, cls: 'bg-blue-600 text-white shadow-blue-600/30' },
-            ...((isSuperuserSession() || doesSuperuserNeedInit())
+            ...((isSuperuserSession() || doesSuperuserNeedInit() || doesTeacherSchemaNeedSql())
               ? [{ id: 'accounts', zh: '教師帳號授權', en: 'Teacher Approvals', icon: Shield, cls: 'bg-amber-600 text-white shadow-amber-600/30' }]
               : [])
           ].map((sub) => {
@@ -1445,18 +1491,76 @@ export const TeacherHub = ({
         )
       )}
 
-      {activeDomain === 'system' && activeTab === 'accounts' && (isSuperuserSession() || doesSuperuserNeedInit()) && (
+      {activeDomain === 'system' && activeTab === 'accounts' && (isSuperuserSession() || doesSuperuserNeedInit() || doesTeacherSchemaNeedSql()) && (
         <div className="space-y-4">
+          {doesTeacherSchemaNeedSql() && (
+            <GlassCard className="p-4 sm:p-5 border-2 border-amber-400/80 dark:border-amber-600/70 bg-amber-50/80 dark:bg-amber-950/40 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <Database className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-black text-amber-950 dark:text-amber-100">
+                    {isZh ? '步驟 1：先於 Supabase 執行分級帳號 SQL（僅需一次）' : 'Step 1: Run Supabase Tiered Accounts SQL (One-Time)'}
+                  </h3>
+                  <p className="text-xs font-bold text-amber-900/80 dark:text-amber-200/85 leading-relaxed">
+                    {isZh
+                      ? '執行完成後，在隱藏入口輸入您的 980000 密碼即可自動切換進「980000 超級使用者」個人檔案並管理全部教師權限（執行前請先於 SQL 中確認或後續於下方自訂密碼）。'
+                      : 'After running the SQL once, enter your 980000 password at any hidden entry to auto-switch into the 980000 Superuser profile.'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(teacherAccountsSql);
+                      showToast(isZh ? '已複製 supabase_teacher_accounts.sql 全部內容！' : 'Copied supabase_teacher_accounts.sql!');
+                    } catch {
+                      showToast(isZh ? '無法自動複製，請手動從專案根目錄開啟 supabase_teacher_accounts.sql' : 'Clipboard failed; open supabase_teacher_accounts.sql manually', 'error');
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{isZh ? '一鍵複製 SQL 腳本' : 'Copy SQL Script'}</span>
+                </button>
+                <a
+                  href="https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram/sql/new"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs font-black flex items-center gap-1.5 shadow-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{isZh ? '開啟 Supabase SQL Editor' : 'Open Supabase SQL Editor'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearTeacherVerification();
+                    setIsAuthenticated(false);
+                    setPassword('');
+                    setAuthError('');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm cursor-pointer"
+                >
+                  {isZh ? '我已執行 SQL，重新驗證 980000' : 'SQL Applied — Re-Verify 980000'}
+                </button>
+              </div>
+            </GlassCard>
+          )}
+
           <GlassCard className="p-5 sm:p-6 border-2 border-amber-300/70 dark:border-amber-700/60 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-black text-slate-800 dark:text-white">
                   {doesSuperuserNeedInit() && !isSuperuserSession()
-                    ? '🔐 首次設定最高管理密碼與選填 4 碼換機 PIN'
-                    : '🛡️ 教師個人帳號權限開通與最高管理設定'}
+                    ? (isZh ? '🔐 首次設定最高管理密碼與選填 4 碼換機 PIN' : '🔐 Initialize 980000 Password & Optional 4-Digit PIN')
+                    : (isZh ? '🛡️ 教師個人帳號權限開通與最高管理設定' : '🛡️ Teacher Approvals & 980000 Credentials')}
                 </h3>
                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                  可自訂最高管理密碼（至少 6 碼）與選填 4 碼換機 PIN；核可教師為「輕度 (basic)」或「高級 (advanced)」。
+                  {isZh
+                    ? '可自訂最高管理密碼（至少 6 碼）與選填 4 碼換機 PIN；核可教師為「輕度 (basic)」或「高級 (advanced)」。'
+                    : 'Set custom 980000 password (min 6 chars) + optional 4-digit PIN; approve teachers as basic or advanced.'}
                 </p>
               </div>
               {isSuperuserSession() && (
@@ -1498,18 +1602,43 @@ export const TeacherHub = ({
                 variant="emerald"
                 size="sm"
                 onClick={async () => {
-                  const res = await setupSuperuserCredentials(getTeacherRpcToken(), superNewPw, superNewPin);
+                  const pwSnapshot = superNewPw;
+                  const res = await setupSuperuserCredentials(getTeacherRpcToken(), pwSnapshot, superNewPin);
                   if (res?.ok) {
                     clearSuperuserNeedInit();
+                    if (!isSuperuserSession() && pwSnapshot) {
+                      const upgraded = await verifyTeacherPasscode(pwSnapshot);
+                      if (upgraded?.success && upgraded.tier === 'superuser') {
+                        setTeacherTier(getTeacherTier());
+                        await loginStudent({
+                          grade: '98',
+                          classNum: '00',
+                          seat: '00',
+                          nickname: upgraded.displayName || '超級使用者',
+                          explicitStudentId: '980000'
+                        });
+                        setIsLoadingAccounts(true);
+                        listTeacherAccountsForSuperuser(getTeacherRpcToken())
+                          .then((r) => { if (r?.ok) setTeacherAccounts(r.accounts || []); })
+                          .finally(() => setIsLoadingAccounts(false));
+                      }
+                    }
                     setSuperNewPw('');
                     setSuperNewPin('');
-                    showToast('最高管理密碼／換機 PIN 已安全儲存！下次請以新密碼進入。');
+                    showToast(
+                      isZh
+                        ? '980000 最高管理密碼／換機 PIN 已安全儲存並自動切換進 980000 超級使用者！'
+                        : '980000 credentials saved and activated!'
+                    );
                   } else {
-                    showToast(res?.error || '設定失敗，請先確認 Supabase 腳本已執行', 'error');
+                    showToast(
+                      res?.error || (isZh ? '設定失敗，請先確認 Supabase 腳本已執行' : 'Failed — make sure Supabase SQL is deployed first'),
+                      'error'
+                    );
                   }
                 }}
               >
-                儲存最高管理設定
+                {isZh ? '儲存最高管理設定' : 'Save 980000 Credentials'}
               </Button3D>
             </div>
           </GlassCard>

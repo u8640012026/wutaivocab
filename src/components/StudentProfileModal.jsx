@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useStudent } from '../context/StudentContext';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
+import { useEasterEgg } from '../hooks/useEasterEgg';
 import { Button3D } from './ui/Button3D';
 import { GlassCard } from './ui/GlassCard';
 import {
@@ -70,6 +71,10 @@ export const StudentProfileModal = () => {
     isLoading
   } = useStudent();
   const { t, lang } = useI18n();
+  const handleHiddenAuthFromPassport = useEasterEgg(() => {
+    closeModal();
+    window.__openTeacherHub?.();
+  }, 5, 2000);
 
   // 內部狀態：是否正在切換/編輯身分
   const [isSwitching, setIsSwitching] = useState(false);
@@ -1087,7 +1092,10 @@ export const StudentProfileModal = () => {
             {/* 頂部標題與關閉按鈕 */}
             <div className="relative z-10 flex items-center justify-between pb-2 border-b border-white/15">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center">
+                <div
+                  onClick={handleHiddenAuthFromPassport}
+                  className="w-9 h-9 rounded-xl bg-emerald-500/30 border border-emerald-400/50 flex items-center justify-center cursor-pointer select-none"
+                >
                   <User className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>

@@ -15,6 +15,7 @@ const TEACHER_RPC_TOKEN_KEY = 'wutai_teacher_rpc_token';
 const TEACHER_ROLE_KEY = 'wutai_teacher_role';
 const TEACHER_ACCOUNT_KEY = 'wutai_teacher_account_id';
 const SUPERUSER_NEEDS_INIT_KEY = 'wutai_superuser_needs_init';
+const TEACHER_SCHEMA_PENDING_KEY = 'wutai_teacher_schema_pending';
 
 export function resolveTownWorkerHttpUrl() {
   if (import.meta.env.DEV) {
@@ -125,7 +126,16 @@ export function doesSuperuserNeedInit() {
 export function clearSuperuserNeedInit() {
   try {
     sessionStorage.removeItem(SUPERUSER_NEEDS_INIT_KEY);
+    sessionStorage.removeItem(TEACHER_SCHEMA_PENDING_KEY);
   } catch (e) {}
+}
+
+export function doesTeacherSchemaNeedSql() {
+  try {
+    return sessionStorage.getItem(TEACHER_SCHEMA_PENDING_KEY) === 'true';
+  } catch (e) {
+    return false;
+  }
 }
 
 export function clearTeacherVerification() {
@@ -136,10 +146,18 @@ export function clearTeacherVerification() {
     sessionStorage.removeItem(TEACHER_ROLE_KEY);
     sessionStorage.removeItem(TEACHER_ACCOUNT_KEY);
     sessionStorage.removeItem(SUPERUSER_NEEDS_INIT_KEY);
+    sessionStorage.removeItem(TEACHER_SCHEMA_PENDING_KEY);
   } catch (e) {}
 }
 
-function persistAuthSession({ tier = 'basic', accountId = '', workerToken = '', rpcToken = '', superuserNeedsInit = false }) {
+function persistAuthSession({
+  tier = 'basic',
+  accountId = '',
+  workerToken = '',
+  rpcToken = '',
+  superuserNeedsInit = false,
+  schemaPending = false
+}) {
   try {
     sessionStorage.setItem(TEACHER_AUTH_FLAG_KEY, 'true');
     sessionStorage.setItem(TEACHER_ROLE_KEY, tier);
@@ -148,6 +166,8 @@ function persistAuthSession({ tier = 'basic', accountId = '', workerToken = '', 
     if (rpcToken) sessionStorage.setItem(TEACHER_RPC_TOKEN_KEY, rpcToken);
     if (superuserNeedsInit) sessionStorage.setItem(SUPERUSER_NEEDS_INIT_KEY, 'true');
     else sessionStorage.removeItem(SUPERUSER_NEEDS_INIT_KEY);
+    if (schemaPending) sessionStorage.setItem(TEACHER_SCHEMA_PENDING_KEY, 'true');
+    else sessionStorage.removeItem(TEACHER_SCHEMA_PENDING_KEY);
   } catch (e) {}
 }
 
@@ -237,7 +257,8 @@ export async function verifyTeacherPasscode(password, { accountId = null } = {})
             accountId: prioriRes.session.teacherId || '980001',
             workerToken: workerResult?.token || '',
             rpcToken: prioriRes.session.token || '',
-            superuserNeedsInit: false
+            superuserNeedsInit: true,
+            schemaPending: true
           });
           return {
             success: true,
@@ -245,6 +266,8 @@ export async function verifyTeacherPasscode(password, { accountId = null } = {})
             role: resolvedTier,
             accountId: prioriRes.session.teacherId || '980001',
             displayName: prioriRes.session.displayName || '授權教師',
+            superuserNeedsInit: true,
+            schemaPending: true,
             token: workerResult?.token || '',
             mode: 'priori_rpc'
           };
@@ -263,12 +286,18 @@ export async function verifyTeacherPasscode(password, { accountId = null } = {})
         persistAuthSession({
           tier: resolvedTier,
           accountId: prioriRes.session.teacherId || '980001',
-          rpcToken: prioriRes.session.token || ''
+          rpcToken: prioriRes.session.token || '',
+          superuserNeedsInit: true,
+          schemaPending: true
         });
         return {
           success: true,
           tier: resolvedTier,
           role: resolvedTier,
+          accountId: prioriRes.session.teacherId || '980001',
+          displayName: prioriRes.session.displayName || '授權教師',
+          superuserNeedsInit: true,
+          schemaPending: true,
           token: '',
           mode: 'priori_rpc'
         };
