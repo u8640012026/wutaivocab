@@ -1,46 +1,15 @@
 import * as THREE from 'three';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
+import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D';
+import { getSeededFreeOutfit, resolveAvatarOutfit } from './avatarCatalog';
 
 /**
  * Lightweight 30-Player Remote Avatar Pool for Three.js (iPad Safari optimized).
- * - Shares geometries across all 30+ avatars
+ * - Uses shared Paper-Doll geometries & cached CanvasTextures via avatarBuilder3D
  * - Uses translucent ground shadow discs instead of dynamic castShadow
  * - Renders nametag via cached CanvasTexture + Sprite
  * - Renders spinning/bobbing shared 3D red (!) and gold (★) quest status markers overhead
  */
-
-const SHARED_GEO = {
-  leg: new THREE.BoxGeometry(0.22, 0.6, 0.22),
-  torso: new THREE.BoxGeometry(0.58, 0.68, 0.36),
-  arm: new THREE.BoxGeometry(0.18, 0.56, 0.18),
-  head: new THREE.SphereGeometry(0.3, 12, 12),
-  eye: new THREE.SphereGeometry(0.04, 6, 6),
-  hat: new THREE.ConeGeometry(0.34, 0.26, 8),
-  shadow: (() => {
-    const g = new THREE.CircleGeometry(0.45, 16);
-    g.rotateX(-Math.PI / 2);
-    return g;
-  })()
-};
-
-const SHARED_MAT = {
-  leg: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }),
-  head: new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 }),
-  eye: new THREE.MeshBasicMaterial({ color: 0x0f172a }),
-  shadow: new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.28, depthWrite: false })
-};
-
-const COLOR_PALETTE = [
-  0x0284c7, 0x059669, 0xd97706, 0x7c3aed, 0xdb2777, 0xe11d48, 0x0d9488, 0x4f46e5
-];
-
-function hashColor(idStr) {
-  let h = 0;
-  for (let i = 0; i < idStr.length; i++) {
-    h = (h * 31 + idStr.charCodeAt(i)) >>> 0;
-  }
-  return COLOR_PALETTE[h % COLOR_PALETTE.length];
-}
 
 function drawBadgeCanvas(labelText, badgeIcon, isTeacher) {
   const canvas = document.createElement('canvas');
@@ -90,60 +59,41 @@ export class RemotePlayerPool {
     this.avatars = new Map(); // playerId -> entry
   }
 
+  _resolveOutfit(player, id, isTeacher) {
+    if (player.outfit && typeof player.outfit === 'object') {
+      return resolveAvatarOutfit(player.outfit);
+    }
+    return getSeededFreeOutfit(id, isTeacher);
+  }
+
   _createAvatar(player) {
     const id = String(player.id);
     const isTeacher = Boolean(player.isVerifiedTeacher);
-    const bodyColor = isTeacher ? 0xf59e0b : hashColor(id);
+    const outfit = this._resolveOutfit(player, id, isTeacher);
+    const outfitKey = JSON.stringify(outfit);
 
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.65 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: isTeacher ? 0xfef08a : 0x38bdf8, roughness: 0.55 });
-
-    const shadowDisc = new THREE.Mesh(SHARED_GEO.shadow, SHARED_MAT.shadow);
-    shadowDisc.position.y = 0.02;
-
-    const leftLeg = new THREE.Mesh(SHARED_GEO.leg, SHARED_MAT.leg);
-    leftLeg.position.set(-0.15, 0.3, 0);
-    const rightLeg = new THREE.Mesh(SHARED_GEO.leg, SHARED_MAT.leg);
-    rightLeg.position.set(0.15, 0.3, 0);
-
-    const torso = new THREE.Mesh(SHARED_GEO.torso, bodyMat);
-    torso.position.set(0, 0.92, 0);
-
-    const leftArm = new THREE.Mesh(SHARED_GEO.arm, bodyMat);
-    leftArm.position.set(-0.4, 0.92, 0);
-    const rightArm = new THREE.Mesh(SHARED_GEO.arm, bodyMat);
-    rightArm.position.set(0.4, 0.92, 0);
-
-    const head = new THREE.Mesh(SHARED_GEO.head, SHARED_MAT.head);
-    head.position.set(0, 1.56, 0);
-
-    const eyeL = new THREE.Mesh(SHARED_GEO.eye, SHARED_MAT.eye);
-    eyeL.position.set(-0.1, 1.6, 0.26);
-    const eyeR = new THREE.Mesh(SHARED_GEO.eye, SHARED_MAT.eye);
-    eyeR.position.set(0.1, 1.6, 0.26);
-
-    const hat = new THREE.Mesh(SHARED_GEO.hat, hatMat);
-    hat.position.set(0, 1.9, 0);
+    let doll = createPaperDollAvatar(outfit, { useShadowDisc: true, castShadow: false });
+    group.add(doll);
 
     const badgeIcon = this._resolveBadgeIcon(player);
     const tex = new THREE.CanvasTexture(drawBadgeCanvas(player.displayName || id, badgeIcon, isTeacher));
     tex.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(0, 2.38, 0);
+    const topH = doll.userData?.limbs?.topHeight || 2.05;
+    sprite.position.set(0, topH + 0.35, 0);
     sprite.scale.set(2.3, 0.52, 1);
 
     const questMarker = createOverheadQuestMarker();
-    group.add(shadowDisc, leftLeg, rightLeg, torso, leftArm, rightArm, head, eyeL, eyeR, hat, sprite, questMarker.root);
+    group.add(sprite, questMarker.root);
     group.position.set(player.x || 0, 0, player.z || 0);
     this.root.add(group);
 
     return {
       group,
-      limbs: { leftLeg, rightLeg, leftArm, rightArm },
-      bodyMat,
-      hatMat,
+      doll,
+      outfitKey,
       sprite,
       spriteMat,
       tex,
@@ -175,6 +125,17 @@ export class RemotePlayerPool {
       if (!entry) {
         entry = this._createAvatar(p);
         this.avatars.set(id, entry);
+      } else if (p.outfit && typeof p.outfit === 'object') {
+        const nextOutfit = resolveAvatarOutfit(p.outfit);
+        const nextOutfitKey = JSON.stringify(nextOutfit);
+        if (nextOutfitKey !== entry.outfitKey) {
+          entry.outfitKey = nextOutfitKey;
+          entry.group.remove(entry.doll);
+          entry.doll = createPaperDollAvatar(nextOutfit, { useShadowDisc: true, castShadow: false });
+          entry.group.add(entry.doll);
+          const topH = entry.doll.userData?.limbs?.topHeight || 2.05;
+          entry.sprite.position.set(0, topH + 0.35, 0);
+        }
       }
 
       entry.targetX = p.x ?? entry.targetX;
@@ -197,12 +158,10 @@ export class RemotePlayerPool {
       }
     });
 
-    // Remove players who left or changed scenes
+    // Remove players who left or changed scenes (geometries/textures in avatarBuilder3D are shared & cached)
     for (const [id, entry] of this.avatars.entries()) {
       if (!activeIds.has(id)) {
         this.root.remove(entry.group);
-        entry.bodyMat.dispose();
-        entry.hatMat.dispose();
         entry.tex.dispose();
         entry.spriteMat.dispose();
         this.avatars.delete(id);
@@ -222,12 +181,7 @@ export class RemotePlayerPool {
       if (entry.seatId) {
         entry.group.position.set(entry.targetX, -0.24, entry.targetZ);
         entry.group.rotation.y = entry.targetYaw;
-        entry.limbs.leftLeg.rotation.x = -Math.PI / 2.1;
-        entry.limbs.rightLeg.rotation.x = -Math.PI / 2.1;
-        entry.limbs.leftLeg.position.set(-0.15, 0.52, 0.2);
-        entry.limbs.rightLeg.position.set(0.15, 0.52, 0.2);
-        entry.limbs.leftArm.rotation.x = -0.3;
-        entry.limbs.rightArm.rotation.x = -0.3;
+        animatePaperDollLimbs(entry.doll, { isSeated: true });
       } else {
         entry.group.position.x += dx * lerpFactor;
         entry.group.position.z += dz * lerpFactor;
@@ -244,13 +198,7 @@ export class RemotePlayerPool {
         } else {
           entry.walkPhase = 0;
         }
-        const sw = isMoving ? Math.sin(entry.walkPhase) * 0.5 : 0;
-        entry.limbs.leftLeg.rotation.x = sw;
-        entry.limbs.rightLeg.rotation.x = -sw;
-        entry.limbs.leftLeg.position.set(-0.15, 0.3, 0);
-        entry.limbs.rightLeg.position.set(0.15, 0.3, 0);
-        entry.limbs.leftArm.rotation.x = -sw * 0.75;
-        entry.limbs.rightArm.rotation.x = sw * 0.75;
+        animatePaperDollLimbs(entry.doll, { isMoving, walkPhase: entry.walkPhase, isSeated: false });
       }
 
       const distToLocal = Math.hypot(entry.group.position.x - localX, entry.group.position.z - localZ);
@@ -261,8 +209,7 @@ export class RemotePlayerPool {
 
   dispose() {
     for (const entry of this.avatars.values()) {
-      entry.bodyMat.dispose();
-      entry.hatMat.dispose();
+      this.root.remove(entry.group);
       entry.tex.dispose();
       entry.spriteMat.dispose();
     }

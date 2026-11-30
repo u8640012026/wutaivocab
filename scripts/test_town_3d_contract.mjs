@@ -190,4 +190,43 @@ assert.ok(buildersSrc.includes('buildRoamingAmbientNpcs') && buildersSrc.include
 const canvas3dSrc = fs.readFileSync(path.join(root, 'src/games/world3d/World3DCanvas.jsx'), 'utf8');
 assert.ok(canvas3dSrc.includes('buildRoamingAmbientNpcs') && canvas3dSrc.includes('parkWindmill'), 'World3DCanvas must mount and animate ambient villagers/animals and park windmill');
 
-console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A 3D visuals, and Worker DO contract passed!');
+// 8. Batch 3B Verification: Paper-Doll Avatar Catalog, 9 Unlockables, 4 Sets, & 3D Builder Engine
+const avatarCatMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/avatarCatalog.js')).href);
+assert.equal(avatarCatMod.AVATAR_BODIES.length, 4, 'Avatar catalog must have 4 body types');
+assert.equal(avatarCatMod.AVATAR_SKINS.length, 4, 'Avatar catalog must have 4 skin tones');
+assert.equal(avatarCatMod.AVATAR_HAIR_COLORS.length, 4, 'Avatar catalog must have 4 hair colors');
+assert.equal(avatarCatMod.AVATAR_HAIRS.filter((h) => h.tier === 'free').length, 4, 'Must have 4 free hairstyles');
+assert.equal(avatarCatMod.AVATAR_TOPS.filter((t) => t.tier === 'free').length, 4, 'Must have 4 free tops');
+assert.equal(avatarCatMod.AVATAR_BOTTOMS.filter((b) => b.tier === 'free').length, 4, 'Must have 4 free bottoms');
+
+const unlockableSingles = [
+  ...avatarCatMod.AVATAR_HAIRS.filter((h) => h.tier === 'unlockable'),
+  ...avatarCatMod.AVATAR_TOPS.filter((t) => t.tier === 'unlockable'),
+  ...avatarCatMod.AVATAR_BOTTOMS.filter((b) => b.tier === 'unlockable')
+];
+assert.equal(unlockableSingles.length, 9, 'Must have exactly 9 unlockable single avatar items');
+unlockableSingles.forEach((item) => {
+  assert.ok(Array.isArray(item.recipe) && item.recipe.length > 0, `Unlockable ${item.id} must have recipe`);
+  item.recipe.forEach((ing) => {
+    assert.ok(townItemById.has(ing.itemId), `Unlockable ${item.id} references missing TOWN_ITEMS id: ${ing.itemId}`);
+    assert.ok(ing.count > 0, `Unlockable ${item.id} ingredient ${ing.itemId} count must be > 0`);
+  });
+});
+
+assert.equal(avatarCatMod.AVATAR_SETS.length, 4, 'Must have exactly 4 cross-building themed sets');
+avatarCatMod.AVATAR_SETS.forEach((s) => {
+  assert.ok(avatarCatMod.AVATAR_HAIRS.some((h) => h.id === s.hairId), `Set ${s.id} missing hairId ${s.hairId}`);
+  assert.ok(avatarCatMod.AVATAR_TOPS.some((t) => t.id === s.topId), `Set ${s.id} missing topId ${s.topId}`);
+  assert.ok(avatarCatMod.AVATAR_BOTTOMS.some((b) => b.id === s.bottomId), `Set ${s.id} missing bottomId ${s.bottomId}`);
+  s.recipe.forEach((ing) => {
+    assert.ok(townItemById.has(ing.itemId), `Set ${s.id} references missing TOWN_ITEMS id: ${ing.itemId}`);
+  });
+});
+
+const avatarBuilderSrc = fs.readFileSync(path.join(root, 'src/games/world3d/avatarBuilder3D.js'), 'utf8');
+assert.ok(avatarBuilderSrc.includes('createPaperDollAvatar') && avatarBuilderSrc.includes('animatePaperDollLimbs'), 'avatarBuilder3D must export createPaperDollAvatar and animatePaperDollLimbs');
+assert.ok(avatarBuilderSrc.includes('NearestFilter') && avatarBuilderSrc.includes('TEXTURE_CACHE'), 'avatarBuilder3D must use crisp NearestFilter CanvasTextures with caching');
+const remoteSrc = fs.readFileSync(path.join(root, 'src/games/world3d/remotePlayers3D.js'), 'utf8');
+assert.ok(remoteSrc.includes('createPaperDollAvatar') && canvas3dSrc.includes('createPaperDollAvatar'), 'World3DCanvas and remotePlayers3D must share createPaperDollAvatar');
+
+console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B 3D visuals & Paper-Doll Avatar, and Worker DO contract passed!');

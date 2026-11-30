@@ -128,7 +128,7 @@
   2. **9 棟地標鮮明外型區隔（`townBuilders3D.js` / `wutaiWorld.js`）**：依各建築用途強化招牌造型與配色（如 `supermarket` 條紋雨棚＋立體櫥窗、`cinema` 階梯霓虹招牌框＋海報箱、`clinic` 屋頂發光綠十字燈箱、`station` 候車雨庇＋站牌、`plaza` 高挑人字屋脊＋百步蛇菱紋立柱、`bookstore` 書本造型看板與暖木窗格、`park` 涼亭木架與風車/籃球框、`school` 校舍鐘塔意象、`home` 暖黃斜瓦庭院石板門廊），維持低多邊形輕量 `BufferGeometry` 共用與順暢 FPS。
   3. **純前端漫遊 NPC 與動物（`townBuilders3D.js` + `World3DCanvas.jsx`）**：於小鎮道路巡迴加入 4～6 位漫步村民與 3～4 隻小貓／小狗（走路擺動動畫、遇玩家靠邊或輕停），**不掛頭頂名牌、不設對話觸發、零 Worker DO 連線封包**。
 
-- **Batch 3B：紙娃娃 Avatar 引擎與 CanvasTexture 造型表（純外觀模組＋本地展示）**
+- **Batch 3B：紙娃娃 Avatar 引擎與 CanvasTexture 造型表（✅ 已完成上線：`avatarCatalog.js` / `avatarBuilder3D.js` / `remotePlayers3D.js` / `World3DCanvas.jsx` / `AvatarShowcaseView.jsx` `?view=avatar-preview`）**
   1. **抽取共用造型模組（建議新增 `src/games/world3d/avatarBuilder3D.js` ＋ `avatarCatalog.js`）**：供 `townBuilders3D.js`（本地主角）與 `remotePlayers3D.js`（遠端多人，維持 `SHARED_GEO`/快取紋理極致效能）及未來更衣室 3D 鏡子共用。
   2. **銳利幾何塊狀 `CanvasTexture`＋立體配件（絕不糊牆風格，依外觀 ID 快取貼圖）**：
      - **免費基礎混搭（各部位 4 選 1）**：身形 `body`（標準均衡 / 修長高挑 / 圓潤可愛 / 壯碩活力）、膚色 `skin`（4 色）、髮型 `hair`（俐落短髮 / 旁分學生頭 / 雙馬尾 / 柔順長髮 ＋ 4 基礎髮色）、上衣 `top`（森林綠 / 海洋藍 / 暖陽黃 / 珊瑚橘純棉 T）、下身 `bottom`（單寧牛仔褲 / 卡其五分短褲 / 深藍百褶裙 / 灰黑運動束口褲）。
@@ -232,7 +232,7 @@
 
 | 項目 | 狀態 | 備註 / 下一步 |
 | :--- | :---: | :--- |
-| **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 🔄 **3A 已完成・待接力 3B / 3C** | **Batch 3A 已完成 (`d9675b4`)**：非格線魯凱石板與菱紋 `CanvasTexture`、石板道路分層（橫向壓直向）消除交疊 Z-fighting 閃動、9 棟地標外型強化與朝向修正、5 漫遊村民＋4 貓狗 NPC 禮讓閃避，通過 `lint`／`build`／`test_town_3d_contract.mjs`／`smoke_test.mjs`；待開新空白對話接力 **Batch 3B**（`avatarBuilder3D` 造型引擎）→ **Batch 3C**（家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
+| **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 🔄 **3A・3B 已完成・待接力 3C** | **Batch 3A (`d9675b4`) ＋ Batch 3B 已完成**：非格線魯凱石板與菱紋 `CanvasTexture`、9 棟地標強化、5 漫遊村民＋4 貓狗 NPC；**Batch 3B** 抽取 `avatarCatalog.js` + `avatarBuilder3D.js`（4 身形/4 膚色/4 髮色 + 4 免費部位 + 9 單品 + 4 跨館套裝，快取銳利 `NearestFilter` `CanvasTexture` 與共用幾何體），整合至本地主角 `World3DCanvas`、30 人遠端池 `remotePlayers3D` 與 `?view=avatar-preview` 360° 預覽室；待開新空白對話接力 **Batch 3C**（家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
 | **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星）** | ✅ **已通過 GPT 複驗定案上線** | 涵蓋拼音／板書／單字／句型／十大文法表、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復 |
 | **檢定館四軌響應式、易錯題、打地鼠/貪食蛇優化 (`d07d91e`)** | ✅ **已上線** | 正式站已具備四軌整合設定頁與自適應錯題流程 |
 | **課本題庫 Canonical 擴充 (Batches A～D)** | ✅ **1,989 題在線** | Book 1～8 全冊各 +50 題高規擴充完成（Book 7: 178 題、Book 8: 176 題），全冊皆 ≥ 100 獨立 Canonical 題 |

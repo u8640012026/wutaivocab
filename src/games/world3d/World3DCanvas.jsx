@@ -7,9 +7,10 @@ import {
   buildLandmarkBuilding,
   buildNpcAndTrigger,
   buildRoamingAmbientNpcs,
-  createStylizedCharacter,
   disposeObject3D
 } from './townBuilders3D';
+import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D';
+import { DEFAULT_AVATAR_OUTFIT } from './avatarCatalog';
 import { buildClassroomInterior } from './classroomBuilders3D';
 import { buildHomeInterior } from './homeBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
@@ -48,6 +49,7 @@ export const World3DCanvas = ({
   joystickRef,
   remotePlayers = [],
   myQuestStatus = 'none',
+  avatarOutfit = DEFAULT_AVATAR_OUTFIT,
   isZh = true,
   placedFurniture = [],
   teacherBuildProp = null,
@@ -69,6 +71,7 @@ export const World3DCanvas = ({
 
   const isIndoor = worldManifest.sceneType === 'indoor';
   const remotePoolRef = useRef(null);
+  const playerMeshRef = useRef(null);
   const furnitureGroupRef = useRef(null);
   const furnitureMeshesRef = useRef([]);
   const occupiedSeatsRef = useRef(new Set());
@@ -80,6 +83,7 @@ export const World3DCanvas = ({
     activeLocationId,
     teacherBuildProp,
     myQuestStatus,
+    avatarOutfit,
     isZh,
     onPlaceFurniture,
     onRemoveFurniture,
@@ -154,6 +158,18 @@ export const World3DCanvas = ({
       applyDayNightTheme(envRefsRef.current, isDark);
     }
   }, [isDark]);
+
+  // Swap local player paper-doll mesh when avatarOutfit changes
+  useEffect(() => {
+    const pMesh = playerMeshRef.current;
+    if (!pMesh) return;
+    if (pMesh.userData.doll) {
+      pMesh.remove(pMesh.userData.doll);
+    }
+    const nextDoll = createPaperDollAvatar(avatarOutfit, { castShadow: true, useShadowDisc: false });
+    pMesh.add(nextDoll);
+    pMesh.userData.doll = nextDoll;
+  }, [avatarOutfit]);
 
   // Sync 30-player remote avatar pool & seat occupancy without recreating WebGL context
   useEffect(() => {
@@ -358,16 +374,16 @@ export const World3DCanvas = ({
       scene.add(ambientCtx.group);
     }
 
-    // Player Avatar + Overhead 3D Quest Status Marker (! / ★)
-    const playerMesh = createStylizedCharacter({
-      bodyColor: 0x059669,
-      headColor: 0xfef3c7,
-      accentColor: 0xf59e0b,
-      hasHat: true,
-      hasBackpack: true
+    // Player Avatar (Paper-Doll 3D Engine) + Overhead 3D Quest Status Marker (! / ★)
+    const playerMesh = new THREE.Group();
+    const playerDoll = createPaperDollAvatar(propsRef.current.avatarOutfit, {
+      castShadow: true,
+      useShadowDisc: false
     });
     const localQuestMarker = createOverheadQuestMarker();
-    playerMesh.add(localQuestMarker.root);
+    playerMesh.add(playerDoll, localQuestMarker.root);
+    playerMesh.userData.doll = playerDoll;
+    playerMeshRef.current = playerMesh;
     scene.add(playerMesh);
 
     // Remote Players & Teacher-Placed Furniture Groups
@@ -814,30 +830,15 @@ export const World3DCanvas = ({
       // Update player mesh (standing/walking vs seated at desk) & overhead 3D ! / ★ marker
       playerMesh.visible = mode !== 'first';
       updateOverheadQuestMarker(localQuestMarker, propsRef.current.myQuestStatus, tSec);
-      const limbs = playerMesh.userData.limbs;
+      const activeDoll = playerMesh.userData.doll || playerMesh;
       if (st.seatedSeat) {
         playerMesh.position.set(st.seatedSeat.position[0], -0.24, st.seatedSeat.position[1]);
         playerMesh.rotation.y = st.seatedSeat.yaw;
-        if (limbs) {
-          limbs.leftLeg.rotation.x = -Math.PI / 2.1;
-          limbs.rightLeg.rotation.x = -Math.PI / 2.1;
-          limbs.leftLeg.position.set(-0.16, 0.54, 0.22);
-          limbs.rightLeg.position.set(0.16, 0.54, 0.22);
-          limbs.leftArm.rotation.x = -0.35;
-          limbs.rightArm.rotation.x = -0.35;
-        }
+        animatePaperDollLimbs(activeDoll, { isSeated: true });
       } else {
         playerMesh.position.set(st.x, 0, st.z);
         playerMesh.rotation.y = st.yaw;
-        if (limbs) {
-          const swing = isMoving ? Math.sin(st.walkPhase) * 0.55 : 0;
-          limbs.leftLeg.rotation.x = swing;
-          limbs.rightLeg.rotation.x = -swing;
-          limbs.leftLeg.position.set(-0.16, 0.31, 0);
-          limbs.rightLeg.position.set(0.16, 0.31, 0);
-          limbs.leftArm.rotation.x = -swing * 0.8;
-          limbs.rightArm.rotation.x = swing * 0.8;
-        }
+        animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
       }
 
       // 2. Scene-specific updates (Indoor Principal Patrol & Seats vs Outdoor NPCs)
