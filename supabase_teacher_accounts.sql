@@ -1378,6 +1378,7 @@ DECLARE
     v_th TEXT;
     v_rec RECORD;
     v_wallet RECORD;
+    v_committed_code TEXT := '';
 BEGIN
     IF char_length(v_raw) < 24 THEN
         RETURN jsonb_build_object('valid', false);
@@ -1399,12 +1400,20 @@ BEGIN
 
     SELECT * INTO v_wallet FROM public.wutai_town_wallets WHERE student_id = v_rec.student_id;
 
+    IF to_regclass('public.student_profiles') IS NOT NULL THEN
+        SELECT COALESCE(daily_quest->'_avatar_wardrobe'->>'committedCode', '')
+        INTO v_committed_code
+        FROM public.student_profiles
+        WHERE student_id = v_rec.student_id;
+    END IF;
+
     RETURN jsonb_build_object(
         'valid', true,
         'studentId', v_rec.student_id,
         'roomId', v_rec.room_id,
         'expiresAt', v_rec.expires_at,
-        'wallet', row_to_json(v_wallet)::jsonb
+        'wallet', row_to_json(v_wallet)::jsonb,
+        'committedOutfitCode', COALESCE(v_committed_code, '')
     );
 END;
 $$;
@@ -1474,8 +1483,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
     END IF;
 
-    -- 2D 一般存檔永遠不允許寫入 PIN、轉移狀態或 3D 任務領獎紀錄
-    v_dq := v_dq - '_transfer_pin' - '_transfer_meta' - '_archived_status' - '_claimed_quests';
+    -- 2D 一般存檔永遠不允許寫入 PIN、轉移狀態、更衣室解鎖／每日鎖定或 3D 任務領獎紀錄
+    v_dq := v_dq - '_transfer_pin' - '_transfer_meta' - '_archived_status' - '_claimed_quests' - '_avatar_wardrobe';
 
     SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
     IF FOUND THEN
@@ -1488,6 +1497,9 @@ BEGIN
         END IF;
         IF v_sp.daily_quest ? '_archived_status' THEN
             v_dq := jsonb_set(v_dq, '{_archived_status}', v_sp.daily_quest->'_archived_status', true);
+        END IF;
+        IF v_sp.daily_quest ? '_avatar_wardrobe' THEN
+            v_dq := jsonb_set(v_dq, '{_avatar_wardrobe}', v_sp.daily_quest->'_avatar_wardrobe', true);
         END IF;
 
         UPDATE public.student_profiles
@@ -1883,5 +1895,365 @@ REVOKE ALL ON FUNCTION public.wutai_teacher_save_audit_note(TEXT, TEXT, TEXT, IN
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_save_audit_note(TEXT, TEXT, TEXT, INT, INT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_teacher_resolve_report(TEXT, TEXT, TEXT, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_teacher_resolve_report(TEXT, TEXT, TEXT, INT) TO anon, authenticated;
+
+-- ── Batch 3C：家中更衣室原子消耗背包道具解鎖造型 RPC ──
+CREATE OR REPLACE FUNCTION public.wutai_unlock_avatar_part(
+    p_student_id TEXT,
+    p_unlock_type TEXT,
+    p_target_id TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_type TEXT := trim(COALESCE(p_unlock_type, ''));
+    v_target TEXT := trim(COALESCE(p_target_id, ''));
+    v_sp RECORD;
+    v_dq JSONB;
+    v_wardrobe JSONB;
+    v_unlocked JSONB;
+    v_unlocked_arr TEXT[] := ARRAY[]::TEXT[];
+    v_grant_ids TEXT[];
+    v_recipe JSONB;
+    v_all_unlocked BOOLEAN := TRUE;
+    v_gid TEXT;
+    v_ing JSONB;
+    v_need_map JSONB := '{}'::jsonb;
+    v_have_map JSONB := '{}'::jsonb;
+    v_elem JSONB;
+    v_elem_id TEXT;
+    v_elem_count INT;
+    v_need INT;
+    v_have INT;
+    v_new_inv JSONB := '[]'::jsonb;
+    v_new_wardrobe JSONB;
+    v_inv_arr JSONB;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id');
+    END IF;
+    IF to_regclass('public.student_profiles') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
+    END IF;
+
+    -- 權威配方表（與 src/games/world3d/avatarCatalog.js 100% 同步）
+    IF v_type = 'hair' AND v_target = 'hair_punk' THEN
+        v_grant_ids := ARRAY['hair_punk'];
+        v_recipe := '[{"itemId":"apple_item","count":10}]'::jsonb;
+    ELSIF v_type = 'hair' AND v_target = 'hair_buns' THEN
+        v_grant_ids := ARRAY['hair_buns'];
+        v_recipe := '[{"itemId":"banana_item","count":8},{"itemId":"milk_item","count":2}]'::jsonb;
+    ELSIF v_type = 'hair' AND v_target = 'hair_scholar_curl' THEN
+        v_grant_ids := ARRAY['hair_scholar_curl'];
+        v_recipe := '[{"itemId":"pencil_item","count":5},{"itemId":"workbook_item","count":3}]'::jsonb;
+    ELSIF v_type = 'top' AND v_target = 'top_brunch_tee' THEN
+        v_grant_ids := ARRAY['top_brunch_tee'];
+        v_recipe := '[{"itemId":"sandwich_item","count":4},{"itemId":"milk_item","count":4}]'::jsonb;
+    ELSIF v_type = 'top' AND v_target = 'top_graffiti_hoodie' THEN
+        v_grant_ids := ARRAY['top_graffiti_hoodie'];
+        v_recipe := '[{"itemId":"marker_item","count":6},{"itemId":"eraser_item","count":6}]'::jsonb;
+    ELSIF v_type = 'top' AND v_target = 'top_jersey_24' THEN
+        v_grant_ids := ARRAY['top_jersey_24'];
+        v_recipe := '[{"itemId":"basketball_item","count":3},{"itemId":"water_bottle_item","count":3}]'::jsonb;
+    ELSIF v_type = 'bottom' AND v_target = 'bot_polkadot_pants' THEN
+        v_grant_ids := ARRAY['bot_polkadot_pants'];
+        v_recipe := '[{"itemId":"bus_ticket","count":4},{"itemId":"train_ticket","count":2}]'::jsonb;
+    ELSIF v_type = 'bottom' AND v_target = 'bot_plaid_skirt' THEN
+        v_grant_ids := ARRAY['bot_plaid_skirt'];
+        v_recipe := '[{"itemId":"storybook_item","count":3},{"itemId":"ruler_item","count":4}]'::jsonb;
+    ELSIF v_type = 'bottom' AND v_target = 'bot_cargo_pants' THEN
+        v_grant_ids := ARRAY['bot_cargo_pants'];
+        v_recipe := '[{"itemId":"science_kit","count":2},{"itemId":"salad_item","count":4}]'::jsonb;
+    ELSIF v_type = 'set' AND v_target = 'set_cinema_star' THEN
+        v_grant_ids := ARRAY['hair_cinema_star', 'top_cinema_star', 'bot_cinema_star'];
+        v_recipe := '[{"itemId":"movie_ticket","count":2},{"itemId":"popcorn_item","count":3},{"itemId":"cinema_3d_glasses","count":2},{"itemId":"bus_ticket","count":4},{"itemId":"banana_item","count":5}]'::jsonb;
+    ELSIF v_type = 'set' AND v_target = 'set_clinic_doctor' THEN
+        v_grant_ids := ARRAY['hair_clinic_doctor', 'top_clinic_doctor', 'bot_clinic_doctor'];
+        v_recipe := '[{"itemId":"thermometer_item","count":2},{"itemId":"bandaid_item","count":4},{"itemId":"herbal_tea_item","count":3},{"itemId":"math_book","count":2},{"itemId":"salad_item","count":4}]'::jsonb;
+    ELSIF v_type = 'set' AND v_target = 'set_wutai_explorer' THEN
+        v_grant_ids := ARRAY['hair_wutai_explorer', 'top_wutai_explorer', 'bot_wutai_explorer'];
+        v_recipe := '[{"itemId":"backpack_item","count":2},{"itemId":"baseball_cap","count":2},{"itemId":"umbrella_item","count":2},{"itemId":"train_ticket","count":2},{"itemId":"bread_item","count":3}]'::jsonb;
+    ELSIF v_type = 'set' AND v_target = 'set_rukai_festival' THEN
+        v_grant_ids := ARRAY['hair_rukai_festival', 'top_rukai_festival', 'bot_rukai_festival'];
+        v_recipe := '[{"itemId":"totem_tshirt","count":1},{"itemId":"woven_skirt","count":1},{"itemId":"glass_bead","count":1},{"itemId":"eagle_feather","count":1},{"itemId":"season_pin","count":3},{"itemId":"train_ticket","count":2}]'::jsonb;
+    ELSE
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid unlock target');
+    END IF;
+
+    SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Profile not found');
+    END IF;
+    IF COALESCE((v_sp.daily_quest->'_transfer_meta'->>'archived')::boolean, false) THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Profile archived');
+    END IF;
+
+    v_dq := CASE WHEN jsonb_typeof(v_sp.daily_quest) = 'object' THEN v_sp.daily_quest ELSE '{}'::jsonb END;
+    v_wardrobe := CASE WHEN jsonb_typeof(v_dq->'_avatar_wardrobe') = 'object' THEN v_dq->'_avatar_wardrobe' ELSE '{}'::jsonb END;
+    v_unlocked := CASE WHEN jsonb_typeof(v_wardrobe->'unlocked') = 'array' THEN v_wardrobe->'unlocked' ELSE '[]'::jsonb END;
+
+    SELECT COALESCE(array_agg(val), ARRAY[]::TEXT[]) INTO v_unlocked_arr
+    FROM jsonb_array_elements_text(v_unlocked) AS t(val);
+
+    FOREACH v_gid IN ARRAY v_grant_ids LOOP
+        IF NOT (v_gid = ANY(v_unlocked_arr)) THEN
+            v_all_unlocked := FALSE;
+        END IF;
+    END LOOP;
+
+    IF v_all_unlocked THEN
+        RETURN jsonb_build_object(
+            'ok', true,
+            'alreadyUnlocked', true,
+            'inventory', COALESCE(v_sp.inventory, '[]'::jsonb),
+            'wardrobe', v_wardrobe
+        );
+    END IF;
+
+    v_inv_arr := CASE WHEN jsonb_typeof(v_sp.inventory) = 'array' THEN v_sp.inventory ELSE '[]'::jsonb END;
+
+    FOR v_ing IN SELECT val FROM jsonb_array_elements(v_recipe) AS r(val) LOOP
+        v_elem_id := COALESCE(v_ing->>'itemId', '');
+        v_need := GREATEST(1, COALESCE((v_ing->>'count')::INT, 1));
+        v_need_map := jsonb_set(v_need_map, ARRAY[v_elem_id], to_jsonb(COALESCE((v_need_map->>v_elem_id)::INT, 0) + v_need), true);
+    END LOOP;
+
+    FOR v_elem IN SELECT val FROM jsonb_array_elements(v_inv_arr) AS inv(val) LOOP
+        IF jsonb_typeof(v_elem) = 'string' THEN
+            v_elem_id := trim(both '"' from v_elem::text);
+            v_elem_count := 1;
+        ELSE
+            v_elem_id := COALESCE(v_elem->>'id', v_elem->>'nameZh', '');
+            v_elem_count := GREATEST(1, COALESCE((v_elem->>'count')::INT, 1));
+        END IF;
+        IF v_elem_id <> '' THEN
+            v_have_map := jsonb_set(v_have_map, ARRAY[v_elem_id], to_jsonb(COALESCE((v_have_map->>v_elem_id)::INT, 0) + v_elem_count), true);
+        END IF;
+    END LOOP;
+
+    FOR v_ing IN SELECT val FROM jsonb_array_elements(v_recipe) AS r(val) LOOP
+        v_elem_id := COALESCE(v_ing->>'itemId', '');
+        v_need := COALESCE((v_need_map->>v_elem_id)::INT, 0);
+        v_have := COALESCE((v_have_map->>v_elem_id)::INT, 0);
+        IF v_have < v_need THEN
+            RETURN jsonb_build_object('ok', false, 'error', 'insufficient_items', 'itemId', v_elem_id, 'need', v_need, 'have', v_have);
+        END IF;
+    END LOOP;
+
+    FOR v_elem IN SELECT val FROM jsonb_array_elements(v_inv_arr) AS inv(val) LOOP
+        IF jsonb_typeof(v_elem) = 'string' THEN
+            v_elem_id := trim(both '"' from v_elem::text);
+            v_elem_count := 1;
+        ELSE
+            v_elem_id := COALESCE(v_elem->>'id', v_elem->>'nameZh', '');
+            v_elem_count := GREATEST(1, COALESCE((v_elem->>'count')::INT, 1));
+        END IF;
+
+        v_need := COALESCE((v_need_map->>v_elem_id)::INT, 0);
+        IF v_need <= 0 THEN
+            v_new_inv := v_new_inv || jsonb_build_array(v_elem);
+        ELSIF v_elem_count <= v_need THEN
+            v_need_map := jsonb_set(v_need_map, ARRAY[v_elem_id], to_jsonb(v_need - v_elem_count), true);
+        ELSE
+            v_need_map := jsonb_set(v_need_map, ARRAY[v_elem_id], '0'::jsonb, true);
+            IF jsonb_typeof(v_elem) = 'object' THEN
+                v_new_inv := v_new_inv || jsonb_build_array(jsonb_set(v_elem, '{count}', to_jsonb(v_elem_count - v_need), true));
+            END IF;
+        END IF;
+    END LOOP;
+
+    FOREACH v_gid IN ARRAY v_grant_ids LOOP
+        IF NOT (v_gid = ANY(v_unlocked_arr)) THEN
+            v_unlocked_arr := array_append(v_unlocked_arr, v_gid);
+        END IF;
+    END LOOP;
+
+    v_new_wardrobe := v_wardrobe || jsonb_build_object('unlocked', to_jsonb(v_unlocked_arr));
+    v_dq := jsonb_set(v_dq, '{_avatar_wardrobe}', v_new_wardrobe, true);
+
+    UPDATE public.student_profiles
+    SET inventory = v_new_inv,
+        daily_quest = v_dq,
+        updated_at = timezone('utc'::text, now())
+    WHERE student_id = v_sid;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'alreadyUnlocked', false,
+        'inventory', v_new_inv,
+        'wardrobe', v_new_wardrobe
+    );
+END;
+$$;
+
+-- ── Batch 3C：每日 1 次「確定今日穿搭」（台灣時間 00:00 重置 + 跨日沿用 + 已解鎖驗證）──
+CREATE OR REPLACE FUNCTION public.wutai_commit_daily_outfit(
+    p_student_id TEXT,
+    p_outfit_code TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_code TEXT := lower(trim(COALESCE(p_outfit_code, '')));
+    v_bodies TEXT[] := ARRAY['body_standard', 'body_tall', 'body_chibi', 'body_athletic'];
+    v_skins TEXT[] := ARRAY['skin_fair', 'skin_warm', 'skin_tan', 'skin_deep'];
+    v_hcolors TEXT[] := ARRAY['hc_black', 'hc_brown', 'hc_amber', 'hc_slate'];
+    v_hairs TEXT[] := ARRAY['hair_short', 'hair_parted', 'hair_pigtails', 'hair_long', 'hair_punk', 'hair_buns', 'hair_scholar_curl', 'hair_cinema_star', 'hair_clinic_doctor', 'hair_wutai_explorer', 'hair_rukai_festival'];
+    v_tops TEXT[] := ARRAY['top_forest', 'top_ocean', 'top_sunny', 'top_coral', 'top_brunch_tee', 'top_graffiti_hoodie', 'top_jersey_24', 'top_cinema_star', 'top_clinic_doctor', 'top_wutai_explorer', 'top_rukai_festival'];
+    v_bots TEXT[] := ARRAY['bot_denim', 'bot_khaki', 'bot_skirt_navy', 'bot_jogger', 'bot_polkadot_pants', 'bot_plaid_skirt', 'bot_cargo_pants', 'bot_cinema_star', 'bot_clinic_doctor', 'bot_wutai_explorer', 'bot_rukai_festival'];
+    v_i0 INT;
+    v_i1 INT;
+    v_i2 INT;
+    v_i3 INT;
+    v_i4 INT;
+    v_i5 INT;
+    v_body TEXT;
+    v_skin TEXT;
+    v_hair TEXT;
+    v_hcolor TEXT;
+    v_top TEXT;
+    v_bot TEXT;
+    v_sp RECORD;
+    v_dq JSONB;
+    v_wardrobe JSONB;
+    v_unlocked_arr TEXT[] := ARRAY[]::TEXT[];
+    v_taipei_today TEXT;
+    v_outfit_obj JSONB;
+    v_new_wardrobe JSONB;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id');
+    END IF;
+    IF v_code !~ '^[0-3][0-3][0-9a][0-3][0-9a][0-9a]$' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid outfit code');
+    END IF;
+    IF to_regclass('public.student_profiles') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
+    END IF;
+
+    v_i0 := substr(v_code, 1, 1)::INT;
+    v_i1 := substr(v_code, 2, 1)::INT;
+    v_i2 := CASE WHEN substr(v_code, 3, 1) = 'a' THEN 10 ELSE substr(v_code, 3, 1)::INT END;
+    v_i3 := substr(v_code, 4, 1)::INT;
+    v_i4 := CASE WHEN substr(v_code, 5, 1) = 'a' THEN 10 ELSE substr(v_code, 5, 1)::INT END;
+    v_i5 := CASE WHEN substr(v_code, 6, 1) = 'a' THEN 10 ELSE substr(v_code, 6, 1)::INT END;
+
+    v_body := v_bodies[v_i0 + 1];
+    v_skin := v_skins[v_i1 + 1];
+    v_hair := v_hairs[v_i2 + 1];
+    v_hcolor := v_hcolors[v_i3 + 1];
+    v_top := v_tops[v_i4 + 1];
+    v_bot := v_bots[v_i5 + 1];
+
+    SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Profile not found');
+    END IF;
+    IF COALESCE((v_sp.daily_quest->'_transfer_meta'->>'archived')::boolean, false) THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Profile archived');
+    END IF;
+
+    v_dq := CASE WHEN jsonb_typeof(v_sp.daily_quest) = 'object' THEN v_sp.daily_quest ELSE '{}'::jsonb END;
+    v_wardrobe := CASE WHEN jsonb_typeof(v_dq->'_avatar_wardrobe') = 'object' THEN v_dq->'_avatar_wardrobe' ELSE '{}'::jsonb END;
+
+    v_taipei_today := (timezone('Asia/Taipei', now()))::date::text;
+    IF COALESCE(v_wardrobe->>'lastCommitDate', '') = v_taipei_today THEN
+        RETURN jsonb_build_object(
+            'ok', false,
+            'error', 'already_committed_today',
+            'lastCommitDate', v_taipei_today,
+            'wardrobe', v_wardrobe
+        );
+    END IF;
+
+    IF jsonb_typeof(v_wardrobe->'unlocked') = 'array' THEN
+        SELECT COALESCE(array_agg(val), ARRAY[]::TEXT[]) INTO v_unlocked_arr
+        FROM jsonb_array_elements_text(v_wardrobe->'unlocked') AS t(val);
+    END IF;
+
+    IF (v_i2 > 3 AND NOT (v_hair = ANY(v_unlocked_arr)))
+       OR (v_i4 > 3 AND NOT (v_top = ANY(v_unlocked_arr)))
+       OR (v_i5 > 3 AND NOT (v_bot = ANY(v_unlocked_arr))) THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'part_locked');
+    END IF;
+
+    v_outfit_obj := jsonb_build_object(
+        'body', v_body,
+        'skin', v_skin,
+        'hair', v_hair,
+        'hairColor', v_hcolor,
+        'top', v_top,
+        'bottom', v_bot
+    );
+    v_new_wardrobe := v_wardrobe || jsonb_build_object(
+        'unlocked', to_jsonb(v_unlocked_arr),
+        'committedCode', v_code,
+        'committedOutfit', v_outfit_obj,
+        'lastCommitDate', v_taipei_today
+    );
+    v_dq := jsonb_set(v_dq, '{_avatar_wardrobe}', v_new_wardrobe, true);
+
+    UPDATE public.student_profiles
+    SET daily_quest = v_dq,
+        updated_at = timezone('utc'::text, now())
+    WHERE student_id = v_sid;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'committedCode', v_code,
+        'committedOutfit', v_outfit_obj,
+        'lastCommitDate', v_taipei_today,
+        'wardrobe', v_new_wardrobe
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_get_student_committed_outfit(
+    p_student_id TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_wardrobe JSONB := '{}'::jsonb;
+    v_taipei_today TEXT := (timezone('Asia/Taipei', now()))::date::text;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id');
+    END IF;
+    IF to_regclass('public.student_profiles') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
+    END IF;
+
+    SELECT COALESCE(daily_quest->'_avatar_wardrobe', '{}'::jsonb)
+    INTO v_wardrobe
+    FROM public.student_profiles
+    WHERE student_id = v_sid;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'committedCode', COALESCE(v_wardrobe->>'committedCode', ''),
+        'lastCommitDate', COALESCE(v_wardrobe->>'lastCommitDate', ''),
+        'taipeiToday', v_taipei_today
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.wutai_unlock_avatar_part(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_unlock_avatar_part(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_commit_daily_outfit(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_commit_daily_outfit(TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_get_student_committed_outfit(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wutai_get_student_committed_outfit(TEXT) TO service_role;
 
 NOTIFY pgrst, 'reload schema';

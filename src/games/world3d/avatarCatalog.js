@@ -1,10 +1,14 @@
+import { resolveItemMetadata } from '../../utils/inventoryHelper.js';
+
 /**
- * Paper-Doll Avatar Catalog for Wutai Town 3D (Batch 3B).
- * Pure data module (zero Three.js imports) shared by:
+ * Paper-Doll Avatar Catalog for Wutai Town 3D (Batch 3B & 3C).
+ * Pure data & helper module (zero Three.js imports) shared by:
  * - avatarBuilder3D.js (3D mesh & CanvasTexture builder)
  * - AvatarShowcaseView.jsx (local 3D preview studio)
- * - Future Batch 3C Home Wardrobe & Worker compact outfit encoding
+ * - WardrobeModal.jsx, StudentContext.jsx, useTownMultiplayer.js, remotePlayers3D.js
  *
+ * IMPORTANT: Append-only ordering for AVATAR_BODIES / SKINS / HAIRS / HAIR_COLORS / TOPS / BOTTOMS
+ * so 6-char compact outfit codes remain permanently backwards-compatible.
  * Every unlock recipe itemId strictly references src/games/town/townData.js TOWN_ITEMS.
  */
 
@@ -460,4 +464,276 @@ export function getSeededFreeOutfit(seedStr = 'guest', isTeacher = false) {
     top: freeTops[(h >>> 8) % freeTops.length].id,
     bottom: freeBottoms[(h >>> 10) % freeBottoms.length].id
   };
+}
+
+export const COMPACT_OUTFIT_REGEX = /^[0-3][0-3][0-9a][0-3][0-9a][0-9a]$/;
+
+export function isValidCompactOutfitCode(code) {
+  return typeof code === 'string' && COMPACT_OUTFIT_REGEX.test(code.trim());
+}
+
+/**
+ * Encode an avatar outfit object into a compact 6-char base36 code (e.g. "010000")
+ * for lightweight WebSocket broadcast & DB storage.
+ */
+export function encodeCompactOutfit(raw = {}) {
+  const resolved = resolveAvatarOutfit(raw);
+  const idx = (list, id, defIdx = 0) => {
+    const found = list.findIndex((x) => x.id === id);
+    return (found >= 0 ? found : defIdx).toString(36);
+  };
+  return (
+    idx(AVATAR_BODIES, resolved.body, 0) +
+    idx(AVATAR_SKINS, resolved.skin, 1) +
+    idx(AVATAR_HAIRS, resolved.hair, 0) +
+    idx(AVATAR_HAIR_COLORS, resolved.hairColor, 0) +
+    idx(AVATAR_TOPS, resolved.top, 0) +
+    idx(AVATAR_BOTTOMS, resolved.bottom, 0)
+  );
+}
+
+/**
+ * Decode either a 6-char compact outfit code or a partial outfit object
+ * into a fully resolved outfit object.
+ */
+export function decodeCompactOutfit(codeOrObj) {
+  if (typeof codeOrObj === 'string') {
+    const clean = codeOrObj.trim();
+    if (isValidCompactOutfitCode(clean)) {
+      const i0 = parseInt(clean[0], 36);
+      const i1 = parseInt(clean[1], 36);
+      const i2 = parseInt(clean[2], 36);
+      const i3 = parseInt(clean[3], 36);
+      const i4 = parseInt(clean[4], 36);
+      const i5 = parseInt(clean[5], 36);
+      return {
+        body: (AVATAR_BODIES[i0] || AVATAR_BODIES[0]).id,
+        skin: (AVATAR_SKINS[i1] || AVATAR_SKINS[1]).id,
+        hair: (AVATAR_HAIRS[i2] || AVATAR_HAIRS[0]).id,
+        hairColor: (AVATAR_HAIR_COLORS[i3] || AVATAR_HAIR_COLORS[0]).id,
+        top: (AVATAR_TOPS[i4] || AVATAR_TOPS[0]).id,
+        bottom: (AVATAR_BOTTOMS[i5] || AVATAR_BOTTOMS[0]).id
+      };
+    }
+  }
+  return resolveAvatarOutfit(codeOrObj);
+}
+
+export const DEFAULT_AVATAR_OUTFIT_CODE = encodeCompactOutfit(DEFAULT_AVATAR_OUTFIT);
+
+/**
+ * Returns today's date string in Taiwan timezone (Asia/Taipei, YYYY-MM-DD).
+ * Daily commit_outfit quota resets at 00:00 Asia/Taipei.
+ */
+export function getTaipeiDateStr(date = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Taipei',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const get = (t) => parts.find((p) => p.type === t)?.value || '';
+    const y = get('year');
+    const m = get('month');
+    const d = get('day');
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {}
+  const taipeiMs = date.getTime() + 8 * 60 * 60 * 1000;
+  return new Date(taipeiMs).toISOString().slice(0, 10);
+}
+
+const FREE_PART_IDS = new Set([
+  ...AVATAR_BODIES.map((x) => x.id),
+  ...AVATAR_SKINS.map((x) => x.id),
+  ...AVATAR_HAIR_COLORS.map((x) => x.id),
+  ...AVATAR_HAIRS.filter((x) => x.tier === 'free').map((x) => x.id),
+  ...AVATAR_TOPS.filter((x) => x.tier === 'free').map((x) => x.id),
+  ...AVATAR_BOTTOMS.filter((x) => x.tier === 'free').map((x) => x.id)
+]);
+
+const ALL_UNLOCKABLE_PART_IDS = new Set([
+  ...AVATAR_HAIRS.filter((x) => x.tier !== 'free').map((x) => x.id),
+  ...AVATAR_TOPS.filter((x) => x.tier !== 'free').map((x) => x.id),
+  ...AVATAR_BOTTOMS.filter((x) => x.tier !== 'free').map((x) => x.id)
+]);
+
+export const DEFAULT_WARDROBE_STATE = {
+  unlocked: [],
+  committedOutfit: DEFAULT_AVATAR_OUTFIT,
+  committedCode: DEFAULT_AVATAR_OUTFIT_CODE,
+  lastCommitDate: ''
+};
+
+export function normalizeWardrobeState(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const unlocked = Array.isArray(src.unlocked)
+    ? Array.from(new Set(src.unlocked.filter((id) => ALL_UNLOCKABLE_PART_IDS.has(id))))
+    : [];
+  const committedOutfit = src.committedCode && isValidCompactOutfitCode(src.committedCode)
+    ? decodeCompactOutfit(src.committedCode)
+    : resolveAvatarOutfit(src.committedOutfit || DEFAULT_AVATAR_OUTFIT);
+  const committedCode = encodeCompactOutfit(committedOutfit);
+  const lastCommitDate = typeof src.lastCommitDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(src.lastCommitDate)
+    ? src.lastCommitDate
+    : '';
+  return {
+    unlocked,
+    committedOutfit,
+    committedCode,
+    lastCommitDate
+  };
+}
+
+export function mergeWardrobeStates(baseRaw = {}, nextRaw = {}) {
+  const base = normalizeWardrobeState(baseRaw);
+  const next = normalizeWardrobeState(nextRaw);
+  const unlocked = Array.from(new Set([...base.unlocked, ...next.unlocked]));
+  const useNext = next.lastCommitDate >= base.lastCommitDate && Boolean(next.lastCommitDate || !base.lastCommitDate);
+  const active = useNext ? next : base;
+  return {
+    unlocked,
+    committedOutfit: active.committedOutfit,
+    committedCode: active.committedCode,
+    lastCommitDate: active.lastCommitDate
+  };
+}
+
+export function getUnlockedPartIds(wardrobe) {
+  const set = new Set(FREE_PART_IDS);
+  if (Array.isArray(wardrobe?.unlocked)) {
+    wardrobe.unlocked.forEach((id) => {
+      if (ALL_UNLOCKABLE_PART_IDS.has(id)) set.add(id);
+    });
+  }
+  return set;
+}
+
+export function isPartUnlocked(partId, wardrobe) {
+  return FREE_PART_IDS.has(partId) || (Array.isArray(wardrobe?.unlocked) && wardrobe.unlocked.includes(partId));
+}
+
+export function isSetUnlocked(setCfg, wardrobe) {
+  if (!setCfg) return false;
+  return (
+    isPartUnlocked(setCfg.hairId, wardrobe) &&
+    isPartUnlocked(setCfg.topId, wardrobe) &&
+    isPartUnlocked(setCfg.bottomId, wardrobe)
+  );
+}
+
+export function isOutfitFullyUnlocked(outfit, wardrobe) {
+  const resolved = resolveAvatarOutfit(outfit);
+  return (
+    isPartUnlocked(resolved.hair, wardrobe) &&
+    isPartUnlocked(resolved.top, wardrobe) &&
+    isPartUnlocked(resolved.bottom, wardrobe)
+  );
+}
+
+export function sanitizeOutfitToUnlocked(outfit, wardrobe) {
+  const resolved = resolveAvatarOutfit(outfit);
+  return {
+    ...resolved,
+    hair: isPartUnlocked(resolved.hair, wardrobe) ? resolved.hair : DEFAULT_AVATAR_OUTFIT.hair,
+    top: isPartUnlocked(resolved.top, wardrobe) ? resolved.top : DEFAULT_AVATAR_OUTFIT.top,
+    bottom: isPartUnlocked(resolved.bottom, wardrobe) ? resolved.bottom : DEFAULT_AVATAR_OUTFIT.bottom
+  };
+}
+
+export function findUnlockTarget({ unlockType, targetId }) {
+  if (unlockType === 'set') {
+    const s = AVATAR_SETS.find((x) => x.id === targetId);
+    if (!s) return null;
+    return {
+      unlockType: 'set',
+      targetId: s.id,
+      recipe: s.recipe,
+      grantPartIds: [s.hairId, s.topId, s.bottomId],
+      cfg: s
+    };
+  }
+  const pool = unlockType === 'hair'
+    ? AVATAR_HAIRS
+    : unlockType === 'top'
+    ? AVATAR_TOPS
+    : unlockType === 'bottom'
+    ? AVATAR_BOTTOMS
+    : [];
+  const item = pool.find((x) => x.id === targetId && x.tier === 'unlockable');
+  if (!item) return null;
+  return {
+    unlockType,
+    targetId: item.id,
+    recipe: item.recipe || [],
+    grantPartIds: [item.id],
+    cfg: item
+  };
+}
+
+export function getInventoryQuantityMap(inventory = []) {
+  const counts = new Map();
+  if (!Array.isArray(inventory)) return counts;
+  inventory.forEach((raw) => {
+    if (!raw) return;
+    const resolved = resolveItemMetadata(raw);
+    const id = resolved?.id;
+    if (!id) return;
+    const qty = Math.max(1, Number(typeof raw === 'object' ? raw.count : 1) || 1);
+    counts.set(id, (counts.get(id) || 0) + qty);
+  });
+  return counts;
+}
+
+export function getRecipeInventoryStatus(recipe = [], inventory = []) {
+  const qtyMap = getInventoryQuantityMap(inventory);
+  const rows = (Array.isArray(recipe) ? recipe : []).map((ing) => {
+    const need = Math.max(1, Number(ing.count) || 1);
+    const have = qtyMap.get(ing.itemId) || 0;
+    return {
+      itemId: ing.itemId,
+      need,
+      have,
+      ok: have >= need
+    };
+  });
+  return {
+    canCraft: rows.length > 0 && rows.every((r) => r.ok),
+    rows
+  };
+}
+
+export function consumeRecipeItemsFromInventory(recipe = [], inventory = []) {
+  const status = getRecipeInventoryStatus(recipe, inventory);
+  if (!status.canCraft) {
+    return { ok: false, nextInventory: Array.isArray(inventory) ? inventory : [], status };
+  }
+  const remainingNeed = new Map(status.rows.map((r) => [r.itemId, r.need]));
+  const nextInventory = [];
+
+  (Array.isArray(inventory) ? inventory : []).forEach((raw) => {
+    if (!raw) return;
+    const resolved = resolveItemMetadata(raw);
+    const id = resolved?.id;
+    const need = id ? (remainingNeed.get(id) || 0) : 0;
+    if (need <= 0) {
+      nextInventory.push(raw);
+      return;
+    }
+    const rawCount = Math.max(1, Number(typeof raw === 'object' ? raw.count : 1) || 1);
+    if (rawCount <= need) {
+      remainingNeed.set(id, need - rawCount);
+      return;
+    }
+    remainingNeed.set(id, 0);
+    if (typeof raw === 'object') {
+      nextInventory.push({ ...raw, count: rawCount - need });
+    } else {
+      for (let i = 0; i < rawCount - need; i++) {
+        nextInventory.push(raw);
+      }
+    }
+  });
+
+  return { ok: true, nextInventory, status };
 }

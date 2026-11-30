@@ -4,10 +4,11 @@ import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
 import { WisdomCardModal } from './WisdomCardModal';
+import { WardrobeModal } from './WardrobeModal';
 import { HOME_ROOMS, getHomeRoomById } from './homeRoomsData';
 import {
   ArrowLeft, Music, VolumeX, Sparkles, Package, Coins, Trophy,
-  Volume2, X, Sun, Moon, Globe, Pin, Trash2, Box, Target, CheckCircle2
+  Volume2, X, Sun, Moon, Globe, Pin, Trash2, Box, Target, CheckCircle2, Shirt
 } from 'lucide-react';
 
 const pinnedCardStorageKey = 'wutai_pinned_wisdom_card';
@@ -63,7 +64,8 @@ export const HomeScene = ({
   onClose,
   initialRoomId = 'bedroom',
   onSwitchTo3DHome = null,
-  onQuestProgress = null
+  onQuestProgress = null,
+  onOutfitCommitted = null
 }) => {
   const { isDark, toggleTheme } = useTheme();
   const { lang, toggleLang } = useI18n();
@@ -74,6 +76,7 @@ export const HomeScene = ({
   const [activeCategory, setActiveCategory] = useState('all');
   const [isBgmPlaying, setIsBgmPlaying] = useState(true);
   const [isBackpackOpen, setIsBackpackOpen] = useState(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [isNoticeBoardOpen, setIsNoticeBoardOpen] = useState(false);
   const [isWisdomModalOpen, setIsWisdomModalOpen] = useState(false);
   const [pinnedWisdomCard, setPinnedWisdomCard] = useState(null);
@@ -207,6 +210,11 @@ export const HomeScene = ({
 
     if (obj.actionType === 'backpack') {
       handleOpenBackpack(e);
+      return;
+    }
+    if (obj.actionType === 'wardrobe') {
+      soundEngine.click();
+      setIsWardrobeOpen(true);
       return;
     }
     if (obj.actionType === 'wisdom') {
@@ -521,10 +529,23 @@ export const HomeScene = ({
         <div className="relative z-30 mb-2 sm:mb-3 mx-auto px-2.5 sm:px-3 py-1.5 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-white/20 text-white shadow-lg flex items-center gap-1.5 sm:gap-2 pointer-events-auto max-w-[96vw]">
           <button
             onClick={handleOpenBackpack}
-            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/35 hover:bg-emerald-500/55 text-emerald-100 border border-emerald-400/40 text-xs font-black flex items-center gap-1 active:scale-95 cursor-pointer"
+            className="px-2 sm:px-3 py-1.5 rounded-xl bg-emerald-500/35 hover:bg-emerald-500/55 text-emerald-100 border border-emerald-400/40 text-xs font-black flex items-center gap-1 active:scale-95 cursor-pointer"
           >
             <Package className="w-3.5 h-3.5" />
             <span>{isZh ? `書包 (${items.length})` : `Bag (${items.length})`}</span>
+          </button>
+
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerAudio();
+              soundEngine.click();
+              setIsWardrobeOpen(true);
+            }}
+            className="px-2 sm:px-3 py-1.5 rounded-xl bg-sky-500/40 hover:bg-sky-500/60 text-sky-100 border border-sky-300/50 text-xs font-black flex items-center gap-1 active:scale-95 cursor-pointer"
+          >
+            <Shirt className="w-3.5 h-3.5" />
+            <span>{isZh ? '更衣室' : 'Wardrobe'}</span>
           </button>
 
           <button
@@ -569,6 +590,14 @@ export const HomeScene = ({
       {/* ── Wisdom Card Modal ── */}
       {isWisdomModalOpen && (
         <WisdomCardModal onClose={() => setIsWisdomModalOpen(false)} />
+      )}
+
+      {/* ── Interactive 3D Wardrobe Mirror Modal (Home-only) ── */}
+      {isWardrobeOpen && (
+        <WardrobeModal
+          onClose={() => setIsWardrobeOpen(false)}
+          onOutfitCommitted={onOutfitCommitted}
+        />
       )}
 
       {/* ── Backpack Modal (fallback if StudentContext.openModal not present) ── */}

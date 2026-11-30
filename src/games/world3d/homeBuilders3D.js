@@ -193,6 +193,22 @@ export function buildHomeInterior(manifest, envRefs, isDark) {
   group.add(bedDesk, wisdomBook);
   boxColliders.push({ minX: -8.0, maxX: -6.4, minZ: -7.6, maxZ: -6.8 });
 
+  // Bedroom Wardrobe Closet & Glowing Full-Length Mirror (West wall)
+  const closetBody = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.2, 1.5), woodDark);
+  closetBody.position.set(-10.1, 1.1, -2.4);
+  const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.85, 1.05), woodLight);
+  mirrorFrame.position.set(-9.72, 1.12, -2.4);
+  const mirrorGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 1.62, 0.84),
+    new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x0284c7, emissiveIntensity: 0.42, metalness: 0.35, roughness: 0.12 })
+  );
+  mirrorGlass.position.set(-9.68, 1.12, -2.4);
+  markProp(closetBody, 'bedroom_wardrobe');
+  markProp(mirrorFrame, 'bedroom_wardrobe');
+  markProp(mirrorGlass, 'bedroom_wardrobe');
+  group.add(closetBody, mirrorFrame, mirrorGlass);
+  boxColliders.push({ minX: -10.5, maxX: -9.5, minZ: -3.2, maxZ: -1.6 });
+
   // ── Room 3: Kitchen & Dining (North-East) ──
   const fridge = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.2, 0.95), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 }));
   fridge.position.set(9.2, 1.1, -7.2);

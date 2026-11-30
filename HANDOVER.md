@@ -148,16 +148,16 @@
        - `set_wutai_explorer`（⛰️ 大武山探險小隊長套裝）：`backpack_item`×2 + `baseball_cap`×2 + `umbrella_item`×2 + `train_ticket`×2 + `bread_item`×3
        - `set_rukai_festival`（🦅 魯凱百步蛇慶典盛裝）：`totem_tshirt`×1 + `woven_skirt`×1 + `glass_bead`×1 + `eagle_feather`×1 + `season_pin`×3 + `train_ticket`×2
 
-- **Batch 3C：2D+3D 共用背包梳理 ＋ 家中互動更衣室 ＋ 每日 1 次「確定今日穿搭」同步鎖定**
-  1. **2D+3D 背包／商店扣款統一（`ShopModal.jsx` / `StudentContext.jsx` / `BackpackModal.jsx` / `WutaiTown3DGame.jsx`）**：
-     - 修正現有「3D 官方錢包下購買**非課堂任務**商品時誤顯示 `town_coins` 卻扣 `currentStudent.coins`」的不一致；日常自由採購（2D＋3D）物品統一寫入共用背包 `student_profiles.inventory`，讓全站逛街累積之道具皆可於回家解鎖造型；課堂任務「臨時代金 (`allowance`)」嚴禁留下任何背包道具。
-  2. **家中更衣室介面（`HomeScene.jsx` / `WutaiTown3DGame.jsx` / `WardrobeModal`）**：
-     - 僅限於「學生溫馨的家（含 2D/3D 居家場景）」開啟；內建 **360° 旋轉＋原地快樂踏步走路** 之即時 3D Avatar 試穿預覽，家內可無限次試穿且不發網路廣播。
-     - 未解鎖單品／套裝清楚顯示所需背包道具數量（持有/需求），點擊消耗扣除對應道具後**永久寫入已解鎖造型清單**。
-     - 強制符合 `AGENTS.md` 第 8 條：中英雙語（`useI18n`）、日夜模式（`dark:`）與手機 `< 640px` 排版。
-  3. **「確定今日穿搭」每日 1 次鎖定與連線同步（`useTownMultiplayer.js` / `workers/wutai-town-do/` / `supabase_teacher_accounts.sql`）**：
-     - 每日台灣時間 (`Asia/Taipei`) `00:00` 重置 1 次「確定今日穿搭 (`commit_outfit`)」額度；按下後才寫入雲端與廣播極簡外觀代碼至同房其他玩家。
-     - **跨日沿用**：跨至隔日未再按下確定前，角色出門**維持上次已確認的造型不重置**。
+- **Batch 3C：2D+3D 共用背包梳理 ＋ 家中互動更衣室 ＋ 每日 1 次「確定今日穿搭」同步鎖定（✅ 已完成上線：`WardrobeModal.jsx` / `avatarCatalog.js` / `ShopModal.jsx` / `StudentContext.jsx` / `HomeScene.jsx` / `WutaiTown3DGame.jsx` / `useTownMultiplayer.js` / `remotePlayers3D.js` / `workers/wutai-town-do/` / `supabase_teacher_accounts.sql`）**
+  1. **2D+3D 背包／商店扣款統一（`ShopModal.jsx` / `StudentContext.jsx` / `BackpackModal.jsx` / `WutaiTown3DGame.jsx` / `supabase.js`）**：
+     - 修正現有「3D 官方錢包下購買**非課堂任務**商品時誤顯示 `town_coins` 卻扣 `currentStudent.coins`」的不一致：`ShopModal` 明確區分「課堂任務臨時代金（0 幣且不寫背包）」、「3D 官方課堂錢包任務購入（扣 `town_coins`）」與「日常自由採購（2D＋3D 統一顯示與扣除個人 `currentStudent.coins`，寫入共用 `student_profiles.inventory`）」；並修正 `fetchStudentProfile` 在消耗完背包後不會從 `profile-sync` 復活舊道具。
+  2. **家中更衣室介面（`HomeScene.jsx` / `homeRoomsData.js` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `WutaiTown3DGame.jsx` / `WardrobeModal.jsx`）**：
+     - 僅限於「學生溫馨的家（含 2D 臥室魔法更衣鏡／底欄與 3D `wutai_home_indoor` 更衣鏡／HUD）」開啟；內建 **360° 旋轉＋原地快樂踏步走路** 之即時 3D Avatar 試穿預覽，家內可無限次試穿且不發網路廣播。
+     - 未解鎖單品／套裝清楚顯示所需背包道具數量（持有/需求），點擊消耗扣除對應道具後經 PostgreSQL `wutai_unlock_avatar_part`（`FOR UPDATE` 原子驗證消耗）**永久寫入已解鎖造型清單**；全面落實中英雙語（`useI18n`）、日夜模式（`dark:`）與手機 `< 640px` 排版。
+  3. **「確定今日穿搭」每日 1 次鎖定與連線同步（`useTownMultiplayer.js` / `remotePlayers3D.js` / `workers/wutai-town-do/` / `supabase_teacher_accounts.sql`）**：
+     - 每日台灣時間 (`Asia/Taipei`) `00:00` 重置 1 次「確定今日穿搭 (`commit_outfit`)」額度；前端與資料庫 RPC `wutai_commit_daily_outfit` 及 Worker DO `daily_outfit_commits` 雙重鎖定（且 `wutai_save_student_profile` 嚴格保護 `_avatar_wardrobe` 防覆寫），按下確定後才寫入雲端並以 6 碼極簡外觀代碼 (`outfitCode`) 廣播至同房玩家。
+     - **跨日沿用**：跨至隔日未再按下確定前，角色出門與 3D 連線維持上次已確認的造型不重置。
+     - **上線手動同步提醒**：請於 Supabase Dashboard SQL Editor 執行更新後之 `supabase_teacher_accounts.sql`，並於 `workers/wutai-town-do/` 執行 `npx wrangler deploy` 讓雲端 Worker 同步啟用 `commit_outfit` 與 `wutai_home_indoor`。
 
 **2026-12-01 第二批結案：5 間互動居家房間（2D＋3D）＋ Books 1–8 商店／對話／任務大整理 ＋ 跨建築 3D 搜尋任務樹**
 - **1. 「學生溫馨的家」5 間可互動房間（`homeRoomsData.js` / `HomeScene.jsx` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：

@@ -5,6 +5,7 @@ import {
   mergeGrimoireHistory,
   buildGrimoireYearArchiveEntry
 } from '../utils/grimoireHelper.js';
+import { mergeWardrobeStates } from '../games/world3d/avatarCatalog.js';
 
 export const INTERNAL_DQ_META_KEYS = [
   '_grimoire',
@@ -13,7 +14,8 @@ export const INTERNAL_DQ_META_KEYS = [
   '_transfer_pin',
   '_transfer_meta',
   '_archived_status',
-  '_claimed_quests'
+  '_claimed_quests',
+  '_avatar_wardrobe'
 ];
 
 /**
@@ -90,6 +92,13 @@ export const mergeDailyQuestPreservingMeta = (existingDq = {}, incomingDq = {}) 
       new Set([...(Array.isArray(base._claimed_quests) ? base._claimed_quests : []), ...(Array.isArray(next._claimed_quests) ? next._claimed_quests : [])])
     ).slice(-40);
     result._claimed_quests = mergedClaimed;
+  }
+
+  if (base._avatar_wardrobe || next._avatar_wardrobe) {
+    result._avatar_wardrobe = mergeWardrobeStates(
+      base._avatar_wardrobe || {},
+      next._avatar_wardrobe || {}
+    );
   }
 
   return result;

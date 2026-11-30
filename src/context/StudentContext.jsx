@@ -13,8 +13,20 @@ import {
   fetchStudentTownWallet,
   checkStudentHasPin,
   issueStudentTownTicket,
-  teacherIssueStudentTownTicket
+  teacherIssueStudentTownTicket,
+  unlockAvatarPartInCloud,
+  commitDailyOutfitInCloud
 } from '../services/supabase';
+import {
+  normalizeWardrobeState,
+  getTaipeiDateStr,
+  encodeCompactOutfit,
+  findUnlockTarget,
+  consumeRecipeItemsFromInventory,
+  isOutfitFullyUnlocked,
+  resolveAvatarOutfit,
+  DEFAULT_AVATAR_OUTFIT
+} from '../games/world3d/avatarCatalog';
 import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
 import {
@@ -626,14 +638,19 @@ export const StudentProvider = ({ children }) => {
    * 更新背包物品庫
    */
   const updateInventory = useCallback(async (newInventory) => {
-    if (!currentStudent?.student_id || !Array.isArray(newInventory)) return;
+    if (!currentStudent || !Array.isArray(newInventory)) return;
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, inventory: newInventory } : null;
-      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isGuestPlain) {
+        try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      } else if (isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
       return updated;
     });
 
-    if (isIsolatedLocalAccount(currentStudent)) return;
+    if (isGuestPlain || isIsolatedLocalAccount(currentStudent)) return;
 
     try {
       await apiUpdateInventory(currentStudent.student_id, newInventory);
@@ -646,10 +663,11 @@ export const StudentProvider = ({ children }) => {
    * 商店單筆交易同步扣金幣與寫入背包
    */
   const purchaseShopItem = useCallback(async (item) => {
-    if (!currentStudent?.student_id || !item || typeof item.price !== 'number') return false;
+    if (!currentStudent || !item || typeof item.price !== 'number') return false;
     const currentCoins = currentStudent?.coins || 0;
     if (currentCoins < item.price) return false;
 
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
     const prevInventory = Array.isArray(currentStudent.inventory) ? currentStudent.inventory : [];
     const nextCoins = currentCoins - item.price;
     const nextInventory = [
@@ -659,11 +677,15 @@ export const StudentProvider = ({ children }) => {
 
     setCurrentStudent(prev => {
       const updated = prev ? { ...prev, coins: nextCoins, inventory: nextInventory } : null;
-      if (isIsolatedLocalAccount(currentStudent)) saveLocalTeacherProfile(updated);
+      if (isGuestPlain) {
+        try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      } else if (isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
       return updated;
     });
 
-    if (isIsolatedLocalAccount(currentStudent)) {
+    if (isGuestPlain || isIsolatedLocalAccount(currentStudent)) {
       return true;
     }
 
@@ -683,6 +705,132 @@ export const StudentProvider = ({ children }) => {
       setCurrentStudent(prev => (prev ? { ...prev, coins: currentCoins, inventory: prevInventory } : null));
       return false;
     }
+  }, [currentStudent]);
+
+  /**
+   * 家中更衣室：消耗背包道具永久解鎖單品或主題套裝
+   */
+  const unlockAvatarOption = useCallback(async ({ unlockType, targetId }) => {
+    if (!currentStudent) return { ok: false, error: 'not_logged_in' };
+    const target = findUnlockTarget({ unlockType, targetId });
+    if (!target) return { ok: false, error: 'invalid_target' };
+
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const isLocalOnly = isGuestPlain || isIsolatedLocalAccount(currentStudent);
+
+    if (isLocalOnly) {
+      const currentWardrobe = normalizeWardrobeState(currentStudent?.daily_quest?._avatar_wardrobe);
+      const alreadyAll = target.grantPartIds.every((id) => currentWardrobe.unlocked.includes(id));
+      if (alreadyAll) {
+        return { ok: true, alreadyUnlocked: true, wardrobe: currentWardrobe, inventory: currentStudent.inventory || [] };
+      }
+      const { ok, nextInventory, status } = consumeRecipeItemsFromInventory(target.recipe, currentStudent.inventory || []);
+      if (!ok) {
+        return { ok: false, error: 'insufficient_items', status };
+      }
+      const nextWardrobe = normalizeWardrobeState({
+        ...currentWardrobe,
+        unlocked: [...currentWardrobe.unlocked, ...target.grantPartIds]
+      });
+      setCurrentStudent((prev) => {
+        if (!prev) return null;
+        const updated = {
+          ...prev,
+          inventory: nextInventory,
+          daily_quest: { ...(prev.daily_quest || {}), _avatar_wardrobe: nextWardrobe },
+          updated_at: new Date().toISOString()
+        };
+        if (isGuestPlain) {
+          try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+        } else {
+          saveLocalTeacherProfile(updated);
+        }
+        return updated;
+      });
+      return { ok: true, alreadyUnlocked: false, inventory: nextInventory, wardrobe: nextWardrobe };
+    }
+
+    const res = await unlockAvatarPartInCloud(currentStudent.student_id, unlockType, targetId);
+    if (res?.ok) {
+      const nextWardrobe = normalizeWardrobeState(res.wardrobe);
+      setCurrentStudent((prev) => {
+        if (!prev || prev.student_id !== currentStudent.student_id) return prev;
+        return {
+          ...prev,
+          inventory: Array.isArray(res.inventory) ? res.inventory : prev.inventory,
+          daily_quest: {
+            ...(prev.daily_quest || {}),
+            _avatar_wardrobe: nextWardrobe
+          }
+        };
+      });
+    }
+    return res;
+  }, [currentStudent]);
+
+  /**
+   * 家中更衣室：「確定今日穿搭」每日台灣時間 00:00 限 1 次鎖定寫入雲端
+   */
+  const commitDailyOutfit = useCallback(async (rawOutfit) => {
+    if (!currentStudent) return { ok: false, error: 'not_logged_in' };
+    const outfit = resolveAvatarOutfit(rawOutfit || DEFAULT_AVATAR_OUTFIT);
+    const code = encodeCompactOutfit(outfit);
+    const currentWardrobe = normalizeWardrobeState(currentStudent?.daily_quest?._avatar_wardrobe);
+    if (!isOutfitFullyUnlocked(outfit, currentWardrobe)) {
+      return { ok: false, error: 'part_locked' };
+    }
+
+    const taipeiToday = getTaipeiDateStr();
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const isLocalOnly = isGuestPlain || isIsolatedLocalAccount(currentStudent);
+
+    if (isLocalOnly) {
+      if (currentWardrobe.lastCommitDate === taipeiToday) {
+        return { ok: false, error: 'already_committed_today', lastCommitDate: taipeiToday, wardrobe: currentWardrobe };
+      }
+      const nextWardrobe = normalizeWardrobeState({
+        ...currentWardrobe,
+        committedCode: code,
+        committedOutfit: outfit,
+        lastCommitDate: taipeiToday
+      });
+      setCurrentStudent((prev) => {
+        if (!prev) return null;
+        const updated = {
+          ...prev,
+          daily_quest: { ...(prev.daily_quest || {}), _avatar_wardrobe: nextWardrobe },
+          updated_at: new Date().toISOString()
+        };
+        if (isGuestPlain) {
+          try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+        } else {
+          saveLocalTeacherProfile(updated);
+        }
+        return updated;
+      });
+      return { ok: true, committedCode: code, committedOutfit: outfit, lastCommitDate: taipeiToday, wardrobe: nextWardrobe };
+    }
+
+    const res = await commitDailyOutfitInCloud(currentStudent.student_id, code);
+    if (res?.ok) {
+      const nextWardrobe = normalizeWardrobeState(res.wardrobe || {
+        ...currentWardrobe,
+        committedCode: code,
+        committedOutfit: outfit,
+        lastCommitDate: res.lastCommitDate || taipeiToday
+      });
+      setCurrentStudent((prev) => {
+        if (!prev || prev.student_id !== currentStudent.student_id) return prev;
+        return {
+          ...prev,
+          daily_quest: {
+            ...(prev.daily_quest || {}),
+            _avatar_wardrobe: nextWardrobe
+          }
+        };
+      });
+    }
+    return res;
   }, [currentStudent]);
 
   /**
@@ -844,6 +992,14 @@ export const StudentProvider = ({ children }) => {
     return updated;
   }, [currentStudent]);
 
+  const avatarWardrobe = React.useMemo(
+    () => normalizeWardrobeState(currentStudent?.daily_quest?._avatar_wardrobe),
+    [currentStudent?.daily_quest]
+  );
+  const committedOutfit = avatarWardrobe.committedOutfit;
+  const committedOutfitCode = avatarWardrobe.committedCode;
+  const hasCommittedOutfitToday = avatarWardrobe.lastCommitDate === getTaipeiDateStr();
+
   const value = {
     currentStudent,
     isLoggedIn: Boolean(currentStudent),
@@ -856,6 +1012,12 @@ export const StudentProvider = ({ children }) => {
     updateAvatar,
     avatarId: currentStudent?.avatar_id || 'boy_scout',
     avatarFrame: currentStudent?.avatar_frame || 'frame_slate',
+    avatarWardrobe,
+    committedOutfit,
+    committedOutfitCode,
+    hasCommittedOutfitToday,
+    unlockAvatarOption,
+    commitDailyOutfit,
     addCoins,
     spendCoins,
     purchaseShopItem,

@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D';
-import { getSeededFreeOutfit, resolveAvatarOutfit } from './avatarCatalog';
+import {
+  getSeededFreeOutfit,
+  resolveAvatarOutfit,
+  decodeCompactOutfit,
+  isValidCompactOutfitCode
+} from './avatarCatalog';
 
 /**
  * Lightweight 30-Player Remote Avatar Pool for Three.js (iPad Safari optimized).
@@ -60,6 +65,9 @@ export class RemotePlayerPool {
   }
 
   _resolveOutfit(player, id, isTeacher) {
+    if (isValidCompactOutfitCode(player.outfitCode)) {
+      return decodeCompactOutfit(player.outfitCode);
+    }
     if (player.outfit && typeof player.outfit === 'object') {
       return resolveAvatarOutfit(player.outfit);
     }
@@ -125,8 +133,8 @@ export class RemotePlayerPool {
       if (!entry) {
         entry = this._createAvatar(p);
         this.avatars.set(id, entry);
-      } else if (p.outfit && typeof p.outfit === 'object') {
-        const nextOutfit = resolveAvatarOutfit(p.outfit);
+      } else if (isValidCompactOutfitCode(p.outfitCode) || (p.outfit && typeof p.outfit === 'object')) {
+        const nextOutfit = this._resolveOutfit(p, id, Boolean(p.isVerifiedTeacher));
         const nextOutfitKey = JSON.stringify(nextOutfit);
         if (nextOutfitKey !== entry.outfitKey) {
           entry.outfitKey = nextOutfitKey;

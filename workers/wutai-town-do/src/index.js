@@ -667,6 +667,13 @@ export class WutaiTownRoom extends DurableObject {
         locked_until INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS daily_outfit_commits (
+        student_id TEXT NOT NULL,
+        taipei_date TEXT NOT NULL,
+        outfit_code TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (student_id, taipei_date)
+      );
     `);
     // Ensure newer columns exist if upgrading an existing SQLite DO
     try {
@@ -735,6 +742,27 @@ export class WutaiTownRoom extends DurableObject {
     return /^\d{6}$/.test(sid) && sid !== '980000' && sid !== '980001';
   }
 
+  _isValidOutfitCode(code) {
+    return typeof code === 'string' && /^[0-3][0-3][0-9a][0-3][0-9a][0-9a]$/.test(code);
+  }
+
+  _getTaipeiDateStr() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Taipei',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const get = (t) => parts.find((p) => p.type === t)?.value || '';
+      const y = get('year');
+      const m = get('month');
+      const d = get('day');
+      if (y && m && d) return `${y}-${m}-${d}`;
+    } catch {}
+    return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
   _getFurniture() {
     return this.ctx.storage.sql.exec(
       'SELECT id, scene_id AS sceneId, type, x, z, rot_y AS rotY FROM town_furniture ORDER BY created_at ASC'
@@ -783,7 +811,8 @@ export class WutaiTownRoom extends DurableObject {
       yaw: att.yaw,
       seatId: att.seatId || null,
       questStatus: att.questStatus || 'none',
-      hasApple: Boolean(att.hasApple)
+      hasApple: Boolean(att.hasApple),
+      outfitCode: att.outfitCode || ''
     };
   }
 
@@ -933,6 +962,7 @@ export class WutaiTownRoom extends DurableObject {
     const now = Date.now();
     this._pruneAndReadQueue(now);
     this.ctx.storage.sql.exec('DELETE FROM kicked_users WHERE banned_until <= ?', now);
+    this.ctx.storage.sql.exec('DELETE FROM daily_outfit_commits WHERE updated_at < ?', now - 7 * 24 * 60 * 60 * 1000);
 
     // Expire timed 5-minute quests & clear player quest badges immediately
     const expiredQuests = this.ctx.storage.sql.exec(
@@ -1148,6 +1178,8 @@ export class WutaiTownRoom extends DurableObject {
 
     let verifiedStudentId = '';
     let townWallet = null;
+    const rawOutfitParam = String(url.searchParams.get('outfit') || '').trim().toLowerCase();
+    let initialOutfitCode = this._isValidOutfitCode(rawOutfitParam) ? rawOutfitParam : '';
     if (!auth.isVerifiedTeacher && townTicket && townTicket.length >= 24) {
       const ticketRes = await this._callSupabaseServiceRpc('wutai_verify_town_entry_ticket', {
         p_ticket: townTicket,
@@ -1156,6 +1188,9 @@ export class WutaiTownRoom extends DurableObject {
       if (ticketRes?.valid && this._isCloudStudentId(ticketRes.studentId)) {
         verifiedStudentId = String(ticketRes.studentId);
         townWallet = ticketRes.wallet || null;
+        if (this._isValidOutfitCode(ticketRes.committedOutfitCode)) {
+          initialOutfitCode = ticketRes.committedOutfitCode;
+        }
       }
     }
 
@@ -1282,7 +1317,8 @@ export class WutaiTownRoom extends DurableObject {
       yaw: 0,
       seatId: null,
       questStatus,
-      hasApple: questStatus === 'bought_item' || questStatus === 'bought_apple'
+      hasApple: questStatus === 'bought_item' || questStatus === 'bought_apple',
+      outfitCode: initialOutfitCode
     };
 
     const pair = new WebSocketPair();
@@ -1518,6 +1554,64 @@ export class WutaiTownRoom extends DurableObject {
     if (msg.type === 'seat_release') {
       att.seatId = null;
       ws.serializeAttachment(att);
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
+      return;
+    }
+
+    if (msg.type === 'commit_outfit') {
+      if (att.sceneId !== 'wutai_home_indoor') {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_be_at_home' }));
+        return;
+      }
+      const reqCode = String(msg.outfitCode || '').trim().toLowerCase();
+      if (!this._isValidOutfitCode(reqCode)) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const taipeiToday = this._getTaipeiDateStr();
+      const existingCommit = this.ctx.storage.sql.exec(
+        'SELECT outfit_code AS outfitCode FROM daily_outfit_commits WHERE student_id = ? AND taipei_date = ?',
+        att.id,
+        taipeiToday
+      ).toArray()[0];
+      if (existingCommit) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'outfit_already_committed_today' }));
+        return;
+      }
+
+      let finalCode = reqCode;
+      if (att.verifiedStudentId && this._isCloudStudentId(att.verifiedStudentId) && this.env?.SUPABASE_SERVICE_ROLE_KEY) {
+        const dbCheck = await this._callSupabaseServiceRpc('wutai_get_student_committed_outfit', {
+          p_student_id: att.verifiedStudentId
+        });
+        const fresh = ws.deserializeAttachment();
+        if (!fresh || fresh.evicted || fresh.connVer !== att.connVer) return;
+        Object.assign(att, fresh);
+        if (dbCheck?.ok) {
+          const dbToday = dbCheck.taipeiToday || taipeiToday;
+          if (dbCheck.lastCommitDate !== dbToday || !this._isValidOutfitCode(dbCheck.committedCode)) {
+            ws.serializeAttachment(att);
+            ws.send(JSON.stringify({ type: 'action_rejected', reason: 'outfit_not_committed_in_cloud' }));
+            return;
+          }
+          finalCode = dbCheck.committedCode;
+        }
+      }
+
+      this.ctx.storage.sql.exec(
+        'INSERT OR IGNORE INTO daily_outfit_commits (student_id, taipei_date, outfit_code, updated_at) VALUES (?, ?, ?, ?)',
+        att.id,
+        taipeiToday,
+        finalCode,
+        Date.now()
+      );
+      att.outfitCode = finalCode;
+      ws.serializeAttachment(att);
+      try {
+        ws.send(JSON.stringify({ type: 'outfit_commit_ack', ok: true, outfitCode: finalCode, taipeiDate: taipeiToday }));
+      } catch {}
       this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }

@@ -13,6 +13,7 @@ import { BackpackModal } from '../town/BackpackModal';
 import { QuestBoardModal } from '../town/QuestBoardModal';
 import { HomeScene } from '../town/HomeScene';
 import { WisdomCardModal } from '../town/WisdomCardModal';
+import { WardrobeModal } from '../town/WardrobeModal';
 import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
 import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
@@ -27,7 +28,7 @@ import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
-  ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink
+  ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink, Shirt
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -59,7 +60,10 @@ const ACTION_REJECT_MESSAGES = {
   purchase_in_progress: '購買確認中，請稍候再試！',
   quest_expired_refunded: '任務剛結束，系統已自動全額退還金幣！',
   furniture_limit_reached: '小鎮教師擺設數量已達上限！',
-  reconnecting: '3D 多人連線重連中，請稍候幾秒再試！'
+  reconnecting: '3D 多人連線重連中，請稍候幾秒再試！',
+  must_be_at_home: '請回到「學生溫馨的家」內再使用更衣室確定今日穿搭！',
+  outfit_already_committed_today: '今日已完成 1 次穿搭確定，明日台灣時間 00:00 重置！',
+  outfit_not_committed_in_cloud: '雲端穿搭狀態尚未完成確定，請於更衣室再試一次！'
 };
 
 /**
@@ -87,7 +91,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
     authenticateTownEntry,
     townWallet,
     townEntryTicket,
-    sessionGen
+    sessionGen,
+    committedOutfit,
+    committedOutfitCode
   } = useStudent();
 
   const isCloudStudent = Boolean(currentStudent?.student_id && !currentStudent.student_id.startsWith('98'));
@@ -156,6 +162,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
   const [activeDialogueIsTeacher, setActiveDialogueIsTeacher] = useState(false);
   const [activeShopLocationId, setActiveShopLocationId] = useState(null);
   const [isHomeOpen, setIsHomeOpen] = useState(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [isBackpackOpen, setIsBackpackOpen] = useState(false);
   const [isQuestBoardOpen, setIsQuestBoardOpen] = useState(false);
   const [isCompassDrawerOpen, setIsCompassDrawerOpen] = useState(false);
@@ -260,6 +267,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
     sendSceneChange,
     sendSeatClaim,
     sendSeatRelease,
+    sendCommitOutfit,
     issueClassQuest,
     endClassQuest,
     notifyBoughtItem,
@@ -275,6 +283,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
     displayName,
     isTeacherVerified,
     townTicket: townEntryTicket,
+    outfitCode: committedOutfitCode,
     sessionGen,
     onQuestBonusPoints: handleQuestBonusPoints,
     onRoomWalletSync: handleRoomWalletSync,
@@ -295,7 +304,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
   }, [wsStatus, activeSceneId, sendSceneChange]);
 
   const useServerTownWallet = Boolean(isWorkerEnabled && isCloudStudent && townEntryTicket);
-  const displayCoins = useServerTownWallet ? (townWallet?.town_coins ?? 0) : (coins ?? 0);
+  const serverTownCoins = townWallet?.town_coins ?? 0;
+  const displayCoins = coins ?? 0;
   const displayQuestPoints = useServerTownWallet ? (townWallet?.town_quest_points ?? 0) : (questPoints ?? 0);
 
   const handleEnterIndoor = useCallback((indoorWorldId, exitSpawn) => {
@@ -335,6 +345,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);
+      setIsWardrobeOpen(false);
       setActiveSceneId('wutai');
       setSeatedInfo(null);
       sendSceneChange('wutai', ex.x, ex.z, ex.yaw);
@@ -398,6 +409,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
       setIsBackpackOpen(true);
     } else if (propData.specialAction === 'wisdom') {
       setIsWisdomModalOpen(true);
+    } else if (propData.specialAction === 'wardrobe') {
+      setIsWardrobeOpen(true);
     }
     setChalkToast(`${propData.icon || '🏡'} ${isZh ? propData.sentenceZh : propData.sentenceEn}`);
     setTimeout(() => setChalkToast(null), 3800);
@@ -518,6 +531,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
         joystickRef={joystickRef}
         remotePlayers={remotePlayers}
         myQuestStatus={myQuestStatus}
+        avatarOutfit={committedOutfit}
         isZh={isZh}
         placedFurniture={furniture}
         teacherBuildProp={isTeacherVerified ? teacherBuildProp : null}
@@ -587,17 +601,30 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
                 </button>
               )}
               {isHomeIndoor && (
-                <button
-                  onClick={() => {
-                    setHomeInitialRoomId('living_room');
-                    setIsHomeOpen(true);
-                  }}
-                  className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-lime-600/85 hover:bg-lime-500 text-white text-xs font-black backdrop-blur-md border border-lime-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                  title={isZh ? '切換為 2D 溫馨房間與方位小挑戰' : 'Open 2D Room View & Quiz'}
-                >
-                  <MapIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isZh ? '2D 房間' : '2D Rooms'}</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      soundEngine.click();
+                      setIsWardrobeOpen(true);
+                    }}
+                    className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white text-xs font-black backdrop-blur-md border border-sky-300/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                    title={isZh ? '家中互動更衣室（3D 試穿 & 確定今日穿搭）' : 'Home Wardrobe (3D Mirror & Daily Outfit)'}
+                  >
+                    <Shirt className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isZh ? '更衣室' : 'Wardrobe'}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setHomeInitialRoomId('living_room');
+                      setIsHomeOpen(true);
+                    }}
+                    className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-lime-600/85 hover:bg-lime-500 text-white text-xs font-black backdrop-blur-md border border-lime-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                    title={isZh ? '切換為 2D 溫馨房間與方位小挑戰' : 'Open 2D Room View & Quiz'}
+                  >
+                    <MapIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isZh ? '2D 房間' : '2D Rooms'}</span>
+                  </button>
+                </>
               )}
             </>
           )}
@@ -716,10 +743,22 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
                 +{questAllowance}
               </span>
             )}
-            <span className="flex items-center gap-1 text-amber-300">
+            <span
+              className="flex items-center gap-1 text-amber-300"
+              title={isZh ? '個人宇宙金幣（日常採購存入 2D+3D 共用背包）' : 'Personal Coins (Shared 2D+3D Backpack)'}
+            >
               <Coins className="w-3.5 h-3.5" />
               {displayCoins}
             </span>
+            {useServerTownWallet && (
+              <span
+                className="hidden md:flex items-center gap-0.5 text-indigo-300 border-l border-white/20 pl-1.5"
+                title={isZh ? '3D 官方課堂錢包（限課堂任務使用）' : '3D Official Quest Wallet'}
+              >
+                <span>🏛️</span>
+                {serverTownCoins}
+              </span>
+            )}
             <span className="flex items-center gap-1 text-emerald-300">
               <Trophy className="w-3.5 h-3.5" />
               {displayQuestPoints}
@@ -1371,6 +1410,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
           initialRoomId={homeInitialRoomId}
           onClose={() => setIsHomeOpen(false)}
           onQuestProgress={handleQuestProgress}
+          onOutfitCommitted={(_, code) => sendCommitOutfit(code)}
           onSwitchTo3DHome={(roomId) => {
             setIsHomeOpen(false);
             if (!isHomeIndoor) {
@@ -1380,6 +1420,13 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
               setTimeout(() => setTeleportRequest({ roomId, ts: Date.now() }), 320);
             }
           }}
+        />
+      )}
+
+      {isHomeIndoor && isWardrobeOpen && (
+        <WardrobeModal
+          onClose={() => setIsWardrobeOpen(false)}
+          onOutfitCommitted={(_, code) => sendCommitOutfit(code)}
         />
       )}
 
@@ -1394,7 +1441,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
           myQuestStatus={myQuestStatus}
           questAllowance={questAllowance}
           serverCoinsQuestMode={useServerTownWallet}
-          coinsOverride={useServerTownWallet ? displayCoins : null}
+          coinsOverride={useServerTownWallet ? serverTownCoins : null}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
           onPurchaseSuccess={async (item, meta) => {

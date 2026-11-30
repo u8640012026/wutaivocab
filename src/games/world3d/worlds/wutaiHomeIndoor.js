@@ -146,6 +146,17 @@ export const WUTAI_HOME_INDOOR = {
       sentenceEn: 'Where is the box? It is under the bed in the bedroom!',
       sentenceZh: '盒子在臥室床底下！'
     },
+    {
+      id: 'bedroom_wardrobe',
+      roomId: 'bedroom',
+      pos: [-9.8, 1.45, -2.4],
+      nameZh: '魔法更衣鏡',
+      nameEn: 'Magic Wardrobe',
+      icon: '🪞',
+      specialAction: 'wardrobe',
+      sentenceEn: 'Let us try on our favorite outfit in the magic wardrobe!',
+      sentenceZh: '在臥室更衣鏡前試穿並確定今日穿搭吧！'
+    },
     // Kitchen & Dining
     {
       id: 'kitchen_dining_table',

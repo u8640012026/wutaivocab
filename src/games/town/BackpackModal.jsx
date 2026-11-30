@@ -42,18 +42,19 @@ export const BackpackModal = ({ onClose }) => {
       : groupedItems.filter(it => it.category === activeCategory);
   }, [groupedItems, activeCategory]);
 
-  const handleUseItem = async (item, index) => {
+  const handleUseItem = async (item) => {
     soundEngine.correct();
+    if (item.nameEn) speakEnglish(item.nameEn);
 
     // 依類別給予不同趣味反饋
     if (item.category === 'food') {
-      setUseToast(`😋 你品嘗了香甜的「${item.nameZh}」！充滿了精神與活力！`);
+      setUseToast(isZh ? `😋 你品嘗了香甜的「${item.nameZh}」！充滿了精神與活力！` : `😋 You enjoyed "${item.nameEn}"! Full of energy!`);
     } else if (item.category === 'clothing' || item.category === 'special') {
-      setUseToast(`✨ 你佩戴上了「${item.nameZh}」！整個人神采奕奕，散發魯凱勇士風采！`);
+      setUseToast(isZh ? `✨ 你佩戴上了「${item.nameZh}」！整個人神采奕奕，散發魯凱勇士風采！` : `✨ Equipped "${item.nameEn}"! Looking heroic!`);
     } else if (item.category === 'stationery') {
-      setUseToast(`📝 你使用「${item.nameZh}」寫下了一句漂亮的英文！`);
+      setUseToast(isZh ? `📝 你使用「${item.nameZh}」寫下了一句漂亮的英文！` : `📝 You wrote a great English sentence with "${item.nameEn}"!`);
     } else {
-      setUseToast(`🎫 你拿出了「${item.nameZh}」！隨時準備好出發探險！`);
+      setUseToast(isZh ? `🎫 你拿出了「${item.nameZh}」！隨時準備好出發探險！` : `🎫 Ready to explore with "${item.nameEn}"!`);
     }
 
     setTimeout(() => setUseToast(null), 3000);
@@ -88,7 +89,7 @@ export const BackpackModal = ({ onClose }) => {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-heading font-black text-white">
-                  {isZh ? '學生溫馨的家 • 探險個人背包' : 'Explorer Backpack'}
+                  {isZh ? '2D+3D 共用背包 • 探險倉庫' : 'Shared 2D+3D Explorer Backpack'}
                 </h3>
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-lime-500 text-white shadow-sm">
                   {isZh ? `共 ${items.length} 件（${groupedItems.length} 款）` : `${items.length} items`}
@@ -103,7 +104,7 @@ export const BackpackModal = ({ onClose }) => {
           <button
             onClick={onClose}
             className="relative z-10 w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center transition-colors cursor-pointer border border-white/20"
-            title="關閉背包"
+            title={isZh ? '關閉背包' : 'Close Backpack'}
           >
             <X className="w-4 h-4" />
           </button>
@@ -181,7 +182,7 @@ export const BackpackModal = ({ onClose }) => {
                         {item.nameEn}
                       </span>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                        {item.description}
+                        {isZh ? item.description : (item.descriptionEn || item.description)}
                       </p>
                     </div>
                   </div>

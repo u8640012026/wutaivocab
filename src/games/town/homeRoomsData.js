@@ -181,6 +181,18 @@ export const HOME_ROOMS = [
         sentenceEn: 'Where is the red pen? It is in the box under the bed!',
         sentenceZh: '紅筆在哪裡？它在床底下的盒子裡！',
         actionType: 'speak'
+      },
+      {
+        id: 'bedroom_wardrobe',
+        nameZh: '魔法更衣鏡',
+        nameEn: 'Magic Wardrobe',
+        icon: '🪞',
+        pos2d: { left: 47, top: 12, width: 16, height: 28 },
+        prepositionEn: 'by the wall',
+        prepositionZh: '在牆邊',
+        sentenceEn: 'Look in the mirror! Let us try on our outfits in the wardrobe.',
+        sentenceZh: '照照更衣鏡！一起試穿並確定今日穿搭吧！',
+        actionType: 'wardrobe'
       }
     ],
     challenges: [

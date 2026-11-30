@@ -229,4 +229,49 @@ assert.ok(avatarBuilderSrc.includes('NearestFilter') && avatarBuilderSrc.include
 const remoteSrc = fs.readFileSync(path.join(root, 'src/games/world3d/remotePlayers3D.js'), 'utf8');
 assert.ok(remoteSrc.includes('createPaperDollAvatar') && canvas3dSrc.includes('createPaperDollAvatar'), 'World3DCanvas and remotePlayers3D must share createPaperDollAvatar');
 
-console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B 3D visuals & Paper-Doll Avatar, and Worker DO contract passed!');
+// 9. Batch 3C Verification: Shared 2D+3D Backpack, Home Wardrobe, Compact Outfit Code, & Daily Commit Lock
+for (const b of avatarCatMod.AVATAR_BODIES) {
+  for (const h of avatarCatMod.AVATAR_HAIRS) {
+    const sample = {
+      body: b.id,
+      skin: avatarCatMod.AVATAR_SKINS[2].id,
+      hair: h.id,
+      hairColor: avatarCatMod.AVATAR_HAIR_COLORS[1].id,
+      top: avatarCatMod.AVATAR_TOPS[avatarCatMod.AVATAR_TOPS.length - 1].id,
+      bottom: avatarCatMod.AVATAR_BOTTOMS[avatarCatMod.AVATAR_BOTTOMS.length - 1].id
+    };
+    const code = avatarCatMod.encodeCompactOutfit(sample);
+    assert.ok(avatarCatMod.isValidCompactOutfitCode(code), `Compact code ${code} must pass validation`);
+    assert.deepEqual(avatarCatMod.decodeCompactOutfit(code), sample, `Compact roundtrip failed for ${code}`);
+  }
+}
+assert.match(avatarCatMod.getTaipeiDateStr(), /^\d{4}-\d{2}-\d{2}$/, 'getTaipeiDateStr must return YYYY-MM-DD');
+
+const punkTarget = avatarCatMod.findUnlockTarget({ unlockType: 'hair', targetId: 'hair_punk' });
+assert.ok(punkTarget && punkTarget.recipe.length === 1, 'findUnlockTarget must resolve hair_punk');
+const shortCraft = avatarCatMod.consumeRecipeItemsFromInventory(punkTarget.recipe, [{ id: 'apple_item', count: 5 }]);
+assert.equal(shortCraft.ok, false, 'consumeRecipeItemsFromInventory must fail when items insufficient');
+const okCraft = avatarCatMod.consumeRecipeItemsFromInventory(punkTarget.recipe, [
+  { id: 'apple_item', count: 6 },
+  { id: 'apple_item' },
+  { id: 'apple_item', count: 5 },
+  { id: 'milk_item' }
+]);
+assert.equal(okCraft.ok, true, 'consumeRecipeItemsFromInventory must succeed across mixed stacked/unstacked items');
+assert.equal(avatarCatMod.getInventoryQuantityMap(okCraft.nextInventory).get('apple_item'), 2, 'Should leave exactly 2 apples');
+assert.equal(avatarCatMod.getInventoryQuantityMap(okCraft.nextInventory).get('milk_item'), 1, 'Should preserve unrelated items');
+
+const wardrobeSrc = fs.readFileSync(path.join(root, 'src/games/town/WardrobeModal.jsx'), 'utf8');
+assert.ok(
+  wardrobeSrc.includes('useI18n') && wardrobeSrc.includes('dark:') && wardrobeSrc.includes('createPaperDollAvatar') && wardrobeSrc.includes('animatePaperDollLimbs'),
+  'WardrobeModal must implement i18n, dark mode, and 3D walking avatar preview'
+);
+const homeSceneSrc = fs.readFileSync(path.join(root, 'src/games/town/HomeScene.jsx'), 'utf8');
+assert.ok(homeSceneSrc.includes('WardrobeModal') && homeRoomsMod.HOME_ROOMS.some((r) => r.objects.some((o) => o.actionType === 'wardrobe')), '2D HomeScene must integrate WardrobeModal');
+assert.ok(homeIndoorMod.WUTAI_HOME_INDOOR.interactiveProps.some((p) => p.specialAction === 'wardrobe'), '3D Home indoor must have wardrobe prop');
+assert.ok(town3dSrc.includes('isHomeIndoor && isWardrobeOpen') && town3dSrc.includes('avatarOutfit={committedOutfit}') && town3dSrc.includes('sendCommitOutfit'), 'WutaiTown3DGame must restrict WardrobeModal to Home and sync committed outfit');
+assert.ok(shopSrc.includes('isServerQuestCoinsEligible') && shopSrc.includes('purchaseShopItem'), 'ShopModal must separate 3D quest wallet from shared 2D+3D personal coin purchases');
+assert.ok(workerSrc.includes('daily_outfit_commits') && workerSrc.includes('commit_outfit') && workerSrc.includes('must_be_at_home') && workerSrc.includes('outfit_already_committed_today'), 'Worker DO must enforce home-only commit_outfit and daily Taipei lock');
+assert.ok(sqlSrc.includes('wutai_unlock_avatar_part') && sqlSrc.includes('wutai_commit_daily_outfit') && sqlSrc.includes('wutai_get_student_committed_outfit') && sqlSrc.includes("'_avatar_wardrobe'"), 'SQL must enforce atomic wardrobe unlock, daily commit lock, and protect _avatar_wardrobe');
+
+console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B/3C 3D visuals, Avatar, Shared Backpack, Home Wardrobe & Daily Commit contract passed!');

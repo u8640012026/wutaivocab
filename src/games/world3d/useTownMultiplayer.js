@@ -24,6 +24,7 @@ export function useTownMultiplayer({
   displayName,
   isTeacherVerified,
   townTicket = '',
+  outfitCode = '',
   sessionGen = 0,
   onQuestBonusPoints,
   onRoomWalletSync,
@@ -58,6 +59,8 @@ export function useTownMultiplayer({
 
   const displayNameRef = useRef(displayName);
   displayNameRef.current = displayName;
+  const outfitCodeRef = useRef(outfitCode);
+  outfitCodeRef.current = outfitCode;
   const activeQuestRef = useRef(activeQuest);
   activeQuestRef.current = activeQuest;
   const callbacksRef = useRef({ onQuestBonusPoints, onRoomWalletSync, onKickedOut, onSeatDenied, onActionRejected });
@@ -108,6 +111,7 @@ export function useTownMultiplayer({
       const params = new URLSearchParams({
         studentId: String(studentId || '999999'),
         name: String(displayNameRef.current || '探索者'),
+        ...(outfitCodeRef.current ? { outfit: String(outfitCodeRef.current) } : {}),
         ...(token ? { teacherToken: token } : {}),
         ...(townTicket ? { townTicket: String(townTicket) } : {}),
         ...(queueTicketRef.current ? { queueTicket: queueTicketRef.current } : {})
@@ -443,6 +447,11 @@ export function useTownMultiplayer({
     sendPacket({ type: 'seat_release' });
   }, [sendPacket]);
 
+  const sendCommitOutfit = useCallback((nextOutfitCode) => {
+    if (!nextOutfitCode) return false;
+    return sendPacket({ type: 'commit_outfit', outfitCode: String(nextOutfitCode) });
+  }, [sendPacket]);
+
   const issueClassQuest = useCallback((template = CLASS_QUEST_TEMPLATES[0], withAllowance = true) => {
     const sent = sendPacket({
       type: 'quest_issue',
@@ -649,6 +658,7 @@ export function useTownMultiplayer({
     sendSceneChange,
     sendSeatClaim,
     sendSeatRelease,
+    sendCommitOutfit,
     issueClassQuest,
     endClassQuest,
     notifyBoughtItem,

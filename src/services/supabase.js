@@ -897,7 +897,7 @@ export const fetchStudentProfile = async (studentId) => {
             : ((Array.isArray(localProfile?.semester_history) && localProfile.semester_history.length > 0) ? localProfile.semester_history : (syncProfile?.semester_history || []))),
         inventory: isCloudArchived
           ? []
-          : ((Array.isArray(spData?.inventory) && spData.inventory.length > 0)
+          : (spData && Array.isArray(spData.inventory)
             ? spData.inventory
             : ((Array.isArray(localProfile?.inventory) && localProfile.inventory.length > 0) ? localProfile.inventory : (syncProfile?.inventory || []))),
         daily_quest: mergedDailyQuest,
@@ -1122,6 +1122,76 @@ export const updateStudentDailyQuest = async (studentId, dailyQuestData) => {
   };
 
   return await upsertStudentProfile(updated);
+};
+
+/**
+ * 家中更衣室：原子消耗背包道具並永久解鎖指定造型單品或主題套裝
+ */
+export const unlockAvatarPartInCloud = async (studentId, unlockType, targetId) => {
+  const sid = String(studentId || '').trim();
+  if (!/^\d{6}$/.test(sid) || sid === '980000' || sid === '980001') {
+    return { ok: false, error: 'Invalid student_id' };
+  }
+  const { data, error } = await supabase.rpc('wutai_unlock_avatar_part', {
+    p_student_id: sid,
+    p_unlock_type: String(unlockType || ''),
+    p_target_id: String(targetId || '')
+  });
+  if (error) {
+    return { ok: false, error: error.message || '解鎖同步失敗' };
+  }
+  if (!data?.ok) {
+    return data || { ok: false, error: '解鎖失敗' };
+  }
+  const existingLocal = getLocalStudentProfile(sid);
+  if (existingLocal) {
+    const nextLocal = {
+      ...existingLocal,
+      inventory: Array.isArray(data.inventory) ? data.inventory : existingLocal.inventory,
+      daily_quest: {
+        ...(existingLocal.daily_quest || {}),
+        _avatar_wardrobe: data.wardrobe || existingLocal.daily_quest?._avatar_wardrobe
+      },
+      updated_at: new Date().toISOString()
+    };
+    setLocalStudentProfile(sid, nextLocal);
+    syncProfileToLeaderboard(nextLocal).catch(() => {});
+  }
+  return data;
+};
+
+/**
+ * 家中更衣室：每日台灣時間 00:00 重置 1 次「確定今日穿搭」並寫入雲端
+ */
+export const commitDailyOutfitInCloud = async (studentId, outfitCode) => {
+  const sid = String(studentId || '').trim();
+  if (!/^\d{6}$/.test(sid) || sid === '980000' || sid === '980001') {
+    return { ok: false, error: 'Invalid student_id' };
+  }
+  const { data, error } = await supabase.rpc('wutai_commit_daily_outfit', {
+    p_student_id: sid,
+    p_outfit_code: String(outfitCode || '')
+  });
+  if (error) {
+    return { ok: false, error: error.message || '穿搭同步失敗' };
+  }
+  if (!data?.ok) {
+    return data || { ok: false, error: '今日已確定穿搭或造型未解鎖' };
+  }
+  const existingLocal = getLocalStudentProfile(sid);
+  if (existingLocal) {
+    const nextLocal = {
+      ...existingLocal,
+      daily_quest: {
+        ...(existingLocal.daily_quest || {}),
+        _avatar_wardrobe: data.wardrobe || existingLocal.daily_quest?._avatar_wardrobe
+      },
+      updated_at: new Date().toISOString()
+    };
+    setLocalStudentProfile(sid, nextLocal);
+    syncProfileToLeaderboard(nextLocal).catch(() => {});
+  }
+  return data;
 };
 
 /**
