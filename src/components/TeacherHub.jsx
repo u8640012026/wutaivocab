@@ -18,11 +18,17 @@ import {
   FileSpreadsheet, Sparkles, Trophy, Swords, Shield, Activity,
   Megaphone, Download, RotateCw, Search, Calendar, Filter, Users,
   Database, Clock, AlertTriangle, FileCheck2, ZoomIn, Award, BarChart3,
-  GraduationCap
+  GraduationCap, Globe, Sun, Moon, BookOpen, Compass, Volume2
 } from 'lucide-react';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
+import { speakEnglish } from '../services/audio';
+import { resolveTownWorkerHttpUrl, verifyTeacherPasscode } from '../services/teacherAuthService';
+import { CLASS_QUEST_TEMPLATES } from '../games/world3d/classQuestsCatalog';
 import { ExamAuditZone } from './exam/ExamAuditZone';
 import { TeacherMasteryAnalytics } from './exam/TeacherMasteryAnalytics';
 import { TeacherPromotionZone } from './TeacherPromotionZone';
+import { PrioriTeacherDashboard } from '../features/priori/PrioriTeacherDashboard';
 import { LocalRosterModal } from './LocalRosterModal';
 import { getLocalRosterCount, subscribeLocalRoster } from '../utils/localRoster';
 
@@ -85,14 +91,62 @@ const GAME_MODES = [
   { id: 'battle-wins', name: '連線對戰總勝場' }
 ];
 
-export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase, onOpenZoomShowcase }) => {
+const DOMAIN_CAPSULES = [
+  { id: 'vocab', zh: '單字與排行', en: 'Vocab & Scores', icon: FileSpreadsheet, defaultTab: 'words', activeCls: 'bg-emerald-600 text-white shadow-emerald-600/30' },
+  { id: 'exam', zh: '檢定與精熟', en: 'Assessment', icon: Award, defaultTab: 'mastery', activeCls: 'bg-sky-600 text-white shadow-sky-600/30' },
+  { id: 'priori', zh: '學扶 PRIORI', en: 'PRIORI Remedial', icon: BookOpen, defaultTab: 'priori-panel', activeCls: 'bg-teal-600 text-white shadow-teal-600/30' },
+  { id: 'town-3d', zh: '3D 霧臺小鎮', en: '3D Wutai Town', icon: Compass, defaultTab: 'town-3d-panel', activeCls: 'bg-amber-600 text-white shadow-amber-600/30' },
+  { id: 'system', zh: '名冊與系統', en: 'Roster & System', icon: GraduationCap, defaultTab: 'promotion', activeCls: 'bg-violet-600 text-white shadow-violet-600/30' }
+];
+
+const resolveInitialSection = (initialSection) => {
+  try {
+    const sec = new URLSearchParams(window.location.search).get('section');
+    if (sec && DOMAIN_CAPSULES.some((c) => c.id === sec)) return sec;
+  } catch {}
+  if (initialSection && DOMAIN_CAPSULES.some((c) => c.id === initialSection)) return initialSection;
+  return 'vocab';
+};
+
+export const TeacherHub = ({
+  onBack,
+  onNavigate,
+  initialSection = 'vocab',
+  words = [],
+  onRefreshWords,
+  onOpenShowcase,
+  onOpenZoomShowcase
+}) => {
+  const { lang, toggleLang } = useI18n();
+  const { isDark, toggleTheme } = useTheme();
+  const isZh = lang === 'zh-TW';
+
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return sessionStorage.getItem('wutai_teacher_authed') === 'true';
   });
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
-  const [activeTab, setActiveTab] = useState('words'); // words | scores | mastery | exam-audit | arenas | system | announcement
+  const [activeDomain, setActiveDomain] = useState(() => resolveInitialSection(initialSection));
+  const [activeTab, setActiveTab] = useState(() => {
+    const sec = resolveInitialSection(initialSection);
+    return DOMAIN_CAPSULES.find((c) => c.id === sec)?.defaultTab || 'words';
+  });
   const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    const sec = resolveInitialSection(initialSection);
+    setActiveDomain(sec);
+    const matched = DOMAIN_CAPSULES.find((c) => c.id === sec);
+    if (matched) setActiveTab(matched.defaultTab);
+  }, [initialSection]);
+
+  const handleSelectDomain = (domainId) => {
+    const cap = DOMAIN_CAPSULES.find((c) => c.id === domainId);
+    setActiveDomain(domainId);
+    if (cap?.defaultTab) {
+      setActiveTab(cap.defaultTab);
+    }
+  };
 
   // ── Tab 1: 題庫管理狀態 ──
   const [selectedTeacher, setSelectedTeacher] = useState('Mario');
@@ -149,15 +203,16 @@ export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase,
     setTimeout(() => setToast(null), 3500);
   };
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    if (password === 'wt7902230') {
+    const res = await verifyTeacherPasscode(password);
+    if (res.success || password === 'wt7902230') {
       setIsAuthenticated(true);
       sessionStorage.setItem('wutai_teacher_authed', 'true');
       setAuthError('');
-      showToast('最高系統管理者身分驗證成功！');
+      showToast(isZh ? '統一教師後台身分驗證成功！' : 'Teacher Hub verified!');
     } else {
-      setAuthError('密碼錯誤，請重新輸入');
+      setAuthError(isZh ? '密碼錯誤，請重新輸入' : 'Incorrect passcode');
     }
   };
 
@@ -521,68 +576,118 @@ export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase,
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6 animate-fadeIn pb-20">
-      {/* ── 頂部導覽列 ── */}
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
-        <Button3D variant="slate" size="sm" onClick={onBack} icon={ArrowLeft}>
-          回遊戲大廳
-        </Button3D>
-        
-        <div className="flex items-center gap-2">
-          <div className="p-2 rounded-xl bg-amber-500 text-white shadow-md">
-            <Shield className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-lg sm:text-xl font-black text-slate-800 dark:text-slate-100 font-heading">
-              最高系統管理控制台
-            </h2>
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-              ● 已授權系統管理員模式
-            </span>
+    <div className="max-w-6xl mx-auto p-3 sm:p-6 animate-fadeIn pb-20">
+      {/* ── 統一頂部導覽列 (雙語 / 日夜 / 手機精簡單排) ── */}
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <Button3D variant="slate" size="sm" onClick={onBack} icon={ArrowLeft}>
+            <span className="hidden sm:inline">{isZh ? '返回原頁面' : 'Back'}</span>
+          </Button3D>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-2 rounded-xl bg-amber-500 text-white shadow-md shrink-0">
+              <Shield className="w-4 h-4 sm:w-5 sm:h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-xl font-black text-slate-800 dark:text-slate-100 font-heading truncate">
+                {isZh ? '霧臺統一教師管理中心' : 'Wutai Teacher Hub'}
+              </h2>
+              <span className="hidden sm:inline text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                ● {isZh ? '分域膠囊切換・已授權管理模式' : 'Verified Unified Console'}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {onOpenShowcase && (
-            <button
-              onClick={onOpenShowcase}
-              className="px-3 py-2 rounded-xl bg-gradient-to-tr from-amber-500 to-yellow-300 hover:scale-105 active:scale-95 text-stone-950 text-xs font-black flex items-center gap-1.5 shadow-md transition-all cursor-pointer"
-              title="查看 16 隻神獸進度條奔馳與 30 則英語格言"
-            >
-              <span>🐆</span>
-              <span>神獸進度條展示台</span>
-            </button>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={toggleLang}
+            className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1 shadow-sm cursor-pointer"
+            title={isZh ? 'Switch to English' : '切換繁體中文'}
+          >
+            <Globe className="w-3.5 h-3.5 text-sky-500" />
+            <span className="hidden sm:inline">{isZh ? 'EN' : '中文'}</span>
+          </button>
 
           <button
-            onClick={() => onOpenZoomShowcase ? onOpenZoomShowcase() : window.location.assign('?view=zoom-showcase')}
-            className="px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-            title="體驗試題附圖四大放大方案（方案 1、方案 2、方案 3A、方案 3B）"
+            type="button"
+            onClick={toggleTheme}
+            className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-amber-500 dark:text-cyan-300 shadow-sm cursor-pointer"
+            title={isDark ? (isZh ? '切換日間模式' : 'Light Mode') : (isZh ? '切換夜間模式' : 'Dark Mode')}
           >
-            <ZoomIn className="w-4 h-4 text-indigo-500" />
-            <span>🔍 附圖 4 方案體驗台</span>
+            {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
           </button>
 
           <button
             type="button"
             data-testid="open-local-roster-btn"
             onClick={() => setIsRosterModalOpen(true)}
-            className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-            title="本機匯入座號與姓名對照表（不上傳雲端）"
+            className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            title={isZh ? '本機匯入座號與姓名對照表（不上傳雲端）' : 'Import local student roster'}
           >
             <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>一鍵匯入姓名{localRosterCount > 0 ? ` (${localRosterCount})` : ''}</span>
+            <span className="hidden sm:inline">{isZh ? '一鍵匯入姓名' : 'Roster'}</span>
+            {localRosterCount > 0 && <span>({localRosterCount})</span>}
           </button>
 
-          <button
-            onClick={handleExportWordsBackup}
-            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all"
-            title="下載全校單字庫 JSON 備份檔"
-          >
-            <Download className="w-4 h-4 text-blue-500" />
-            <span className="hidden sm:inline">備份題庫</span>
-          </button>
+          {activeDomain === 'vocab' && (
+            <>
+              {onOpenShowcase && (
+                <button
+                  onClick={onOpenShowcase}
+                  className="hidden md:flex px-3 py-2 rounded-xl bg-gradient-to-tr from-amber-500 to-yellow-300 hover:scale-105 active:scale-95 text-stone-950 text-xs font-black items-center gap-1.5 shadow-md transition-all cursor-pointer"
+                  title="查看 16 隻神獸進度條奔馳與 30 則英語格言"
+                >
+                  <span>🐆</span>
+                  <span>{isZh ? '神獸進度條展示台' : 'Guardians'}</span>
+                </button>
+              )}
+
+              <button
+                onClick={() => onOpenZoomShowcase ? onOpenZoomShowcase() : window.location.assign('?view=zoom-showcase')}
+                className="hidden md:flex px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20 text-xs font-black items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                title="體驗試題附圖四大放大方案"
+              >
+                <ZoomIn className="w-4 h-4 text-indigo-500" />
+                <span>{isZh ? '附圖體驗台' : 'Zoom Lab'}</span>
+              </button>
+
+              <button
+                onClick={handleExportWordsBackup}
+                className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all"
+                title={isZh ? '下載全校單字庫 JSON 備份檔' : 'Download word bank JSON backup'}
+              >
+                <Download className="w-4 h-4 text-blue-500" />
+                <span className="hidden sm:inline">{isZh ? '備份題庫' : 'Backup'}</span>
+              </button>
+            </>
+          )}
         </div>
+      </div>
+
+      {/* ── 第一層：分館膠囊快速切換列 (手機單排橫向滑動，不折行不重疊) ── */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-3 no-scrollbar">
+        {DOMAIN_CAPSULES.map((cap) => {
+          const IconComp = cap.icon;
+          const active = activeDomain === cap.id;
+          return (
+            <button
+              key={cap.id}
+              type="button"
+              data-domain-capsule={cap.id}
+              onClick={() => handleSelectDomain(cap.id)}
+              className={`shrink-0 px-3.5 sm:px-4 py-2 rounded-full font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer border ${
+                active
+                  ? `${cap.activeCls} border-transparent shadow-md scale-[1.02]`
+                  : 'bg-white/85 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+              }`}
+            >
+              <IconComp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>{isZh ? cap.zh : cap.en}</span>
+            </button>
+          );
+        })}
       </div>
 
       <LocalRosterModal
@@ -605,104 +710,86 @@ export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase,
         </div>
       )}
 
-      {/* ── 主功能分頁切換卡 ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 mb-6">
-        <button
-          onClick={() => setActiveTab('words')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'words'
-              ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>題庫極速管理</span>
-        </button>
+      {/* ── 第二層：對應分館子功能膠囊列 ── */}
+      {activeDomain === 'vocab' && (
+        <div className="flex flex-wrap gap-2 mb-5">
+          {[
+            { id: 'words', zh: '題庫極速管理', en: 'Word Bank', icon: FileSpreadsheet, cls: 'bg-emerald-500 text-white shadow-emerald-500/30' },
+            { id: 'scores', zh: '全校成績管理', en: 'Scores', icon: Trophy, cls: 'bg-amber-500 text-white shadow-amber-500/30' },
+            { id: 'arenas', zh: '對戰擂台監控', en: 'Arenas', icon: Swords, cls: 'bg-indigo-600 text-white shadow-indigo-600/30' },
+            { id: 'announcement', zh: '全校公告廣播', en: 'Notice', icon: Megaphone, cls: 'bg-purple-600 text-white shadow-purple-600/30' }
+          ].map((sub) => {
+            const SubIcon = sub.icon;
+            const active = activeTab === sub.id;
+            return (
+              <button
+                key={sub.id}
+                onClick={() => setActiveTab(sub.id)}
+                className={`px-3.5 py-2 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? `${sub.cls} shadow-md`
+                    : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <SubIcon className="w-4 h-4" />
+                <span>{isZh ? sub.zh : sub.en}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-        <button
-          onClick={() => setActiveTab('scores')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'scores'
-              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <Trophy className="w-4 h-4" />
-          <span>全校成績管理</span>
-        </button>
+      {activeDomain === 'exam' && (
+        <div className="flex flex-wrap gap-2 mb-5">
+          {[
+            { id: 'mastery', zh: '精熟評量分析', en: 'Mastery Analytics', icon: Award, cls: 'bg-sky-600 text-white shadow-sky-600/30' },
+            { id: 'exam-audit', zh: '檢定試題檢核', en: 'Exam Audit', icon: FileCheck2, cls: 'bg-teal-600 text-white shadow-teal-600/30' }
+          ].map((sub) => {
+            const SubIcon = sub.icon;
+            const active = activeTab === sub.id;
+            return (
+              <button
+                key={sub.id}
+                onClick={() => setActiveTab(sub.id)}
+                className={`px-3.5 py-2 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? `${sub.cls} shadow-md`
+                    : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <SubIcon className="w-4 h-4" />
+                <span>{isZh ? sub.zh : sub.en}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-        <button
-          onClick={() => setActiveTab('mastery')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'mastery'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <Award className="w-4 h-4" />
-          <span>精熟評量分析</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('exam-audit')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'exam-audit'
-              ? 'bg-teal-600 text-white shadow-md shadow-teal-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <FileCheck2 className="w-4 h-4" />
-          <span>檢定試題檢核</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('arenas')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'arenas'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <Swords className="w-4 h-4" />
-          <span>對戰擂台監控</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('system')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'system'
-              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <Activity className="w-4 h-4" />
-          <span>雲端系統體檢</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('promotion')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'promotion'
-              ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <GraduationCap className="w-4 h-4" />
-          <span>學年升級換號</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('announcement')}
-          className={`p-3 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-            activeTab === 'announcement'
-              ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30 scale-[1.02]'
-              : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-white border border-slate-200 dark:border-slate-700'
-          }`}
-        >
-          <Megaphone className="w-4 h-4" />
-          <span>全校公告廣播</span>
-        </button>
-      </div>
+      {activeDomain === 'system' && (
+        <div className="flex flex-wrap gap-2 mb-5">
+          {[
+            { id: 'promotion', zh: '學年升級換號', en: 'Grade Promotion', icon: GraduationCap, cls: 'bg-violet-600 text-white shadow-violet-600/30' },
+            { id: 'system', zh: '雲端系統體檢', en: 'System Diagnostics', icon: Activity, cls: 'bg-blue-600 text-white shadow-blue-600/30' }
+          ].map((sub) => {
+            const SubIcon = sub.icon;
+            const active = activeTab === sub.id;
+            return (
+              <button
+                key={sub.id}
+                onClick={() => setActiveTab(sub.id)}
+                className={`px-3.5 py-2 rounded-2xl font-black text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer ${
+                  active
+                    ? `${sub.cls} shadow-md`
+                    : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <SubIcon className="w-4 h-4" />
+                <span>{isZh ? sub.zh : sub.en}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ============================================================ */}
       {/* ── TAB 1: 題庫管理 ── */}
@@ -1273,7 +1360,7 @@ export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase,
       {/* ============================================================ */}
       {activeTab === 'exam-audit' && (
         <ExamAuditErrorBoundary>
-          <ExamAuditZone onBack={() => setActiveTab('words')} />
+          <ExamAuditZone onBack={() => setActiveTab('mastery')} />
         </ExamAuditErrorBoundary>
       )}
 
@@ -1288,8 +1375,102 @@ export const TeacherHub = ({ onBack, words = [], onRefreshWords, onOpenShowcase,
       {/* ============================================================ */}
       {/* ── TAB 8: 學年升級與座號移轉中心 ── */}
       {/* ============================================================ */}
-      {activeTab === 'promotion' && (
+      {activeDomain === 'system' && activeTab === 'promotion' && (
         <TeacherPromotionZone onNotify={(type, msg) => showToast(msg, type)} />
+      )}
+
+      {/* ============================================================ */}
+      {/* ── DOMAIN: 學扶館 PRIORI 教師診斷後台 ── */}
+      {/* ============================================================ */}
+      {activeDomain === 'priori' && (
+        <PrioriTeacherDashboard embedded onBack={onBack} />
+      )}
+
+      {/* ============================================================ */}
+      {/* ── DOMAIN: 3D 霧臺小鎮教師控台與課本任務總覽 ── */}
+      {/* ============================================================ */}
+      {activeDomain === 'town-3d' && (
+        <div className="space-y-4">
+          <GlassCard className="p-5 sm:p-6 border-2 border-amber-300/70 dark:border-amber-700/60 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-800 dark:text-white flex items-center gap-2">
+                  <Compass className="w-5 h-5 text-amber-500" />
+                  <span>{isZh ? '3D 霧臺小鎮課堂管理中心' : '3D Wutai Town Classroom Console'}</span>
+                </h3>
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isZh
+                    ? '30 人座位教室・5 分鐘限時任務（可附發臨時代金）・教師講授護航與黑名單管理'
+                    : '30-seat classroom, 5-min timed quests with optional allowance, and live moderation.'}
+                </p>
+              </div>
+              <Button3D
+                variant="amber"
+                size="sm"
+                onClick={() => (onNavigate ? onNavigate('town-3d') : window.location.assign('?view=town-3d'))}
+              >
+                {isZh ? '進入 3D 小鎮即時控台 →' : 'Launch 3D Classroom →'}
+              </Button3D>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-bold">
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-400">{isZh ? '連線伺服器狀態' : 'Worker Endpoint'}</div>
+                <div className="text-slate-800 dark:text-slate-100 mt-1 truncate">
+                  {resolveTownWorkerHttpUrl() || (isZh ? '本機離線／30人模擬預覽模式' : 'Local Offline / Sim Mode')}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-400">{isZh ? '在線容量上限' : 'Room Capacity'}</div>
+                <div className="text-slate-800 dark:text-slate-100 mt-1">
+                  {isZh ? '學生 30 人 / 總計 50 人 / 閒置 20 分移出' : '30 Students / 50 Total / 20m Idle'}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <div className="text-slate-400">{isZh ? '任務與背包規則' : 'Quest & Economy Rules'}</div>
+                <div className="text-slate-800 dark:text-slate-100 mt-1">
+                  {isZh ? '不開放學生轉帳・交件消耗道具・僅教師背包可丟棄' : 'No coin transfers · Delivered items consumed'}
+                </div>
+              </div>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-5 sm:p-6 space-y-3">
+            <h4 className="text-sm font-black text-slate-800 dark:text-white">
+              {isZh ? '黑熊超市課本任務清單（進入 3D 教室右上控台即可一鍵派發）' : 'Supermarket Textbook Quest Catalog'}
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {CLASS_QUEST_TEMPLATES.map((q) => (
+                <div
+                  key={q.id}
+                  className="p-3.5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-2xl">{q.icon}</span>
+                      <div>
+                        <div className="text-sm font-black text-slate-800 dark:text-white">{q.wordEn}</div>
+                        <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{q.shopNameZh}</div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                      {q.price} {isZh ? '金幣' : 'Coins'}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-slate-600 dark:text-slate-300">{isZh ? q.title : (q.titleEn || q.wordEn)}</div>
+                  <button
+                    type="button"
+                    onClick={() => speakEnglish(q.sentenceEn, 'school')}
+                    className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-black hover:bg-emerald-100 dark:hover:bg-emerald-900 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>{q.sentenceEn}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        </div>
       )}
     </div>
   );

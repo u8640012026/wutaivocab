@@ -101,7 +101,7 @@ function formatDuration(seconds) {
   return mins > 0 ? `${mins} 分 ${secs} 秒` : `${secs} 秒`;
 }
 
-export function PrioriPracticeHub({ onBack, initialPaperId = null }) {
+export function PrioriPracticeHub({ onBack, initialPaperId = null, onOpenTeacherHub = null }) {
   const { currentStudent, isLoggedIn, openModal, logoutStudent } = useStudent();
   const { isDark } = useTheme();
   const { t, lang } = useI18n();
@@ -1041,7 +1041,11 @@ export function PrioriPracticeHub({ onBack, initialPaperId = null }) {
                 type="button"
                 onClick={() => {
                   stopSpeech();
-                  setViewMode('teacher');
+                  if (onOpenTeacherHub) {
+                    onOpenTeacherHub();
+                  } else {
+                    setViewMode('teacher');
+                  }
                 }}
                 className="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-xs font-black flex items-center gap-1 hover:bg-amber-100 transition cursor-pointer"
               >

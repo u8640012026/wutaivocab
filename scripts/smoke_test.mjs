@@ -529,15 +529,20 @@ async function run() {
   await new Promise(r => setTimeout(r, 500));
   const auditTabClicked = await client.evaluate(`
     (() => {
-      const btns = Array.from(document.querySelectorAll('button'));
-      const btn = btns.find(b => b.innerText && b.innerText.includes('檢定試題檢核'));
-      if (btn) {
-        btn.click();
-        return true;
-      }
-      return false;
+      const domainBtn = document.querySelector('[data-domain-capsule="exam"]');
+      if (domainBtn) domainBtn.click();
+      return new Promise((resolve) => setTimeout(() => {
+        const btns = Array.from(document.querySelectorAll('button'));
+        const btn = btns.find(b => b.innerText && (b.innerText.includes('檢定試題檢核') || b.innerText.includes('Exam Audit')));
+        if (btn) {
+          btn.click();
+          resolve(true);
+          return;
+        }
+        resolve(false);
+      }, 180));
     })()
-  `);
+  `, true);
   await new Promise(r => setTimeout(r, 600));
   const auditZoneRendered = await client.evaluate(`
     (() => {
@@ -560,11 +565,15 @@ async function run() {
   // ── 教師台學年升級與座號移轉中心驗測 (TeacherPromotionZone) ──
   const promoTabClicked = await client.evaluate(`
     (() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('學年升級換號'));
-      if (btn) { btn.click(); return true; }
-      return false;
+      const domainBtn = document.querySelector('[data-domain-capsule="system"]');
+      if (domainBtn) domainBtn.click();
+      return new Promise((resolve) => setTimeout(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('學年升級換號') || (b.innerText || '').includes('Grade Promotion'));
+        if (btn) { btn.click(); resolve(true); return; }
+        resolve(false);
+      }, 180));
     })()
-  `);
+  `, true);
   await new Promise(r => setTimeout(r, 600));
   const promoZoneCheck = await client.evaluate(`
     (() => {

@@ -120,10 +120,11 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
-**2026-11-30 霧臺小鎮 3D 30 座位教室擴建、教師一般登入 (`98`) 與 30/50 人連線架構 (`?view=town-3d`) ＋ 封測強固修正**
-- **30 座位教室與 iPad 效能優化 (`wutaiSchoolIndoor.js` / `classroomBuilders3D.js` / `remotePlayers3D.js` / `World3DCanvas.jsx`)**：教室擴建至 `20m × 18m`、配置 `6 × 5 = 30 組` 課桌椅並改用 `THREE.InstancedMesh`（合計 6 次 Draw Calls）支援 `instanceId` 點擊入座與座位互斥（含 `seat_denied` 即時起身防呆）；觸控裝置渲染 `pixelRatio` 上限鎖定 `1.5`；30 位遠端同學共用低模幾何體、假陰影貼片與快取頭頂徽章。
-- **教師一般登入身分 (`98`) 隔離與防污染 (`studentIdHelper.js` / `StudentContext.jsx` / `HonorSubmissionCard.jsx` / `teacherAuthService.js`)**：`教師 (98)` 帳號全面採本機裝置獨立儲存 (`wutai_teacher_profile`) 不覆寫共用雲端列、並於 `HonorSubmissionCard.jsx` 強制排除一般成績榜上傳；生產環境停用 `?townHttp`/`?townWs` 網址覆寫參數；`wrangler` Worker 僅於 `DEV_ALLOW_DEFAULT_AUTH=true` 時允許預設開發密碼，正式機須設環境密鑰且預設相容日期升至 `2026-04-07`。
-- **Cloudflare Worker + Durable Objects 排隊保留、Alarm 清理與任務同步 (`workers/wutai-town-do/` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`)**：採用 WebSocket Hibernation API (`ctx.acceptWebSocket`) 與 SQLite；修復 `waiting_queue` 競爭條件（`reserved_until` 30 秒保留名額並於 `/ws/town` 核銷）、同座號切換權限時重算人數、統一寫回 `lastActiveAt` 與教師「講授不踢出 (`lecture_mode`)」開關、Alarm 精準對齊任務到期日並清掉徽章與 24h 舊紀錄；前端修正 `selfIdRef` 與 `bought_item` 同步使買完立即顯示交件鈕、並將 callback/顯示名改存 ref 避免購買加扣款觸發 WebSocket 重連重置位置；Worker 尚未部署至雲端（待本機 `wrangler login` 後設定 Secret 與 `wrangler deploy`，並設定 `VITE_TOWN_3D_WS_URL`）。
+**2026-11-30 統一教師管理膠囊後台、3D 頭頂立體 `!`/`★`、任務臨時代金與 3D 全介面雙語化**
+- **統一教師管理中心 (`TeacherHub.jsx` / `App.jsx` / `PrioriPracticeHub.jsx` / `PrioriTeacherDashboard.jsx` / `Lobby.jsx`)**：將原先分散之單字後台、學扶 PRIORI 診斷台與 3D 小鎮管理整併為單一響應式「雙層頂端膠囊切換後台」（`單字與排行`｜`檢定與精熟`｜`學扶 PRIORI`｜`3D 霧臺小鎮`｜`名冊與系統`），依進入頁面情境自動開啟對應分頁，並恢復單字大廳 `Lobby`（整治頁標題膠囊連點 5 下）與榮譽榜手機端隱藏觸發入口，同時保留 3D 課堂內免重載浮動控台（附「完整後台」直達鈕）。
+- **任務臨時代金、交件消耗道具與教師限定背包丟棄 (`workers/wutai-town-do/` / `useTownMultiplayer.js` / `ShopModal.jsx` / `BackpackModal.jsx`)**：教師派發 5 分鐘任務時預設附發「課堂任務專用臨時代金」（不寫入 Supabase 真實 `coins` 以防 `Math.max` 永久回升或挪作他用），逾時自動失效；完成回教室交件即消耗該筆任務物件，一般學生與訪客背包鎖定只增不丟棄，僅教師 (`98` 或已驗證教師會話) 顯示單筆丟棄清理鈕。
+- **3D 頭頂立體旋轉 `!`/`★` 標記與全 3D 雙語／手機自適應 (`questMarker3D.js` / `remotePlayers3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx` / `Town3DDialogueHud.jsx`)**：移除頭頂文字徽章物品圖示，改以全域共用幾何體／材質在角色頭頂掛載緩慢自轉微跳的**紅色立體感嘆號 `!`**（任務進行中）與**金色立體五角星 `★`**（已購得待交件），交件後隱藏；全 3D HUD、NPC 標籤、對話框、商店與背包全面接入 `useI18n()` 並強化寫入 `AGENTS.md` 第 8 條。
+- **30 座位教室、教師 `98` 隔離與 Cloudflare Worker DO 封測強固**：維持 `20m × 18m` 30 座位 `InstancedMesh` 教室、`98` 本機獨立儲存 (`wutai_teacher_profile`) 與榜單排除、`waiting_queue` 30s 保留核銷、Alarm 對齊清理與講授不踢出模式；Worker 尚待本機 `wrangler login` 後設密鑰與 `wrangler deploy` 上線。
 
 **2026-11-27 霧臺小鎮 3D 沉浸式體驗原型 (`?view=town-3d`) ＋ 霧臺國小真實 3D 教室 (`wutai_school_indoor`)**
 - **資料驅動 3D 世界架構 (`src/games/world3d/`)**：基於專案既有 `three` 建立 `wutaiWorld.js`（9 大地標座標、風格與道路資料包）、`townBuilders3D.js`（低模山林／石板廣場／9 座地標建築／人物動態／日夜燈光連動 `ThemeContext`）與 `World3DCanvas.jsx`（支援第三人稱追隨與 `V` 鍵切換第一人稱、WASD／觸控虛擬搖桿／點擊地面或地標自動走過去、對話過肩特寫運鏡、懸浮雙語標籤與小地圖雷達）。

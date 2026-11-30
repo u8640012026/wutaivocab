@@ -156,7 +156,7 @@ function summarizeQuestionText(q, maxLen = 24) {
   return raw.length > maxLen ? `${raw.slice(0, maxLen)}…` : raw;
 }
 
-export function PrioriTeacherDashboard({ onBack }) {
+export function PrioriTeacherDashboard({ onBack, embedded = false }) {
   const [teacherSession, setTeacherSession] = useState(() => getPrioriTeacherSession());
   const sessionEpochRef = useRef(0);
   const isAuthed = Boolean(teacherSession);
@@ -950,17 +950,19 @@ export function PrioriTeacherDashboard({ onBack }) {
   // ── 密碼驗證登入畫面 ──
   if (!isAuthed) {
     return (
-      <div className="relative z-10 flex-1 w-full max-w-md mx-auto px-4 py-10 flex flex-col justify-center animate-fadeIn">
+      <div className={`relative z-10 flex-1 w-full max-w-md mx-auto px-4 ${embedded ? 'py-4' : 'py-10'} flex flex-col justify-center animate-fadeIn`}>
         <div className="rounded-3xl bg-white/95 dark:bg-slate-900/95 border-2 border-teal-300 dark:border-teal-700 p-6 sm:p-7 shadow-2xl space-y-5">
           <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onBack}
-              className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-black text-xs flex items-center gap-1 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>返回練習館</span>
-            </button>
+            {!embedded && onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-black text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>返回練習館</span>
+              </button>
+            ) : <span />}
             <LilyEmblem className="w-8 h-8 text-teal-700 dark:text-teal-300" />
           </div>
 
@@ -1025,18 +1027,20 @@ export function PrioriTeacherDashboard({ onBack }) {
 
   return (
     <>
-      <div className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 animate-fadeIn print:hidden">
+      <div className={`relative z-10 flex-1 w-full max-w-6xl mx-auto ${embedded ? 'px-0 py-1' : 'px-3 sm:px-6 py-4 sm:py-6'} space-y-4 animate-fadeIn print:hidden`}>
         {/* 頂部導覽列 */}
         <header className="rounded-3xl bg-white/95 dark:bg-slate-900/95 border-2 border-teal-200/80 dark:border-teal-800/70 p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={onBack}
-              className="px-3 py-2 rounded-2xl bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-black text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>返回練習館</span>
-            </button>
+            {!embedded && onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-3 py-2 rounded-2xl bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-black text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>返回練習館</span>
+              </button>
+            )}
             <div>
               <h1 className="text-base sm:text-xl font-black text-teal-900 dark:text-teal-100 flex items-center gap-2">
                 <BarChart3 className="w-5 h-5 text-teal-700 dark:text-teal-300" />

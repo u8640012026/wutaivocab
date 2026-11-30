@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useI18n } from '../../context/I18nContext';
 import { getDialogueTreeForLocation } from '../town/townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import { CinemaTheaterModal } from '../town/CinemaTheaterModal';
@@ -23,6 +24,8 @@ export const Town3DDialogueHud = ({
   onTeacherBonusClaimed,
   onDialogueComplete
 }) => {
+  const { lang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const tree = useMemo(() => {
     return getDialogueTreeForLocation(location?.id, {
       isTeacherActive: isVisitingTeacher,
@@ -191,7 +194,7 @@ export const Town3DDialogueHud = ({
                   className="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95"
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>商店</span>
+                  <span>{isZh ? '商店' : 'Shop'}</span>
                 </button>
               )}
               {location.id === 'cinema' && (
@@ -205,7 +208,7 @@ export const Town3DDialogueHud = ({
                   className="px-2.5 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95"
                 >
                   <Film className="w-3.5 h-3.5 text-yellow-300" />
-                  <span>時刻表</span>
+                  <span>{isZh ? '時刻表' : 'Showtimes'}</span>
                 </button>
               )}
               {location.hasQuests && (
@@ -214,21 +217,21 @@ export const Town3DDialogueHud = ({
                   className="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95"
                 >
                   <ScrollText className="w-3.5 h-3.5" />
-                  <span>任務欄</span>
+                  <span>{isZh ? '任務欄' : 'Quests'}</span>
                 </button>
               )}
               <button
                 onClick={() => speakEnglish(currentNode.en, activeVoicePersonaKey)}
                 className="px-2.5 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 border border-emerald-400/40 text-xs font-black flex items-center gap-1 cursor-pointer active:scale-95"
-                title="重聽英語發音"
+                title={isZh ? '重聽英語發音' : 'Replay Audio'}
               >
                 <Volume2 className="w-3.5 h-3.5" />
-                <span>朗讀</span>
+                <span>{isZh ? '朗讀' : 'Speak'}</span>
               </button>
               <button
                 onClick={handleClose}
                 className="p-1.5 rounded-xl bg-white/10 hover:bg-rose-500/80 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                title="結束對話繼續探索"
+                title={isZh ? '結束對話繼續探索' : 'Close Dialogue'}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -248,7 +251,7 @@ export const Town3DDialogueHud = ({
                   className="text-[11px] font-bold text-slate-400 hover:text-white flex items-center gap-0.5 shrink-0 cursor-pointer"
                 >
                   <EyeOff className="w-3 h-3" />
-                  <span>隱藏</span>
+                  <span>{isZh ? '隱藏' : 'Hide'}</span>
                 </button>
               </div>
             ) : (
@@ -257,7 +260,7 @@ export const Town3DDialogueHud = ({
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:underline cursor-pointer"
               >
                 <Eye className="w-3 h-3" />
-                <span>查看中文翻譯</span>
+                <span>{isZh ? '查看中文翻譯' : 'Show Translation'}</span>
               </button>
             )}
           </div>
@@ -267,13 +270,13 @@ export const Town3DDialogueHud = ({
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] font-black text-emerald-300 flex items-center gap-1">
                 <MessageSquare className="w-3.5 h-3.5" />
-                <span>選擇你的英語回應：</span>
+                <span>{isZh ? '選擇你的英語回應：' : 'Choose your response:'}</span>
               </span>
               <button
                 onClick={() => setShowChineseOptions((prev) => !prev)}
                 className="text-[11px] font-bold text-slate-300 hover:text-amber-300 cursor-pointer"
               >
-                {showChineseOptions ? '隱藏中文提示' : '💡 選項中文提示'}
+                {showChineseOptions ? (isZh ? '隱藏中文提示' : 'Hide Hints') : (isZh ? '💡 選項中文提示' : '💡 Hints')}
               </button>
             </div>
 

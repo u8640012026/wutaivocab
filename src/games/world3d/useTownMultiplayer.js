@@ -54,10 +54,15 @@ export function useTownMultiplayer({
 
   const displayNameRef = useRef(displayName);
   displayNameRef.current = displayName;
+  const activeQuestRef = useRef(activeQuest);
+  activeQuestRef.current = activeQuest;
   const callbacksRef = useRef({ onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected });
   callbacksRef.current = { onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected };
 
   const remotePlayers = isSim30Active ? simPlayers : livePlayers;
+  const questAllowance = activeQuest && myQuestStatus === 'accepted'
+    ? (Number(activeQuest.allowanceCoins) || 0)
+    : 0;
 
   // Live 1s countdown for active 5-minute broadcast quest
   useEffect(() => {
@@ -168,7 +173,11 @@ export function useTownMultiplayer({
         } else if (msg.type === 'quest_submit_ack') {
           setMyQuestStatus('completed');
           if (!msg.alreadyCompleted && msg.bonusPoints) {
-            callbacksRef.current.onQuestBonusPoints?.(msg.bonusPoints);
+            const curQ = activeQuestRef.current;
+            callbacksRef.current.onQuestBonusPoints?.(msg.bonusPoints, {
+              questId: msg.questId || curQ?.id || null,
+              targetItemId: curQ?.targetItemId || null
+            });
           }
         } else if (msg.type === 'action_rejected') {
           callbacksRef.current.onActionRejected?.(msg.reason);
@@ -362,10 +371,11 @@ export function useTownMultiplayer({
     sendPacket({ type: 'seat_release' });
   }, [sendPacket]);
 
-  const issueClassQuest = useCallback((template = CLASS_QUEST_TEMPLATES[0]) => {
+  const issueClassQuest = useCallback((template = CLASS_QUEST_TEMPLATES[0], withAllowance = true) => {
     const sent = sendPacket({
       type: 'quest_issue',
-      templateId: template.id
+      templateId: template.id,
+      withAllowance: Boolean(withAllowance)
     });
     if (!sent) {
       if (wsUrl) {
@@ -380,6 +390,7 @@ export function useTownMultiplayer({
         targetItemId: template.targetItemId,
         targetShopId: template.shopId,
         sentenceEn: template.sentenceEn,
+        allowanceCoins: withAllowance ? (Number(template.price) || 0) : 0,
         icon: template.icon,
         shopCoords: template.shopCoords,
         issuedBy: displayNameRef.current,
@@ -425,7 +436,10 @@ export function useTownMultiplayer({
       }
       if (myQuestStatus === 'bought_item' || myQuestStatus === 'bought_apple') {
         setMyQuestStatus('completed');
-        callbacksRef.current.onQuestBonusPoints?.(5);
+        callbacksRef.current.onQuestBonusPoints?.(5, {
+          questId: activeQuest.id,
+          targetItemId: activeQuest.targetItemId
+        });
       }
     }
   }, [sendPacket, activeQuest, myQuestStatus, wsUrl]);
@@ -501,6 +515,7 @@ export function useTownMultiplayer({
     furniture,
     activeQuest,
     questSecondsLeft,
+    questAllowance,
     myQuestStatus,
     lockClass,
     lectureMode,

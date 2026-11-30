@@ -33,38 +33,50 @@ const SHOP_ZONES = {
 
 const QUEST_CATALOG = {
   quest_supermarket_apple: {
+    templateId: 'quest_supermarket_apple',
     targetItemId: 'apple_item',
     targetShopId: 'supermarket',
+    price: 10,
     title: '去黑熊超市買 1 顆「香甜紅蘋果 (Red Apple)」回教室！',
     sentenceEn: 'I want a red apple, please.'
   },
   quest_supermarket_banana: {
+    templateId: 'quest_supermarket_banana',
     targetItemId: 'banana_item',
     targetShopId: 'supermarket',
+    price: 10,
     title: '去黑熊超市買 1 根「熟甜香蕉 (Banana)」回教室！',
     sentenceEn: 'May I have a yellow banana, please?'
   },
   quest_supermarket_milk: {
+    templateId: 'quest_supermarket_milk',
     targetItemId: 'milk_item',
     targetShopId: 'supermarket',
+    price: 20,
     title: '去黑熊超市買 1 瓶「純淨冰牛奶 (Cold Milk)」回教室！',
     sentenceEn: 'I would like some cold milk, please.'
   },
   quest_supermarket_juice: {
+    templateId: 'quest_supermarket_juice',
     targetItemId: 'juice_item',
     targetShopId: 'supermarket',
+    price: 25,
     title: '去黑熊超市買 1 杯「鮮榨柳橙汁 (Orange Juice)」回教室！',
     sentenceEn: 'One orange juice, please. Thank you!'
   },
   quest_supermarket_sandwich: {
+    templateId: 'quest_supermarket_sandwich',
     targetItemId: 'sandwich_item',
     targetShopId: 'supermarket',
+    price: 30,
     title: '去黑熊超市買 1 份「總匯三明治 (Sandwich)」回教室！',
     sentenceEn: 'I want a sandwich for lunch, please.'
   },
   quest_supermarket_pizza: {
+    templateId: 'quest_supermarket_pizza',
     targetItemId: 'pizza_item',
     targetShopId: 'supermarket',
+    price: 45,
     title: '去黑熊超市買 1 片「起司披薩 (Pizza Slice)」回教室！',
     sentenceEn: 'Let us share a cheese pizza slice!'
   }
@@ -233,10 +245,12 @@ export class WutaiTownRoom extends DurableObject {
       );
       CREATE TABLE IF NOT EXISTS town_quest (
         id TEXT PRIMARY KEY,
+        template_id TEXT NOT NULL DEFAULT '',
         title TEXT NOT NULL,
         target_item_id TEXT NOT NULL,
         target_shop_id TEXT NOT NULL DEFAULT 'supermarket',
         sentence_en TEXT NOT NULL DEFAULT '',
+        allowance_coins INTEGER NOT NULL DEFAULT 0,
         issued_by TEXT NOT NULL,
         issued_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL,
@@ -273,6 +287,12 @@ export class WutaiTownRoom extends DurableObject {
     try {
       this.ctx.storage.sql.exec('ALTER TABLE waiting_queue ADD COLUMN reserved_until INTEGER NOT NULL DEFAULT 0');
     } catch {}
+    try {
+      this.ctx.storage.sql.exec("ALTER TABLE town_quest ADD COLUMN template_id TEXT NOT NULL DEFAULT ''");
+    } catch {}
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE town_quest ADD COLUMN allowance_coins INTEGER NOT NULL DEFAULT 0');
+    } catch {}
   }
 
   _getFurniture() {
@@ -284,7 +304,7 @@ export class WutaiTownRoom extends DurableObject {
   _getActiveQuest() {
     const now = Date.now();
     const row = this.ctx.storage.sql.exec(
-      'SELECT id, title, target_item_id AS targetItemId, target_shop_id AS targetShopId, sentence_en AS sentenceEn, issued_by AS issuedBy, issued_at AS issuedAt, expires_at AS expiresAt FROM town_quest WHERE active = 1 AND expires_at > ? ORDER BY issued_at DESC LIMIT 1',
+      'SELECT id, template_id AS templateId, title, target_item_id AS targetItemId, target_shop_id AS targetShopId, sentence_en AS sentenceEn, allowance_coins AS allowanceCoins, issued_by AS issuedBy, issued_at AS issuedAt, expires_at AS expiresAt FROM town_quest WHERE active = 1 AND expires_at > ? ORDER BY issued_at DESC LIMIT 1',
       now
     ).toArray()[0];
     return row || null;
@@ -715,15 +735,18 @@ export class WutaiTownRoom extends DurableObject {
       const now = Date.now();
       const questId = `quest_${now}`;
       const expiresAt = now + QUEST_DURATION_MS;
+      const allowanceCoins = msg.withAllowance === false ? 0 : (Number(tpl.price) || 0);
 
       this.ctx.storage.sql.exec('UPDATE town_quest SET active = 0 WHERE active = 1');
       this.ctx.storage.sql.exec(
-        'INSERT INTO town_quest (id, title, target_item_id, target_shop_id, sentence_en, issued_by, issued_at, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        'INSERT INTO town_quest (id, template_id, title, target_item_id, target_shop_id, sentence_en, allowance_coins, issued_by, issued_at, expires_at, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
         questId,
+        tpl.templateId,
         tpl.title,
         tpl.targetItemId,
         tpl.targetShopId,
         tpl.sentenceEn,
+        allowanceCoins,
         att.displayName,
         now,
         expiresAt
@@ -834,7 +857,7 @@ export class WutaiTownRoom extends DurableObject {
       att.questStatus = 'completed';
       att.hasApple = false;
       ws.serializeAttachment(att);
-      ws.send(JSON.stringify({ type: 'quest_submit_ack', alreadyCompleted: false, bonusPoints: 5 }));
+      ws.send(JSON.stringify({ type: 'quest_submit_ack', alreadyCompleted: false, bonusPoints: 5, questId: activeQuest.id }));
       this._broadcast({ type: 'player_updated', player: att });
       return;
     }

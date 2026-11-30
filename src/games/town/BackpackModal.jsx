@@ -1,28 +1,35 @@
 import React, { useState, useMemo } from 'react';
 import { Button3D } from '../../components/ui/Button3D';
 import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { speakEnglish, soundEngine } from '../../services/audio';
 import { groupInventoryItems } from '../../utils/inventoryHelper';
+import { isTeacherRoleStudent } from '../../utils/studentIdHelper';
+import { isTeacherSessionVerified } from '../../services/teacherAuthService';
 import {
   Package, X, Volume2, Sparkles, Utensils,
-  BookOpen, Ticket, Shield, CheckCircle2, Heart
+  BookOpen, Ticket, Shield, CheckCircle2, Heart, Trash2
 } from 'lucide-react';
 
 const CATEGORY_TABS = [
-  { id: 'all', label: '全部物品' },
-  { id: 'stationery', label: '文具圖書' },
-  { id: 'food', label: '美食點心' },
-  { id: 'ticket', label: '交通車票' },
-  { id: 'clothing', label: '服飾圖騰' },
-  { id: 'special', label: '特殊寶物' }
+  { id: 'all', label: '全部物品', labelEn: 'All' },
+  { id: 'stationery', label: '文具圖書', labelEn: 'Stationery' },
+  { id: 'food', label: '美食點心', labelEn: 'Food' },
+  { id: 'ticket', label: '交通車票', labelEn: 'Tickets' },
+  { id: 'clothing', label: '服飾圖騰', labelEn: 'Clothing' },
+  { id: 'special', label: '特殊寶物', labelEn: 'Special' }
 ];
 
 export const BackpackModal = ({ onClose }) => {
   const { isDark } = useTheme();
+  const { lang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const { currentStudent, inventory, updateInventory } = useStudent();
   const [activeCategory, setActiveCategory] = useState('all');
   const [useToast, setUseToast] = useState(null);
+
+  const canTeacherDiscard = Boolean(isTeacherRoleStudent(currentStudent) || isTeacherSessionVerified());
 
   const items = inventory || [];
   
@@ -52,6 +59,18 @@ export const BackpackModal = ({ onClose }) => {
     setTimeout(() => setUseToast(null), 3000);
   };
 
+  const handleDiscardOne = async (item) => {
+    if (!canTeacherDiscard) return;
+    soundEngine.click();
+    const list = Array.isArray(inventory) ? [...inventory] : [];
+    const idx = list.findIndex((it) => it?.id === item.id);
+    if (idx === -1) return;
+    list.splice(idx, 1);
+    await updateInventory(list);
+    setUseToast(isZh ? `🗑️ 教師已從背包丟棄 1 個「${item.nameZh}」。` : `🗑️ Discarded 1 "${item.nameEn}".`);
+    setTimeout(() => setUseToast(null), 2500);
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-md animate-fadeIn">
       <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-lime-400 dark:border-lime-600 overflow-hidden relative max-h-[85vh] flex flex-col animate-scaleUp">
@@ -69,14 +88,14 @@ export const BackpackModal = ({ onClose }) => {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-heading font-black text-white">
-                  學生溫馨的家 • 探險個人背包
+                  {isZh ? '學生溫馨的家 • 探險個人背包' : 'Explorer Backpack'}
                 </h3>
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-lime-500 text-white shadow-sm">
-                  共 {items.length} 件寶物（摺疊為 {groupedItems.length} 款）
+                  {isZh ? `共 ${items.length} 件（${groupedItems.length} 款）` : `${items.length} items`}
                 </span>
               </div>
               <p className="text-xs font-bold text-emerald-200">
-                持有者：{currentStudent?.nickname || '好學生'} ({currentStudent?.student_id || '訪客'})
+                {isZh ? '持有者：' : 'Owner: '}{currentStudent?.nickname || (isZh ? '好學生' : 'Student')} ({currentStudent?.student_id || (isZh ? '訪客' : 'Guest')})
               </p>
             </div>
           </div>
@@ -113,7 +132,7 @@ export const BackpackModal = ({ onClose }) => {
                   : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
               }`}
             >
-              {tab.label}
+              {isZh ? tab.label : tab.labelEn}
             </button>
           ))}
         </div>
@@ -123,9 +142,9 @@ export const BackpackModal = ({ onClose }) => {
           {filteredItems.length === 0 ? (
             <div className="py-16 text-center text-slate-400 font-bold space-y-2">
               <Package className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600" />
-              <p className="text-sm">這個分類目前空空如也！</p>
+              <p className="text-sm">{isZh ? '這個分類目前空空如也！' : 'No items in this category yet!'}</p>
               <p className="text-xs text-slate-400">
-                快去小鎮上的黑熊超市、雲豹書局或集會所，使用金幣採買精彩的道具吧！
+                {isZh ? '快去小鎮上的黑熊超市、雲豹書局或集會所，使用金幣採買精彩的道具吧！' : 'Visit shops around Wutai Town to collect items!'}
               </p>
             </div>
           ) : (
@@ -167,17 +186,29 @@ export const BackpackModal = ({ onClose }) => {
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between">
+                  <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-mono text-slate-400">
-                      類別: {item.category}{item.count > 1 ? ` • 持有 ${item.count} 件` : ''}
+                      {isZh ? `類別: ${item.category}${item.count > 1 ? ` • 持有 ${item.count} 件` : ''}` : `${item.category}${item.count > 1 ? ` • x${item.count}` : ''}`}
                     </span>
-                    <Button3D
-                      variant="emerald"
-                      size="sm"
-                      onClick={() => handleUseItem(item, idx)}
-                    >
-                      {item.category === 'food' ? '享用美味 🍴' : '佩戴 / 使用 ✨'}
-                    </Button3D>
+                    <div className="flex items-center gap-1.5">
+                      {canTeacherDiscard && (
+                        <button
+                          type="button"
+                          onClick={() => handleDiscardOne(item)}
+                          className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-300 hover:bg-rose-100 cursor-pointer"
+                          title={isZh ? '教師清理：丟棄 1 個此道具' : 'Teacher: Discard 1 item'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <Button3D
+                        variant="emerald"
+                        size="sm"
+                        onClick={() => handleUseItem(item, idx)}
+                      >
+                        {item.category === 'food' ? (isZh ? '享用美味 🍴' : 'Enjoy 🍴') : (isZh ? '佩戴 / 使用 ✨' : 'Use ✨')}
+                      </Button3D>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -188,7 +219,7 @@ export const BackpackModal = ({ onClose }) => {
         {/* 底部按鈕 */}
         <div className="p-3 sm:p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 text-center shrink-0">
           <Button3D variant="slate" size="sm" onClick={onClose} className="w-full sm:w-auto">
-            返回小鎮地圖
+            {isZh ? '返回小鎮地圖' : 'Back to Town'}
           </Button3D>
         </div>
       </div>

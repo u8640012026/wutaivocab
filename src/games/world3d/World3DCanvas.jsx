@@ -11,6 +11,7 @@ import {
 } from './townBuilders3D';
 import { buildClassroomInterior } from './classroomBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
+import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
 
 const toExitSpawn = (b) => ({
@@ -44,6 +45,8 @@ export const World3DCanvas = ({
   seatDeniedSignal = 0,
   joystickRef,
   remotePlayers = [],
+  myQuestStatus = 'none',
+  isZh = true,
   placedFurniture = [],
   teacherBuildProp = null,
   onPlaceFurniture,
@@ -73,6 +76,8 @@ export const World3DCanvas = ({
     isDialogueOpen,
     activeLocationId,
     teacherBuildProp,
+    myQuestStatus,
+    isZh,
     onPlaceFurniture,
     onRemoveFurniture,
     onNearestLocationChange,
@@ -324,7 +329,7 @@ export const World3DCanvas = ({
       });
     }
 
-    // Player Avatar
+    // Player Avatar + Overhead 3D Quest Status Marker (! / ★)
     const playerMesh = createStylizedCharacter({
       bodyColor: 0x059669,
       headColor: 0xfef3c7,
@@ -332,6 +337,8 @@ export const World3DCanvas = ({
       hasHat: true,
       hasBackpack: true
     });
+    const localQuestMarker = createOverheadQuestMarker();
+    playerMesh.add(localQuestMarker.root);
     scene.add(playerMesh);
 
     // Remote Players & Teacher-Placed Furniture Groups
@@ -764,8 +771,9 @@ export const World3DCanvas = ({
         destRing.visible = false;
       }
 
-      // Update player mesh (standing/walking vs seated at desk)
+      // Update player mesh (standing/walking vs seated at desk) & overhead 3D ! / ★ marker
       playerMesh.visible = mode !== 'first';
+      updateOverheadQuestMarker(localQuestMarker, propsRef.current.myQuestStatus, tSec);
       const limbs = playerMesh.userData.limbs;
       if (st.seatedSeat) {
         playerMesh.position.set(st.seatedSeat.position[0], -0.24, st.seatedSeat.position[1]);
@@ -873,12 +881,13 @@ export const World3DCanvas = ({
         }
         st.nearestSeat = closestSeat;
 
+        const zhUi = propsRef.current.isZh !== false;
         if (distToExit <= ex.triggerRadius) {
-          nextNearestAction = { type: 'exit', label: '走出教室回到小鎮' };
+          nextNearestAction = { type: 'exit', label: zhUi ? '走出教室回到小鎮' : 'Exit to Town' };
         } else if (insidePrincipal) {
-          nextNearestAction = { type: 'npc', id: p.cfg.locationId, label: '和 校長 對話' };
+          nextNearestAction = { type: 'npc', id: p.cfg.locationId, label: zhUi ? '和 校長 對話' : 'Talk to Principal' };
         } else if (closestSeat) {
-          nextNearestAction = { type: 'seat', seat: closestSeat, label: `坐下 (${closestSeat.label})` };
+          nextNearestAction = { type: 'seat', seat: closestSeat, label: zhUi ? `坐下 (${closestSeat.label})` : `Sit (${closestSeat.id.replace('desk_', '#')})` };
         }
       } else {
         // Outdoor NPCs & Building triggers
@@ -909,12 +918,14 @@ export const World3DCanvas = ({
         });
 
         if (nearestId) {
+          const zhUi = propsRef.current.isZh !== false;
           const b = worldManifest.buildings.find((item) => item.locationId === nearestId);
           const locMeta = locationsById[nearestId];
+          const locTitle = zhUi ? (locMeta?.nameZh || nearestId) : (locMeta?.nameEn || nearestId);
           if (b?.indoorWorldId) {
-            nextNearestAction = { type: 'enter', building: b, label: `走進 ${locMeta?.nameZh || nearestId}` };
+            nextNearestAction = { type: 'enter', building: b, label: zhUi ? `走進 ${locTitle}` : `Enter ${locTitle}` };
           } else {
-            nextNearestAction = { type: 'npc', id: nearestId, label: `和 ${locMeta?.nameZh || nearestId} 對話` };
+            nextNearestAction = { type: 'npc', id: nearestId, label: zhUi ? `和 ${locTitle} 對話` : `Talk: ${locTitle}` };
           }
         }
 
@@ -976,8 +987,8 @@ export const World3DCanvas = ({
         camLookAtPos.set(px, 1.35, pz);
       }
 
-      // Interpolate 30-player remote avatars
-      remotePool.update(dt, st.x, st.z, worldManifest.sceneType === 'indoor');
+      // Interpolate 30-player remote avatars & overhead quest markers
+      remotePool.update(dt, st.x, st.z, worldManifest.sceneType === 'indoor', tSec);
 
       const camSmooth = mode === 'first' && !inDialogue ? 1 : Math.min(1, dt * 8.5);
       currentCamPos.lerp(camTargetPos, camSmooth);
@@ -1003,16 +1014,17 @@ export const World3DCanvas = ({
           nextLabels.push({ ...payload, x: sx, y: sy });
         };
 
+        const zhUi = propsRef.current.isZh !== false;
         if (worldManifest.sceneType === 'indoor' && indoorCtx) {
           const pPos = indoorCtx.principal.group.position;
           const pDist = Math.hypot(st.x - pPos.x, st.z - pPos.z);
           pushLabel(pPos.x, 2.55, pPos.z, {
             id: indoorCtx.principal.cfg.locationId,
             actionType: 'principal_indoor',
-            nameZh: '校長 (Principal)',
+            nameZh: zhUi ? '校長 (Principal)' : 'Principal',
             avatar: '🏫',
             isNearby: pDist <= indoorCtx.principal.cfg.triggerRadius,
-            actionHint: 'E 對話'
+            actionHint: zhUi ? 'E 對話' : 'E Talk'
           });
 
           const ex = worldManifest.exitDoor;
@@ -1020,10 +1032,10 @@ export const World3DCanvas = ({
           pushLabel(ex.position[0], 2.5, ex.position[1], {
             id: 'exit_door',
             actionType: 'exit_indoor',
-            nameZh: '教室大門',
+            nameZh: zhUi ? '教室大門' : 'Classroom Door',
             avatar: '🚪',
             isNearby: exDist <= ex.triggerRadius,
-            actionHint: 'E 出去'
+            actionHint: zhUi ? 'E 出去' : 'E Exit'
           });
 
           const qw = worldManifest.bulletinBoard;
@@ -1031,7 +1043,7 @@ export const World3DCanvas = ({
             pushLabel(qw.position[0] - 0.3, qw.position[1] + 1.15, qw.position[2], {
               id: 'quest_wall',
               actionType: 'quest_wall',
-              nameZh: '全班任務牆',
+              nameZh: zhUi ? '全班任務牆' : 'Class Quest Wall',
               avatar: '📋',
               isNearby: false
             });
@@ -1045,11 +1057,11 @@ export const World3DCanvas = ({
             pushLabel(nx, 2.75, nz, {
               id: entry.cfg.locationId,
               actionType: entry.cfg.indoorWorldId ? 'enter_indoor' : 'npc',
-              nameZh: locMeta?.nameZh || entry.cfg.locationId,
+              nameZh: zhUi ? (locMeta?.nameZh || entry.cfg.locationId) : (locMeta?.nameEn || entry.cfg.locationId),
               avatar: locMeta?.npcAvatar || '📍',
               isNearby: dist <= entry.cfg.triggerRadius,
               isTeacherHere: entry.isTeacherHere,
-              actionHint: entry.cfg.indoorWorldId ? 'E 進入教室' : 'E 對話'
+              actionHint: entry.cfg.indoorWorldId ? (zhUi ? 'E 進入教室' : 'E Enter') : (zhUi ? 'E 對話' : 'E Talk')
             });
           });
         }

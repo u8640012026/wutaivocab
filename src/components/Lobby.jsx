@@ -4,6 +4,7 @@ import { useStudent } from '../context/StudentContext';
 import { useTheme } from '../context/ThemeContext';
 import { formatStudentBadge } from '../utils/studentIdHelper';
 import { soundEngine } from '../services/audio';
+import { useEasterEgg } from '../hooks/useEasterEgg';
 import { PowerUpCodexModal } from '../games/memory/PowerUpCodexModal';
 import {
   getAvailableSentences,
@@ -200,6 +201,7 @@ export const Lobby = ({
   const { currentStudent, isLoggedIn, openModal } = useStudent();
   const { isDark, toggleTheme, isAuto } = useTheme();
   const [isMuted, setIsMuted] = useState(soundEngine.isMuted);
+  const handleAdminTrigger = useEasterEgg(() => onOpenTeacherHub?.('vocab'), 5, 2000);
 
   // ── 流程步驟：'game' (選遊戲手風琴) | 'scope' (專屬整備選冊/秘境頁) ──
   const [step, setStep] = useState('game');
@@ -920,9 +922,11 @@ export const Lobby = ({
           )}
         </button>
 
-        {/* 置上中：英雄榜 或 整備室標題 (手機版精簡不折行) */}
+        {/* 置上中：英雄榜 或 整備室標題 (手機版精簡不折行，整備室連點5次進教師後台) */}
         {step === 'scope' ? (
-          <div className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1 rounded-2xl border shadow-md transition-colors min-w-0 shrink-0 ${
+          <div
+            onClick={handleAdminTrigger}
+            className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1 rounded-2xl border shadow-md transition-colors min-w-0 shrink-0 cursor-pointer select-none ${
             isDark ? 'bg-slate-900/90 border-white/20 text-white' : 'bg-white border-amber-300/80 text-slate-800 shadow-sm'
           }`}>
             <currentGameObj.iconComp className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />

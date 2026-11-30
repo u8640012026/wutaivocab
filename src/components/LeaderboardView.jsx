@@ -710,11 +710,11 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
           {/* 學期微光標籤 (連續點擊 5 次啟動教師台管理後台) */}
           <div
             onClick={handleTeacherHubEgg}
-            className="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/45 border border-white/15 text-slate-300 hover:text-amber-300 hover:border-amber-400/40 text-xs font-black shadow-inner cursor-pointer select-none transition-colors"
+            className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl bg-black/45 border border-white/15 text-slate-300 hover:text-amber-300 hover:border-amber-400/40 text-[11px] sm:text-xs font-black shadow-inner cursor-pointer select-none transition-colors"
             title="霧臺英語宇宙 • 學期制度 (連點5次教師台)"
           >
             <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="tracking-wide">{semesterDisplayName}</span>
+            <span className="tracking-wide hidden sm:inline">{semesterDisplayName}</span>
           </div>
         </div>
 

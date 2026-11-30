@@ -55,4 +55,23 @@ assert.ok(hookSrc.includes('selfIdRef') && hookSrc.includes('bought_item') && ho
 const authSrc = fs.readFileSync(path.join(root, 'src/services/teacherAuthService.js'), 'utf8');
 assert.ok(authSrc.includes('import.meta.env.DEV'), 'teacherAuthService must only allow URL worker overrides in DEV');
 
+// 5. Verify temporary quest allowance, teacher-only backpack discard, 3D overhead quest markers, and unified TeacherHub capsules
+assert.ok(workerSrc.includes('allowance_coins'), 'Worker DO must persist temporary quest allowanceCoins');
+assert.ok(hookSrc.includes('questAllowance'), 'useTownMultiplayer must compute session-only questAllowance');
+
+const shopSrc = fs.readFileSync(path.join(root, 'src/games/town/ShopModal.jsx'), 'utf8');
+assert.ok(shopSrc.includes('isAllowanceEligible') && shopSrc.includes('questId'), 'ShopModal must cover quest allowance and tag paid quest items');
+
+const backpackSrc = fs.readFileSync(path.join(root, 'src/games/town/BackpackModal.jsx'), 'utf8');
+assert.ok(backpackSrc.includes('canTeacherDiscard'), 'BackpackModal must restrict item discard to teachers');
+
+const town3dSrc = fs.readFileSync(path.join(root, 'src/games/world3d/WutaiTown3DGame.jsx'), 'utf8');
+assert.ok(town3dSrc.includes('useI18n') && town3dSrc.includes('questWithAllowance'), 'WutaiTown3DGame must support i18n and teacher allowance dispatch toggle');
+
+const markerSrc = fs.readFileSync(path.join(root, 'src/games/world3d/questMarker3D.js'), 'utf8');
+assert.ok(markerSrc.includes('createOverheadQuestMarker') && markerSrc.includes('updateOverheadQuestMarker'), 'questMarker3D must provide shared 3D ! and star markers');
+
+const teacherHubSrc = fs.readFileSync(path.join(root, 'src/components/TeacherHub.jsx'), 'utf8');
+assert.ok(teacherHubSrc.includes('DOMAIN_CAPSULES') && teacherHubSrc.includes('PrioriTeacherDashboard'), 'TeacherHub must unify domains with top capsules');
+
 console.log('✓ 30-seat classroom, Teacher role (98), and Cloudflare Worker DO contract passed!');

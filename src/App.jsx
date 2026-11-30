@@ -352,10 +352,36 @@ export function App() {
   }, [settings.selectedUnits, words]);
 
   const [isTeacherAuthOpen, setIsTeacherAuthOpen] = useState(false);
+  const [teacherHubSection, setTeacherHubSection] = useState(() => {
+    try {
+      const sec = new URLSearchParams(window.location.search).get('section');
+      return sec || 'vocab';
+    } catch {
+      return 'vocab';
+    }
+  });
+  const [teacherHubReturnView, setTeacherHubReturnView] = useState('lobby');
+  const currentViewRef = React.useRef(currentView);
+  currentViewRef.current = currentView;
 
-  const handleOpenTeacherHub = () => {
+  const resolveTeacherSectionForView = (viewName) => {
+    if (viewName === 'town-3d' || viewName === 'town') return 'town-3d';
+    if (viewName === 'priori') return 'priori';
+    if (viewName === 'mcq-exam') return 'exam';
+    return 'vocab';
+  };
+
+  const handleOpenTeacherHub = (sectionHint = null) => {
+    const activeView = currentViewRef.current;
+    const resolvedSection = (typeof sectionHint === 'string' && sectionHint)
+      ? sectionHint
+      : resolveTeacherSectionForView(activeView);
+    setTeacherHubSection(resolvedSection);
+    if (activeView && activeView !== 'teacher-hub') {
+      setTeacherHubReturnView(activeView);
+    }
     if (sessionStorage.getItem('wutai_teacher_authed') === 'true') {
-      handleNavigate('teacher-hub');
+      handleNavigate('teacher-hub', resolvedSection !== 'vocab' ? { section: resolvedSection } : null);
     } else {
       setIsTeacherAuthOpen(true);
     }
@@ -587,7 +613,9 @@ export function App() {
           {currentView === 'teacher-hub' && (
             <TeacherHub
               words={words}
-              onBack={() => handleNavigate('lobby')}
+              initialSection={teacherHubSection}
+              onBack={() => handleNavigate(teacherHubReturnView || 'lobby')}
+              onNavigate={handleNavigate}
               onRefreshWords={loadWords}
               onOpenShowcase={() => handleNavigate('preloader-showcase')}
               onOpenZoomShowcase={() => handleNavigate('zoom-showcase')}
@@ -765,6 +793,7 @@ export function App() {
             <PrioriPracticeHub
               initialPaperId={initialPrioriPaper}
               onBack={() => handleNavigate('portal')}
+              onOpenTeacherHub={() => handleOpenTeacherHub('priori')}
             />
           )}
 
@@ -779,6 +808,7 @@ export function App() {
             <WutaiTown3DGame
               onBack={() => handleNavigate('portal')}
               onSwitchTo2D={() => handleNavigate('town')}
+              onOpenTeacherHub={() => handleOpenTeacherHub('town-3d')}
             />
           )}
 
@@ -824,7 +854,7 @@ export function App() {
         onClose={() => setIsTeacherAuthOpen(false)}
         onSuccess={() => {
           setIsTeacherAuthOpen(false);
-          handleNavigate('teacher-hub');
+          handleNavigate('teacher-hub', teacherHubSection && teacherHubSection !== 'vocab' ? { section: teacherHubSection } : null);
         }}
       />
 

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 
 /**
  * Lightweight 30-Player Remote Avatar Pool for Three.js (iPad Safari optimized).
  * - Shares geometries across all 30+ avatars
  * - Uses translucent ground shadow discs instead of dynamic castShadow
- * - Renders nametag + quest badge (🍎 / ✅ / 🏫 老師) via cached CanvasTexture + Sprite
+ * - Renders nametag via cached CanvasTexture + Sprite
+ * - Renders spinning/bobbing shared 3D red (!) and gold (★) quest status markers overhead
  */
 
 const SHARED_GEO = {
@@ -132,7 +134,8 @@ export class RemotePlayerPool {
     sprite.position.set(0, 2.38, 0);
     sprite.scale.set(2.3, 0.52, 1);
 
-    group.add(shadowDisc, leftLeg, rightLeg, torso, leftArm, rightArm, head, eyeL, eyeR, hat, sprite);
+    const questMarker = createOverheadQuestMarker();
+    group.add(shadowDisc, leftLeg, rightLeg, torso, leftArm, rightArm, head, eyeL, eyeR, hat, sprite, questMarker.root);
     group.position.set(player.x || 0, 0, player.z || 0);
     this.root.add(group);
 
@@ -144,6 +147,8 @@ export class RemotePlayerPool {
       sprite,
       spriteMat,
       tex,
+      questMarker,
+      questStatus: player.questStatus || 'none',
       badgeKey: `${player.displayName}|${badgeIcon}|${isTeacher}`,
       targetX: player.x || 0,
       targetZ: player.z || 0,
@@ -154,8 +159,6 @@ export class RemotePlayerPool {
   }
 
   _resolveBadgeIcon(player) {
-    if (player.questStatus === 'completed') return '✅';
-    if (player.questStatus === 'bought_item' || player.questStatus === 'bought_apple' || player.hasApple) return '🛒';
     if (player.isVerifiedTeacher) return '🏫';
     return '';
   }
@@ -178,6 +181,7 @@ export class RemotePlayerPool {
       entry.targetZ = p.z ?? entry.targetZ;
       entry.targetYaw = p.yaw ?? entry.targetYaw;
       entry.seatId = p.seatId || null;
+      entry.questStatus = p.questStatus || 'none';
 
       const badgeIcon = this._resolveBadgeIcon(p);
       const isTeacher = Boolean(p.isVerifiedTeacher);
@@ -206,7 +210,7 @@ export class RemotePlayerPool {
     }
   }
 
-  update(dt, localX, localZ, isIndoor) {
+  update(dt, localX, localZ, isIndoor, timeSec = 0) {
     const maxBadgeDist = isIndoor ? 28 : 22;
     const lerpFactor = Math.min(1, dt * 10);
 
@@ -251,6 +255,7 @@ export class RemotePlayerPool {
 
       const distToLocal = Math.hypot(entry.group.position.x - localX, entry.group.position.z - localZ);
       entry.sprite.visible = distToLocal <= maxBadgeDist;
+      updateOverheadQuestMarker(entry.questMarker, entry.questStatus, timeSec);
     });
   }
 

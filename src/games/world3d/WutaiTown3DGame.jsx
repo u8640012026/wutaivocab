@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { formatStudentDisplayName, isTeacherRoleStudent } from '../../utils/studentIdHelper';
 import { isSuperuserSession, isTeacherSessionVerified } from '../../services/teacherAuthService';
@@ -22,7 +23,7 @@ import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
-  ClipboardList, Clock, Volume2, X
+  ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -53,18 +54,26 @@ const ACTION_REJECT_MESSAGES = {
  * - 5-minute timed class quests (Supermarket textbook items) + Classroom Quest Wall
  * - Verified Teacher controls & Superuser support
  */
-export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
+export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
   const { isDark, toggleTheme } = useTheme();
+  const { lang, toggleLang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const {
     currentStudent,
     coins,
     questPoints,
     inventory,
+    updateInventory,
     updateDailyQuest,
     claimTeacherBonus,
     addCoins,
     addQuestPoints
   } = useStudent();
+
+  const inventoryRef = useRef(inventory);
+  inventoryRef.current = inventory;
+  const updateInventoryRef = useRef(updateInventory);
+  updateInventoryRef.current = updateInventory;
 
   const {
     teacherInfo,
@@ -96,6 +105,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
   const [isTeacherPanelOpen, setIsTeacherPanelOpen] = useState(false);
   const [isQuestWallOpen, setIsQuestWallOpen] = useState(false);
   const [selectedQuestTemplateId, setSelectedQuestTemplateId] = useState(CLASS_QUEST_TEMPLATES[0].id);
+  const [questWithAllowance, setQuestWithAllowance] = useState(true);
   const [teacherBuildProp, setTeacherBuildProp] = useState(null);
 
   const [activeSceneId, setActiveSceneId] = useState('wutai');
@@ -131,14 +141,24 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     return formatStudentDisplayName(currentStudent, 'zh-TW');
   }, [currentStudent]);
 
-  const handleQuestBonusPoints = useCallback((pts) => {
+  const handleQuestBonusPoints = useCallback((pts, questMeta = null) => {
     if (addQuestPoints && pts > 0) {
       addQuestPoints(pts);
     }
+    // If student paid with own coins during this quest, consume 1 matching quest-tagged item upon delivery
+    const inv = Array.isArray(inventoryRef.current) ? [...inventoryRef.current] : [];
+    const targetQId = questMeta?.questId;
+    if (targetQId && inv.length > 0 && updateInventoryRef.current) {
+      const idx = inv.findIndex((it) => it?.questId === targetQId);
+      if (idx !== -1) {
+        inv.splice(idx, 1);
+        updateInventoryRef.current(inv);
+      }
+    }
     soundEngine.win();
-    setChalkToast(`完成 5 分鐘課堂任務！獲得探索積分 +${pts}！`);
+    setChalkToast(isZh ? `完成 5 分鐘課堂任務！獲得探索積分 +${pts}！` : `Quest delivered! +${pts} Quest Points!`);
     setTimeout(() => setChalkToast(null), 4000);
-  }, [addQuestPoints]);
+  }, [addQuestPoints, isZh]);
 
   const handleKickedOut = useCallback((msg) => {
     setKickBanner(msg || '你已被暫時移出 3D 課堂小鎮');
@@ -168,6 +188,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
     furniture,
     activeQuest,
     questSecondsLeft,
+    questAllowance,
     myQuestStatus,
     lockClass,
     lectureMode,
@@ -390,6 +411,8 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         seatDeniedSignal={seatDeniedSignal}
         joystickRef={joystickRef}
         remotePlayers={remotePlayers}
+        myQuestStatus={myQuestStatus}
+        isZh={isZh}
         placedFurniture={furniture}
         teacherBuildProp={isTeacherVerified ? teacherBuildProp : null}
         onPlaceFurniture={placeFurniture}
@@ -408,17 +431,18 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
         <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
           <button
             onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onBack?.(); }}
-            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+            className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+            title={isZh ? '回學習宇宙' : 'Home'}
           >
             <ArrowLeft className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">回學習宇宙</span>
+            <span className="hidden sm:inline">{isZh ? '回學習宇宙' : 'Home'}</span>
           </button>
 
-          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg">
+          <div className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg">
             <span>{isIndoor ? '🏫' : '🏔️'}</span>
-            <span>{isIndoor ? activeWorldManifest.titleZh : '霧臺小鎮 3D'}</span>
+            <span className="hidden xs:inline">{isIndoor ? (isZh ? activeWorldManifest.titleZh : activeWorldManifest.titleEn) : (isZh ? '霧臺小鎮 3D' : 'Wutai 3D')}</span>
             <span
-              title={`學生 ${studentCountInTown}/30・全鎮總人數 ${totalCountInTown}/50`}
+              title={isZh ? `學生 ${studentCountInTown}/30・全鎮總人數 ${totalCountInTown}/50` : `Students ${studentCountInTown}/30 · Total ${totalCountInTown}/50`}
               className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono flex items-center gap-1 ${
                 wsStatus === 'connected'
                   ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/40'
@@ -436,19 +460,19 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             <>
               <button
                 onClick={handleExitIndoor}
-                className="px-2.5 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                title="走出教室回到街道"
+                className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                title={isZh ? '走出教室回到街道' : 'Exit to Street'}
               >
                 <DoorOpen className="w-3.5 h-3.5" />
-                <span>回街道</span>
+                <span className="hidden sm:inline">{isZh ? '回街道' : 'Exit'}</span>
               </button>
               <button
                 onClick={() => setIsQuestWallOpen(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-teal-600/85 hover:bg-teal-500 text-white text-xs font-black backdrop-blur-md border border-teal-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                title="查看教室任務牆（全班即時進度）"
+                className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-teal-600/85 hover:bg-teal-500 text-white text-xs font-black backdrop-blur-md border border-teal-300/40 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                title={isZh ? '查看教室任務牆（全班即時進度）' : 'Class Quest Wall'}
               >
                 <ClipboardList className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">任務牆</span>
+                <span className="hidden sm:inline">{isZh ? '任務牆' : 'Quest Wall'}</span>
               </button>
             </>
           )}
@@ -457,85 +481,94 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             <button
               onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onSwitchTo2D(); }}
               className="hidden md:flex px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-slate-100 text-xs font-black backdrop-blur-md border border-white/20 items-center gap-1 shadow cursor-pointer"
-              title="切換回 2D 全景版小鎮"
+              title={isZh ? '切換回 2D 全景版小鎮' : 'Switch to 2D Town'}
             >
               <MapIcon className="w-3.5 h-3.5 text-sky-300" />
-              <span>2D 版</span>
+              <span>{isZh ? '2D 版' : '2D'}</span>
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 pointer-events-auto flex-wrap justify-end">
+        <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto flex-wrap justify-end">
           {isTeacherVerified ? (
             <button
               onClick={() => setIsTeacherPanelOpen((p) => !p)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
                 isTeacherPanelOpen || teacherBuildProp
                   ? 'bg-amber-500 border-amber-200 text-white'
                   : 'bg-amber-600/85 hover:bg-amber-500 border-amber-300/40 text-white'
               }`}
-              title="教師課堂控台（擺設、5分鐘任務、踢出/鎖定）"
+              title={isZh ? '教師課堂控台（擺設、5分鐘任務、踢出/鎖定）' : 'Teacher Classroom Console'}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isSuperuser ? '超級控台' : '教師控台'}</span>
+              <span className="hidden sm:inline">{isSuperuser ? (isZh ? '超級控台' : 'Super Admin') : (isZh ? '教師控台' : 'Teacher')}</span>
             </button>
           ) : (
             <button
               onClick={() => setIsTeacherAuthOpen(true)}
               className="px-2 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 text-xs font-black backdrop-blur-md border border-amber-400/30 flex items-center gap-1 shadow-lg cursor-pointer"
-              title="輸入教師後台密碼以解鎖教師控台"
+              title={isZh ? '輸入教師後台密碼以解鎖教師控台' : 'Teacher Login'}
             >
               <Lock className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">教師驗證</span>
+              <span className="hidden lg:inline">{isZh ? '教師驗證' : 'Teacher'}</span>
             </button>
           )}
 
           <button
             onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 transition-all ${
+            className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 transition-all ${
               cameraMode === 'first'
                 ? 'bg-sky-500/90 border-sky-200 text-white'
                 : 'bg-slate-900/75 border-white/20 text-white hover:bg-slate-800'
             }`}
-            title="切換第一人稱 / 第三人稱視角 (快捷鍵 V)"
+            title={isZh ? '切換第一人稱 / 第三人稱視角 (快捷鍵 V)' : 'Toggle 1st / 3rd Person View (V)'}
           >
             <Eye className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{cameraMode === 'first' ? '第一視角' : '第三視角'}</span>
+            <span className="hidden sm:inline">{cameraMode === 'first' ? (isZh ? '第一視角' : '1st View') : (isZh ? '第三視角' : '3rd View')}</span>
           </button>
 
           {!isIndoor && (
             <button
               onClick={() => setIsCompassDrawerOpen((prev) => !prev)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-black backdrop-blur-md border border-emerald-300/40 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
-              title="小鎮地標快速導航傳送"
+              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-black backdrop-blur-md border border-emerald-300/40 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+              title={isZh ? '小鎮地標快速導航傳送' : 'Landmark Teleport'}
             >
               <Compass className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">地標傳送</span>
+              <span className="hidden sm:inline">{isZh ? '地標傳送' : 'Map'}</span>
             </button>
           )}
 
           <button
             onClick={() => setIsQuestBoardOpen(true)}
             className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-600/85 hover:bg-indigo-500 text-white text-xs font-black backdrop-blur-md border border-indigo-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
-            title="每日個人探索任務"
+            title={isZh ? '每日個人探索任務' : 'Daily Quests'}
           >
             <ScrollText className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">每日</span>
+            <span className="hidden lg:inline">{isZh ? '每日' : 'Quests'}</span>
           </button>
 
           <button
             onClick={() => setIsBackpackOpen(true)}
             className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black backdrop-blur-md border border-amber-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
-            title="冒險背包"
+            title={isZh ? '冒險背包' : 'Backpack'}
           >
             <Package className="w-3.5 h-3.5" />
             <span className="hidden lg:inline">{inventory?.length || 0}</span>
           </button>
 
           <button
+            onClick={() => { soundEngine.click(); toggleLang(); }}
+            className="p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-sky-300 text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer"
+            title={isZh ? 'Switch to English' : '切換繁體中文'}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isZh ? 'EN' : '中'}</span>
+          </button>
+
+          <button
             onClick={() => { soundEngine.click(); toggleTheme(); }}
             className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
-            title={isDark ? '切換為日間風景' : '切換為星空夜景'}
+            title={isDark ? (isZh ? '切換為日間風景' : 'Day Sky') : (isZh ? '切換為星空夜景' : 'Night Sky')}
           >
             {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </button>
@@ -543,12 +576,21 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           <button
             onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); }}
             className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-200 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
-            title={isTownBgmActive ? '靜音背景音樂' : '播放背景音樂'}
+            title={isTownBgmActive ? (isZh ? '靜音背景音樂' : 'Mute BGM') : (isZh ? '播放背景音樂' : 'Play BGM')}
           >
             {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
           </button>
 
           <div className="hidden xs:flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md border border-white/20 text-xs font-black text-white shadow-lg">
+            {questAllowance > 0 && (
+              <span
+                title={isZh ? '本輪任務專用臨時代金（不影響真實金幣）' : 'Temporary Quest Allowance'}
+                className="flex items-center gap-0.5 text-emerald-300 border-r border-white/20 pr-1.5"
+              >
+                <Ticket className="w-3.5 h-3.5" />
+                +{questAllowance}
+              </span>
+            )}
             <span className="flex items-center gap-1 text-amber-300">
               <Coins className="w-3.5 h-3.5" />
               {coins ?? 0}
@@ -568,8 +610,13 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs sm:text-sm font-black text-amber-300 truncate">
-                {activeQuest.title}
+                {isZh ? activeQuest.title : `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at Bear Supermarket!`}
               </span>
+              {questAllowance > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[10px] font-black">
+                  🎫 {isZh ? `臨時代金 +${questAllowance}` : `Allowance +${questAllowance}`}
+                </span>
+              )}
               <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-black flex items-center gap-1 ${
                 questSecondsLeft <= 60 ? 'bg-rose-500 text-white animate-pulse' : 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
               }`}>
@@ -580,16 +627,20 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             <div className="text-[11px] font-bold text-slate-200 flex items-center gap-2 flex-wrap mt-0.5">
               <span>
                 {myQuestStatus === 'completed'
-                  ? '✅ 已完成本輪 5 分鐘任務！'
+                  ? (isZh ? '✅ 已完成本輪 5 分鐘任務！' : '✅ 5-min class quest completed!')
                   : isBoughtQuestStatus(myQuestStatus)
-                  ? (isIndoor ? '已回教室！點右側按鈕（或回座位）交任務' : '🛒 已買到物品！請於倒數前走回霧臺國小教室交差')
-                  : (isIndoor ? '1. 走出教室 → 2. 於 3D 黑熊超市購買目標物 → 3. 回教室交差' : '請前往「黑熊超市」於 3D 商店購買指定商品')}
+                  ? (isIndoor
+                      ? (isZh ? '已回教室！點右側按鈕交任務' : 'Back in class! Click right button to submit')
+                      : (isZh ? '🛒 已買到物品！請於倒數前走回霧臺國小教室交差' : '🛒 Item bought! Return to classroom before timer ends'))
+                  : (isIndoor
+                      ? (isZh ? '1. 走出教室 → 2. 於 3D 黑熊超市購買目標物 → 3. 回教室交差' : '1. Exit room → 2. Buy item at Bear Supermarket → 3. Return & submit')
+                      : (isZh ? '請前往「黑熊超市」於 3D 商店購買指定商品' : 'Go to Bear Supermarket & buy the target item'))}
               </span>
               {activeQuest.sentenceEn && (
                 <button
                   onClick={() => speakEnglish(activeQuest.sentenceEn, 'school')}
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 text-[10px] cursor-pointer"
-                  title="朗讀課本例句"
+                  title={isZh ? '朗讀課本例句' : 'Speak sentence'}
                 >
                   <Volume2 className="w-3 h-3" />
                   <span>{activeQuest.sentenceEn}</span>
@@ -604,7 +655,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
               className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer animate-pulse"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>交回任務 (+5分)</span>
+              <span>{isZh ? '交回任務 (+5分)' : 'Submit (+5 pts)'}</span>
             </button>
           )}
         </div>
@@ -630,16 +681,34 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           <div className="flex items-center justify-between pb-2 border-b border-white/10">
             <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4" />
-              <span>{isSuperuser ? '超級管理者 3D 控台' : '教師 3D 課堂控台 (已驗證)'}</span>
+              <span>
+                {isSuperuser
+                  ? (isZh ? '超級管理者 3D 控台' : 'Superuser 3D Console')
+                  : (isZh ? '教師 3D 課堂控台 (已驗證)' : 'Verified Teacher 3D Console')}
+              </span>
             </span>
-            <button onClick={() => setIsTeacherPanelOpen(false)} className="text-xs text-slate-400 hover:text-white cursor-pointer">
-              ✕
-            </button>
+            <div className="flex items-center gap-2">
+              {onOpenTeacherHub && (
+                <button
+                  onClick={() => { setIsTeacherPanelOpen(false); onOpenTeacherHub(); }}
+                  className="px-2 py-0.5 rounded-lg bg-indigo-500/30 hover:bg-indigo-500/50 border border-indigo-400/40 text-[10px] font-black text-indigo-200 flex items-center gap-1 cursor-pointer"
+                  title={isZh ? '開啟統一教師後台 (3D 分頁)' : 'Open Unified Teacher Hub'}
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>{isZh ? '完整後台' : 'Full Hub'}</span>
+                </button>
+              )}
+              <button onClick={() => setIsTeacherPanelOpen(false)} className="text-xs text-slate-400 hover:text-white cursor-pointer">
+                ✕
+              </button>
+            </div>
           </div>
 
           {/* 1. 5-Minute Supermarket Textbook Quest Dispatch */}
           <div className="space-y-1.5">
-            <div className="text-[11px] font-black text-slate-300">1. 派發 5 分鐘限時任務（全場廣播）</div>
+            <div className="text-[11px] font-black text-slate-300">
+              {isZh ? '1. 派發 5 分鐘限時任務（全場廣播）' : '1. Dispatch 5-Min Class Quest'}
+            </div>
             <select
               value={selectedQuestTemplateId}
               onChange={(e) => setSelectedQuestTemplateId(e.target.value)}
@@ -647,26 +716,37 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
             >
               {CLASS_QUEST_TEMPLATES.map((q) => (
                 <option key={q.id} value={q.id}>
-                  {q.icon} {q.wordEn}（{q.price} 金幣）
+                  {q.icon} {q.wordEn}（{q.price} {isZh ? '金幣' : 'Coins'}）
                 </option>
               ))}
             </select>
+            <label className="flex items-center gap-2 px-1 text-[11px] font-bold text-emerald-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={questWithAllowance}
+                onChange={(e) => setQuestWithAllowance(e.target.checked)}
+                className="accent-emerald-500 rounded cursor-pointer"
+              />
+              <span>
+                {isZh ? '附發本輪任務臨時代金（0 元體驗不扣學生金幣）' : 'Grant Temp Allowance (0 personal coins)'}
+              </span>
+            </label>
             <div className="flex gap-1.5">
               <button
                 onClick={() => {
                   const tpl = CLASS_QUEST_TEMPLATES.find((q) => q.id === selectedQuestTemplateId) || CLASS_QUEST_TEMPLATES[0];
-                  issueClassQuest(tpl);
+                  issueClassQuest(tpl, questWithAllowance);
                 }}
                 className="flex-1 py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer active:scale-95"
               >
-                ⏱️ 派發 5 分鐘任務
+                {isZh ? '⏱️ 派發 5 分鐘任務' : '⏱️ Issue 5m Quest'}
               </button>
               {activeQuest && (
                 <button
                   onClick={endClassQuest}
                   className="py-2 px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-black cursor-pointer"
                 >
-                  提早結束
+                  {isZh ? '提早結束' : 'End Early'}
                 </button>
               )}
             </div>
@@ -675,10 +755,10 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           {/* 2. Teacher-Only Whitelisted Furniture Builder */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-black text-slate-300 flex items-center justify-between">
-              <span>2. 教師建置物品（點選後點擊地面）</span>
+              <span>{isZh ? '2. 教師建置物品（點選後點擊地面）' : '2. Teacher Props (Tap ground to place)'}</span>
               {teacherBuildProp && (
                 <button onClick={() => setTeacherBuildProp(null)} className="text-amber-300 underline cursor-pointer">
-                  取消擺設
+                  {isZh ? '取消擺設' : 'Cancel'}
                 </button>
               )}
             </div>
@@ -696,7 +776,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                     }`}
                   >
                     <div className="text-base">{item.icon}</div>
-                    <div className="text-[10px] font-black truncate">{item.nameZh}</div>
+                    <div className="text-[10px] font-black truncate">{isZh ? item.nameZh : (item.nameEn || item.nameZh)}</div>
                   </button>
                 );
               })}
@@ -714,7 +794,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
               }`}
             >
               {lockClass ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-              <span>{lockClass ? `已鎖定 (${lockClass})` : '鎖定本班進入'}</span>
+              <span>{lockClass ? (isZh ? `已鎖定 (${lockClass})` : `Locked (${lockClass})`) : (isZh ? '鎖定本班進入' : 'Lock Class')}</span>
             </button>
 
             <button
@@ -724,9 +804,9 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                   ? 'bg-indigo-600 border-indigo-300 text-white'
                   : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
               }`}
-              title="講授中保留所有教室內座位與學生連線，不被 20 分鐘閒置踢出"
+              title={isZh ? '講授中保留所有教室內座位與學生連線，不被 20 分鐘閒置踢出' : 'Keep seated students connected during lecture'}
             >
-              {lectureMode ? '🏫 講授護航中' : '🏫 講授不踢出'}
+              {lectureMode ? (isZh ? '🏫 講授護航中' : '🏫 Lecture On') : (isZh ? '🏫 講授不踢出' : '🏫 Lecture Mode')}
             </button>
 
             <button
@@ -737,34 +817,41 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                   : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
               }`}
             >
-              {isSim30Active ? '🧪 關閉 30 人模擬' : '🧪 模擬 30 人測試'}
+              {isSim30Active ? (isZh ? '🧪 關閉 30 人模擬' : '🧪 Stop 30-Bot Sim') : (isZh ? '🧪 模擬 30 人測試' : '🧪 Simulate 30 Students')}
             </button>
           </div>
 
           {/* 4. Live Roster & Kick */}
           <div className="space-y-1 pt-1 border-t border-white/10">
             <div className="text-[11px] font-black text-slate-300 flex items-center justify-between">
-              <span>3. 小鎮在線名單（學生 {studentCountInTown}/30・總計 {totalCountInTown}/50）</span>
+              <span>
+                {isZh
+                  ? `3. 小鎮在線名單（學生 ${studentCountInTown}/30・總計 ${totalCountInTown}/50）`
+                  : `3. Online Roster (${studentCountInTown}/30 Students · ${totalCountInTown}/50)`}
+              </span>
             </div>
             <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
               {remotePlayers.length === 0 ? (
-                <div className="text-[11px] text-slate-400 py-1">目前無其他在線成員（可按「模擬 30 人測試」預覽）</div>
+                <div className="text-[11px] text-slate-400 py-1">
+                  {isZh ? '目前無其他在線成員（可按「模擬 30 人測試」預覽）' : 'No other players online yet'}
+                </div>
               ) : (
                 remotePlayers.map((p) => (
                   <div key={p.id} className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/5 text-[11px]">
                     <div className="min-w-0 flex-1 truncate">
                       <span className="font-black text-white">{p.displayName}</span>
                       <span className="ml-1.5 text-[10px] text-emerald-300">
-                        {p.sceneId === 'wutai_school_indoor' ? (p.seatId ? `🪑${p.seatId.replace('desk_', '')}` : '🏫教室') : '🏔️室外'}
+                        {p.sceneId === 'wutai_school_indoor' ? (p.seatId ? `🪑${p.seatId.replace('desk_', '')}` : (isZh ? '🏫教室' : '🏫Room')) : (isZh ? '🏔️室外' : '🏔️Out')}
                       </span>
-                      {isBoughtQuestStatus(p.questStatus) && <span className="ml-1">{activeQuestMeta?.icon || '🍎'}</span>}
+                      {p.questStatus === 'accepted' && <span className="ml-1 text-rose-400 font-black">!</span>}
+                      {isBoughtQuestStatus(p.questStatus) && <span className="ml-1 text-amber-300">★</span>}
                       {p.questStatus === 'completed' && <span className="ml-1">✅</span>}
                     </div>
                     {(!p.isVerifiedTeacher || isSuperuser) && (
                       <button
                         onClick={() => kickPlayer(p.id)}
                         className="p-1 rounded bg-rose-500/25 hover:bg-rose-500 text-rose-200 hover:text-white cursor-pointer"
-                        title="踢出 15 分鐘"
+                        title={isZh ? '踢出 15 分鐘' : 'Kick 15m'}
                       >
                         <UserX className="w-3 h-3" />
                       </button>
@@ -785,9 +872,11 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
               <div className="flex items-center gap-2">
                 <ClipboardList className="w-5 h-5 text-emerald-400" />
                 <div>
-                  <h3 className="text-base font-black font-heading">教室全班任務牆</h3>
+                  <h3 className="text-base font-black font-heading">{isZh ? '教室全班任務牆' : 'Classroom Quest Wall'}</h3>
                   <p className="text-[11px] text-slate-400 font-bold">
-                    僅採認 5 分鐘限時內於 3D 實境商店購買並回教室交件之紀錄
+                    {isZh
+                      ? '僅採認 5 分鐘限時內於 3D 實境商店購買並回教室交件之紀錄'
+                      : 'Tracks 5-min in-town 3D purchases turned in inside the classroom'}
                   </p>
                 </div>
               </div>
@@ -803,10 +892,10 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
               <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-black text-amber-300">
-                    {activeQuestMeta?.icon || '🍎'} {activeQuest.title}
+                    {activeQuestMeta?.icon || '🍎'} {isZh ? activeQuest.title : `Buy 1 ${activeQuestMeta?.wordEn || 'Item'} at Bear Supermarket!`}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/30 font-mono text-xs font-black text-amber-200">
-                    剩 {formatCountdown(questSecondsLeft)}
+                    {isZh ? `剩 ${formatCountdown(questSecondsLeft)}` : formatCountdown(questSecondsLeft)}
                   </span>
                 </div>
                 {activeQuest.sentenceEn && (
@@ -815,22 +904,23 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-xs font-bold cursor-pointer"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
-                    <span>課本句型："{activeQuest.sentenceEn}"</span>
+                    <span>{isZh ? '課本句型：' : 'Sentence: '}"{activeQuest.sentenceEn}"</span>
                   </button>
                 )}
               </div>
             ) : (
               <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-slate-300 font-bold">
-                目前沒有進行中的 5 分鐘限時任務，等待老師從控台派發！
+                {isZh ? '目前沒有進行中的 5 分鐘限時任務，等待老師從控台派發！' : 'No active 5-min class quest right now.'}
               </div>
             )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-black text-slate-300">
-                <span>全班進度統計</span>
+                <span>{isZh ? '全班進度統計' : 'Class Progress'}</span>
                 <span>
-                  已完成 {questProgressSummary.completed.length} / {questProgressSummary.all.length} 人
-                  （已購得待交件 {questProgressSummary.bought.length} 人）
+                  {isZh
+                    ? `已完成 ${questProgressSummary.completed.length} / ${questProgressSummary.all.length} 人（待交件 ${questProgressSummary.bought.length} 人）`
+                    : `Done ${questProgressSummary.completed.length} / ${questProgressSummary.all.length} (${questProgressSummary.bought.length} ★)`}
                 </span>
               </div>
               <div className="max-h-56 overflow-y-auto grid grid-cols-2 gap-1.5 pr-1">
@@ -847,7 +937,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                   >
                     <span className="truncate">{p.displayName}</span>
                     <span className="shrink-0 ml-1">
-                      {p.questStatus === 'completed' ? '✅' : isBoughtQuestStatus(p.questStatus) ? (activeQuestMeta?.icon || '🍎') : '⏳'}
+                      {p.questStatus === 'completed' ? '✅' : isBoughtQuestStatus(p.questStatus) ? '★' : '!'}
                     </span>
                   </div>
                 ))}
@@ -890,14 +980,20 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
       {seatedInfo && !activeDialogueLocation && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2 rounded-full bg-slate-900/85 backdrop-blur-md border border-sky-400/50 text-white shadow-xl">
           <span className="text-xs font-black text-sky-300">
-            💺 {seatedInfo.label}
-            {activeQuest && `・${myQuestStatus === 'completed' ? '✅ 任務已完成' : isBoughtQuestStatus(myQuestStatus) ? '🛒 可立即交任務' : '⏳ 等待出發'}`}
+            💺 {isZh ? seatedInfo.label : seatedInfo.id.replace('desk_', 'Seat #')}
+            {activeQuest && `・${
+              myQuestStatus === 'completed'
+                ? (isZh ? '✅ 任務已完成' : '✅ Done')
+                : isBoughtQuestStatus(myQuestStatus)
+                ? (isZh ? '★ 可立即交任務' : '★ Ready to Submit')
+                : (isZh ? '! 任務進行中' : '! Quest Active')
+            }`}
           </span>
           <button
             onClick={() => setStandUpSignal((s) => s + 1)}
             className="px-2.5 py-1 rounded-full bg-sky-500 hover:bg-sky-400 text-white text-xs font-black cursor-pointer active:scale-95"
           >
-            站起來
+            {isZh ? '站起來' : 'Stand Up'}
           </button>
         </div>
       )}
@@ -908,7 +1004,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
             <span className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
               <Compass className="w-4 h-4" />
-              <span>點擊地標瞬移前往</span>
+              <span>{isZh ? '點擊地標瞬移前往' : 'Teleport to Landmark'}</span>
             </span>
             <button
               onClick={() => setIsCompassDrawerOpen(false)}
@@ -1027,26 +1123,32 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
               {kickBanner
                 ? kickBanner
                 : rejectionReason === 'room_full'
-                ? '3D 小鎮目前學生已達 30 人上限 — 排隊等候中'
+                ? (isZh ? '3D 小鎮目前學生已達 30 人上限 — 排隊等候中' : 'Classroom Full (30/30) — In Queue')
                 : rejectionReason === 'total_full'
-                ? '3D 小鎮總連線已達 50 人上限 — 排隊等候中'
+                ? (isZh ? '3D 小鎮總連線已達 50 人上限 — 排隊等候中' : 'Server Full (50/50) — In Queue')
                 : rejectionReason === 'idle_timeout'
-                ? '超過 20 分鐘未動作，已自動移出小鎮'
-                : '目前無法進入 3D 小鎮'}
+                ? (isZh ? '超過 20 分鐘未動作，已自動移出小鎮' : 'Removed after 20 minutes of inactivity')
+                : (isZh ? '目前無法進入 3D 小鎮' : 'Unable to enter 3D Town')}
             </h3>
 
             {(rejectionReason === 'room_full' || rejectionReason === 'total_full') && (
               <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs font-bold text-amber-200 space-y-1">
-                <div>目前排隊順位：第 <span className="text-base font-black text-white">{queueInfo?.position || 1}</span> 位（共 {queueInfo?.queueLength || 1} 人排隊）</div>
+                <div>
+                  {isZh ? '目前排隊順位：第 ' : 'Queue position: #'}
+                  <span className="text-base font-black text-white">{queueInfo?.position || 1}</span>
+                  {isZh ? ` 位（共 ${queueInfo?.queueLength || 1} 人排隊）` : ` (${queueInfo?.queueLength || 1} waiting)`}
+                </div>
                 <div className="text-[11px] text-slate-300">
-                  目前在線：學生 {queueInfo?.studentCount ?? 30}/30・每 12 秒自動檢查空位，有同學離開會依序自動進入！
+                  {isZh
+                    ? `目前在線：學生 ${queueInfo?.studentCount ?? 30}/30・每 12 秒自動檢查空位，有同學離開會依序自動進入！`
+                    : `Online: ${queueInfo?.studentCount ?? 30}/30 · Auto-checks every 12s!`}
                 </div>
               </div>
             )}
 
             {rejectionReason === 'class_locked' && (
               <p className="text-xs text-slate-300 font-bold">
-                目前為教師上課鎖定時間，僅限指定班級同學進入。
+                {isZh ? '目前為教師上課鎖定時間，僅限指定班級同學進入。' : 'Room is currently locked for another class.'}
               </p>
             )}
 
@@ -1055,7 +1157,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
                 onClick={onSwitchTo2D}
                 className="w-full px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black cursor-pointer"
               >
-                先切換回 2D 霧臺小鎮探索
+                {isZh ? '先切換回 2D 霧臺小鎮探索' : 'Switch back to 2D Wutai Town'}
               </button>
             )}
           </div>
@@ -1102,6 +1204,9 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D }) => {
       {activeShopLocationId && (
         <ShopModal
           locationId={activeShopLocationId}
+          activeQuest={activeQuest}
+          myQuestStatus={myQuestStatus}
+          questAllowance={questAllowance}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
           onPurchaseSuccess={(item) => {
