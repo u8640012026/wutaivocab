@@ -179,4 +179,15 @@ questMod.CLASS_QUEST_TEMPLATES.forEach((q) => {
   assert.ok(workerSrc.includes(`"${q.id}"`), `Worker QUEST_CATALOG must include ${q.id}`);
 });
 
-console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, and Worker DO contract passed!');
+// 7. Batch 3A Verification: Rukai slate CanvasTextures, 9 landmark silhouettes, & pure client-side roaming NPCs/pets
+const slateSrc = fs.readFileSync(path.join(root, 'src/games/world3d/slateTextures3D.js'), 'utf8');
+assert.ok(slateSrc.includes('getRukaiSlateWallTexture') && slateSrc.includes('getRukaiDiamondTrimTexture') && slateSrc.includes('getRukaiFlagstoneTexture'), 'slateTextures3D must export Rukai slate and diamond trim generators');
+const buildersSrc = fs.readFileSync(path.join(root, 'src/games/world3d/townBuilders3D.js'), 'utf8');
+['school', 'supermarket', 'cinema', 'clinic', 'station', 'plaza', 'bookstore', 'park', 'home'].forEach((styleId) => {
+  assert.ok(buildersSrc.includes(`'${styleId}'`), `townBuilders3D must customize building style ${styleId}`);
+});
+assert.ok(buildersSrc.includes('buildRoamingAmbientNpcs') && buildersSrc.includes('createStylizedAnimal'), 'townBuilders3D must provide roaming villagers and cats/dogs');
+const canvas3dSrc = fs.readFileSync(path.join(root, 'src/games/world3d/World3DCanvas.jsx'), 'utf8');
+assert.ok(canvas3dSrc.includes('buildRoamingAmbientNpcs') && canvas3dSrc.includes('parkWindmill'), 'World3DCanvas must mount and animate ambient villagers/animals and park windmill');
+
+console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A 3D visuals, and Worker DO contract passed!');

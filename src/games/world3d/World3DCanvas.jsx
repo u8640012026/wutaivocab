@@ -6,6 +6,7 @@ import {
   buildTerrainAndScenery,
   buildLandmarkBuilding,
   buildNpcAndTrigger,
+  buildRoamingAmbientNpcs,
   createStylizedCharacter,
   disposeObject3D
 } from './townBuilders3D';
@@ -314,6 +315,8 @@ export const World3DCanvas = ({
     let clickableMeshes = [];
     const npcEntries = [];
     let totemCrown = null;
+    let parkWindmill = null;
+    let ambientCtx = null;
     let indoorCtx = null;
 
     if (worldManifest.sceneType === 'indoor') {
@@ -330,7 +333,8 @@ export const World3DCanvas = ({
       clickableMeshes.push(...groundTargets);
 
       worldManifest.buildings.forEach((b) => {
-        const buildingMesh = buildLandmarkBuilding(b, envRefs);
+        const { building: buildingMesh, parkWindmill: windmill } = buildLandmarkBuilding(b, envRefs);
+        if (windmill) parkWindmill = windmill;
         scene.add(buildingMesh);
         buildingMesh.traverse((obj) => {
           if (obj.isMesh) clickableMeshes.push(obj);
@@ -348,6 +352,10 @@ export const World3DCanvas = ({
         const [bw, , bd] = b.size;
         circleColliders.push({ x: b.position[0], z: b.position[1], radius: Math.max(bw, bd) * 0.56 });
       });
+
+      // Pure client-side roaming villagers & cats/dogs (no nameplates, no dialogue, zero network)
+      ambientCtx = buildRoamingAmbientNpcs();
+      scene.add(ambientCtx.group);
     }
 
     // Player Avatar + Overhead 3D Quest Status Marker (! / ★)
@@ -994,6 +1002,82 @@ export const World3DCanvas = ({
         if (totemCrown) {
           totemCrown.rotation.y = tSec * 0.9;
           totemCrown.position.y = 3.55 + Math.sin(tSec * 2) * 0.12;
+        }
+        if (parkWindmill) {
+          parkWindmill.rotation.z += dt * 1.45;
+        }
+
+        // Update pure client-side roaming villagers & cats/dogs
+        if (ambientCtx?.entities) {
+          ambientCtx.entities.forEach((ent) => {
+            const targetWp = ent.waypoints[ent.wpIndex];
+            const dx = targetWp[0] - ent.x;
+            const dz = targetWp[1] - ent.z;
+            const wpDist = Math.hypot(dx, dz);
+
+            if (wpDist < 0.35) {
+              ent.wpIndex = (ent.wpIndex + 1) % ent.waypoints.length;
+            }
+
+            const distToPlayer = Math.hypot(ent.x - st.x, ent.z - st.z);
+            const isNearPause = distToPlayer < 2.2;
+            let sideX = 0;
+            let sideZ = 0;
+
+            if (!isNearPause && wpDist > 0.001) {
+              const dirX = dx / wpDist;
+              const dirZ = dz / wpDist;
+              // Step politely aside if player approaches within 4.2m
+              if (distToPlayer < 4.2) {
+                const awayX = ent.x - st.x;
+                const awayZ = ent.z - st.z;
+                const perpX = -dirZ;
+                const perpZ = dirX;
+                const sideSign = awayX * perpX + awayZ * perpZ >= 0 ? 1 : -1;
+                const yieldStrength = (4.2 - distToPlayer) / 2.0;
+                sideX = perpX * sideSign * yieldStrength * 0.65;
+                sideZ = perpZ * sideSign * yieldStrength * 0.65;
+              }
+
+              const moveStep = Math.min(wpDist, ent.speed * dt);
+              ent.x += dirX * moveStep + sideX * dt;
+              ent.z += dirZ * moveStep + sideZ * dt;
+
+              const targetYaw = Math.atan2(dirX, dirZ);
+              let diff = targetYaw - ent.yaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              ent.yaw += diff * Math.min(1, dt * 8);
+              ent.walkPhase += dt * (ent.kind === 'villager' ? 7.5 : 10.5);
+            } else if (isNearPause) {
+              // Gentle pause facing slightly toward player
+              const faceYaw = Math.atan2(st.x - ent.x, st.z - ent.z);
+              let diff = faceYaw - ent.yaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              ent.yaw += diff * Math.min(1, dt * 4);
+            }
+
+            ent.mesh.position.set(ent.x, 0, ent.z);
+            ent.mesh.rotation.y = ent.yaw;
+
+            if (ent.kind === 'villager' && ent.mesh.userData.limbs) {
+              const sw = isNearPause ? 0 : Math.sin(ent.walkPhase) * 0.45;
+              const { leftLeg, rightLeg, leftArm, rightArm } = ent.mesh.userData.limbs;
+              leftLeg.rotation.x = sw;
+              rightLeg.rotation.x = -sw;
+              leftArm.rotation.x = -sw * 0.7;
+              rightArm.rotation.x = sw * 0.7;
+            } else if (ent.mesh.userData.animalParts) {
+              const { fl, fr, bl, br, tail, isCat } = ent.mesh.userData.animalParts;
+              const sw = isNearPause ? 0 : Math.sin(ent.walkPhase) * 0.42;
+              fl.rotation.x = sw;
+              br.rotation.x = sw;
+              fr.rotation.x = -sw;
+              bl.rotation.x = -sw;
+              tail.rotation.z = Math.sin(tSec * (isCat ? 3.5 : 8.5) + ent.walkPhase) * (isCat ? 0.28 : 0.45);
+            }
+          });
         }
       }
 

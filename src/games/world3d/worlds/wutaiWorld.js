@@ -113,7 +113,7 @@ export const WUTAI_3D_WORLD = {
     {
       locationId: 'clinic',
       position: [13, 14],
-      rotationY: -0.3,
+      rotationY: -2.76,
       size: [6.4, 4.2, 5.4],
       roofColor: 0x0284c7,
       wallColor: 0xf8fafc,
@@ -127,7 +127,7 @@ export const WUTAI_3D_WORLD = {
     {
       locationId: 'cinema',
       position: [24, 18],
-      rotationY: -0.65,
+      rotationY: -2.32,
       size: [8.2, 5.0, 6.2],
       roofColor: 0xbe123c,
       wallColor: 0x1e293b,
@@ -141,7 +141,7 @@ export const WUTAI_3D_WORLD = {
     {
       locationId: 'home',
       position: [-12, 22],
-      rotationY: 0.3,
+      rotationY: 2.76,
       size: [6.2, 4.0, 5.4],
       roofColor: 0xb45309,
       wallColor: 0xfef9c3,

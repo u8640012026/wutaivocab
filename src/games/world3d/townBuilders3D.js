@@ -1,10 +1,27 @@
 import * as THREE from 'three';
+import {
+  getRukaiSlateWallTexture,
+  getRukaiDiamondTrimTexture,
+  getRukaiFlagstoneTexture,
+  getAwningStripeTexture,
+  getCinemaPosterTexture
+} from './slateTextures3D.js';
 
 /**
- * Procedural low-poly Three.js builders for Wutai Town 3D.
- * Separated from World3DCanvas so visual packs or GLTFLoader meshes
- * can be swapped cleanly in the future.
+ * Procedural low-poly Three.js builders for Wutai Town 3D (Batch 3A).
+ * - Non-grid handcrafted Rukai slate textures & diamond belt trims
+ * - 9 distinct landmark building silhouettes with shared lightweight geometries
+ * - Pure client-side roaming villagers (5) and cats/dogs (4) along town roads
  */
+
+// Shared lightweight geometries reused across buildings & ambient NPCs
+const SHARED_GEO = {
+  box1: new THREE.BoxGeometry(1, 1, 1),
+  cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
+  cyl8: new THREE.CylinderGeometry(1, 1, 1, 8),
+  cone4: new THREE.ConeGeometry(1, 1, 4),
+  sphere8: new THREE.SphereGeometry(1, 8, 8)
+};
 
 export function createEnvironmentLighting(scene, isDark) {
   const hemi = new THREE.HemisphereLight(0xdbeafe, 0x365314, 1.0);
@@ -53,14 +70,24 @@ export function createEnvironmentLighting(scene, isDark) {
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars);
 
-  const refs = { scene, hemi, sun, celestialOrb, stars, windowMats: [], lampLights: [] };
+  const refs = {
+    scene,
+    hemi,
+    sun,
+    celestialOrb,
+    stars,
+    windowMats: [],
+    lampLights: [],
+    slateMats: [],
+    signMats: []
+  };
   applyDayNightTheme(refs, isDark);
   return refs;
 }
 
 export function applyDayNightTheme(envRefs, isDark) {
   if (!envRefs) return;
-  const { scene, hemi, sun, celestialOrb, stars, windowMats, lampLights } = envRefs;
+  const { scene, hemi, sun, celestialOrb, stars, windowMats, lampLights, slateMats, signMats } = envRefs;
 
   if (isDark) {
     scene.background = new THREE.Color(0x0b1224);
@@ -96,6 +123,15 @@ export function applyDayNightTheme(envRefs, isDark) {
   lampLights.forEach((light) => {
     light.intensity = isDark ? 1.9 : 0.0;
   });
+
+  slateMats?.forEach((mat) => {
+    mat.color.setHex(isDark ? 0xcbd5e1 : 0xffffff);
+    mat.roughness = isDark ? 0.78 : 0.88;
+  });
+
+  signMats?.forEach((mat) => {
+    mat.emissiveIntensity = isDark ? 1.1 : 0.38;
+  });
 }
 
 export function buildTerrainAndScenery(world, envRefs) {
@@ -115,9 +151,15 @@ export function buildTerrainAndScenery(world, envRefs) {
   group.add(ground);
   groundTargets.push(ground);
 
-  // 2. Central Slate Plaza (Rukai stone-slate aesthetic)
+  // 2. Central Slate Plaza (Handcrafted irregular Rukai flagstone texture)
+  const plazaSlateTex = getRukaiFlagstoneTexture(3, 3);
+  const plazaMat = new THREE.MeshStandardMaterial({
+    map: plazaSlateTex,
+    color: 0xffffff,
+    roughness: 0.86
+  });
+  envRefs.slateMats.push(plazaMat);
   const plazaGeo = new THREE.CylinderGeometry(7.2, 7.5, 0.12, 8);
-  const plazaMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
   const plaza = new THREE.Mesh(plazaGeo, plazaMat);
   plaza.position.set(0, 0.04, 0);
   plaza.receiveShadow = true;
@@ -131,14 +173,22 @@ export function buildTerrainAndScenery(world, envRefs) {
   innerRing.position.set(0, 0.11, 0);
   group.add(innerRing);
 
-  // Center Lily Totem Pillar
-  const totemBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.9, 1.2, 0.8, 8),
-    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 })
-  );
+  // Center Lily Totem Pillar with Rukai slate base & diamond trim band
+  const slateWallTex = getRukaiSlateWallTexture('cool');
+  const totemBaseMat = new THREE.MeshStandardMaterial({ map: slateWallTex, roughness: 0.84 });
+  envRefs.slateMats.push(totemBaseMat);
+  const totemBase = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.85, 8), totemBaseMat);
   totemBase.position.set(0, 0.45, 0);
   totemBase.castShadow = true;
   group.add(totemBase);
+
+  const diamondTex = getRukaiDiamondTrimTexture('#d97706');
+  const totemBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.56, 0.58, 0.38, 8),
+    new THREE.MeshStandardMaterial({ map: diamondTex, roughness: 0.72 })
+  );
+  totemBand.position.set(0, 1.15, 0);
+  group.add(totemBand);
 
   const totemPillar = new THREE.Mesh(
     new THREE.CylinderGeometry(0.45, 0.55, 2.4, 8),
@@ -155,8 +205,10 @@ export function buildTerrainAndScenery(world, envRefs) {
   totemCrown.position.set(0, 3.55, 0);
   group.add(totemCrown);
 
-  // 3. Stone Slate Roads
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
+  // 3. Irregular Flagstone Roads
+  const roadTex = getRukaiFlagstoneTexture(2, 6);
+  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, color: 0xffffff, roughness: 0.88 });
+  envRefs.slateMats.push(roadMat);
   world.roads.forEach((road) => {
     const dx = road.to[0] - road.from[0];
     const dz = road.to[1] - road.from[1];
@@ -196,7 +248,8 @@ export function buildTerrainAndScenery(world, envRefs) {
     const tree = new THREE.Group();
     tree.position.set(tx, 0, tz);
 
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.8, 6), trunkMat);
+    const trunk = new THREE.Mesh(SHARED_GEO.cyl6, trunkMat);
+    trunk.scale.set(0.26, 1.8, 0.26);
     trunk.position.y = 0.9;
     trunk.castShadow = true;
     tree.add(trunk);
@@ -218,11 +271,10 @@ export function buildTerrainAndScenery(world, envRefs) {
 
   // Plaza Corner Lanterns
   const lampOffsets = [[-5.5, -5.5], [5.5, -5.5], [-5.5, 5.5], [5.5, 5.5]];
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
   lampOffsets.forEach(([lx, lz]) => {
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.14, 3.2, 6),
-      new THREE.MeshStandardMaterial({ color: 0x334155 })
-    );
+    const post = new THREE.Mesh(SHARED_GEO.cyl6, postMat);
+    post.scale.set(0.12, 3.2, 0.12);
     post.position.set(lx, 1.6, lz);
     post.castShadow = true;
     group.add(post);
@@ -233,7 +285,8 @@ export function buildTerrainAndScenery(world, envRefs) {
       emissiveIntensity: 0.5
     });
     envRefs.windowMats.push(bulbMat);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), bulbMat);
+    const bulb = new THREE.Mesh(SHARED_GEO.sphere8, bulbMat);
+    bulb.scale.setScalar(0.28);
     bulb.position.set(lx, 3.3, lz);
     group.add(bulb);
 
@@ -246,6 +299,38 @@ export function buildTerrainAndScenery(world, envRefs) {
   return { group, groundTargets, totemCrown };
 }
 
+function addRukaiBaseAndBelt(building, w, d, envRefs, accentHex = '#d97706', slateVariant = 'cool') {
+  const slateTex = getRukaiSlateWallTexture(slateVariant);
+  const slateMat = new THREE.MeshStandardMaterial({ map: slateTex, color: 0xffffff, roughness: 0.86 });
+  envRefs.slateMats.push(slateMat);
+
+  // Lower Rukai stone wainscot plinth
+  const plinth = new THREE.Mesh(SHARED_GEO.box1, slateMat);
+  plinth.scale.set(w + 0.18, 0.95, d + 0.18);
+  plinth.position.y = 0.48;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  building.add(plinth);
+
+  // Traditional Rukai diamond belt trim above plinth
+  const beltTex = getRukaiDiamondTrimTexture(accentHex);
+  const beltMat = new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.72 });
+  const belt = new THREE.Mesh(SHARED_GEO.box1, beltMat);
+  belt.scale.set(w + 0.22, 0.26, d + 0.22);
+  belt.position.y = 1.06;
+  building.add(belt);
+}
+
+function addBoxMesh(parent, sx, sy, sz, px, py, pz, mat, castShadow = true) {
+  const mesh = new THREE.Mesh(SHARED_GEO.box1, mat);
+  mesh.scale.set(sx, sy, sz);
+  mesh.position.set(px, py, pz);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
 export function buildLandmarkBuilding(cfg, envRefs) {
   const [w, h, d] = cfg.size;
   const building = new THREE.Group();
@@ -253,31 +338,10 @@ export function buildLandmarkBuilding(cfg, envRefs) {
   building.rotation.y = cfg.rotationY || 0;
   building.userData = { locationId: cfg.locationId };
 
-  // Main body
   const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.8 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-  body.position.y = h / 2;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  body.userData = { locationId: cfg.locationId };
-  building.add(body);
-
-  // Pitched / Stepped Roof
   const roofMat = new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.7 });
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.74, 2.2, 4), roofMat);
-  roof.position.y = h + 1.05;
-  roof.rotation.y = Math.PI / 4;
-  roof.castShadow = true;
-  roof.userData = { locationId: cfg.locationId };
-  building.add(roof);
-
-  // Entrance Door
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 0.18), doorMat);
-  door.position.set(0, 1.1, d / 2 + 0.05);
-  building.add(door);
-
-  // Glowing Windows (react to Day/Night)
+  const trimMat = new THREE.MeshStandardMaterial({ color: cfg.trimColor, roughness: 0.55 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
   const winMat = new THREE.MeshStandardMaterial({
     color: 0xe0f2fe,
     emissive: 0xfbbf24,
@@ -286,64 +350,317 @@ export function buildLandmarkBuilding(cfg, envRefs) {
   });
   envRefs.windowMats.push(winMat);
 
-  [-w * 0.28, w * 0.28].forEach((wx) => {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.16), winMat);
-    win.position.set(wx, h * 0.56, d / 2 + 0.04);
-    building.add(win);
-  });
+  let parkWindmill = null;
 
-  // Style-specific props for instant landmark silhouette recognition
-  const trimMat = new THREE.MeshStandardMaterial({ color: cfg.trimColor, roughness: 0.5 });
+  if (cfg.style === 'park') {
+    // Open-air timber gazebo pavilion + windmill + mini basketball hoop
+    const slateTex = getRukaiFlagstoneTexture(2, 2);
+    const padMat = new THREE.MeshStandardMaterial({ map: slateTex, color: 0xffffff, roughness: 0.85 });
+    envRefs.slateMats.push(padMat);
 
-  if (cfg.style === 'school') {
-    // Clock tower spire
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.4, 2.0), wallMat);
-    tower.position.set(0, h + 1.8, 0);
-    tower.castShadow = true;
-    building.add(tower);
+    // Stone pavilion platform
+    const pad = addBoxMesh(building, w * 0.74, 0.22, d * 0.74, -0.6, 0.11, 0, padMat);
+    pad.userData = { locationId: cfg.locationId };
 
-    const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.15, 16), winMat);
-    clockFace.rotation.x = Math.PI / 2;
-    clockFace.position.set(0, h + 2.0, 1.02);
-    building.add(clockFace);
-  } else if (cfg.style === 'clinic') {
-    // Medical Cross sign on front roof
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.3, 0.2), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.35 }));
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.2), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.35 }));
-    crossV.position.set(0, h + 0.3, d / 2 + 0.15);
-    crossH.position.set(0, h + 0.3, d / 2 + 0.15);
-    building.add(crossV, crossH);
-  } else if (cfg.style === 'supermarket' || cfg.style === 'bookstore') {
-    // Front Awning
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.3, 1.4), trimMat);
-    awning.position.set(0, 2.6, d / 2 + 0.65);
-    awning.rotation.x = 0.22;
-    awning.castShadow = true;
-    building.add(awning);
-  } else if (cfg.style === 'cinema') {
-    // Glowing Marquee Sign
-    const marquee = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.78, 1.0, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.6 })
-    );
-    marquee.position.set(0, h - 0.5, d / 2 + 0.35);
-    building.add(marquee);
-  } else if (cfg.style === 'plaza') {
-    // Twin Rukai Slate Pillars flanking entrance
-    [-2.4, 2.4].forEach((px) => {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 3.6, 6), trimMat);
-      pillar.position.set(px, 1.8, d / 2 + 0.9);
-      pillar.castShadow = true;
-      building.add(pillar);
+    // 4 Timber gazebo posts
+    const postCoords = [
+      [-0.6 - w * 0.3, -d * 0.3],
+      [-0.6 + w * 0.3, -d * 0.3],
+      [-0.6 - w * 0.3, d * 0.3],
+      [-0.6 + w * 0.3, d * 0.3]
+    ];
+    postCoords.forEach(([px, pz]) => {
+      addBoxMesh(building, 0.26, 2.7, 0.26, px, 1.45, pz, woodMat);
     });
-  } else if (cfg.style === 'home') {
-    // Cozy Chimney
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x9a3412 }));
-    chimney.position.set(w * 0.25, h + 1.4, -0.5);
-    building.add(chimney);
+
+    // Gazebo pitched pyramid roof
+    const gazeboRoof = new THREE.Mesh(SHARED_GEO.cone4, roofMat);
+    gazeboRoof.scale.set(w * 0.56, 1.85, d * 0.56);
+    gazeboRoof.position.set(-0.6, 3.65, 0);
+    gazeboRoof.rotation.y = Math.PI / 4;
+    gazeboRoof.castShadow = true;
+    gazeboRoof.userData = { locationId: cfg.locationId };
+    building.add(gazeboRoof);
+
+    // Park bench inside gazebo
+    addBoxMesh(building, 2.2, 0.16, 0.7, -0.6, 0.65, 0, woodMat);
+    addBoxMesh(building, 0.16, 0.45, 0.55, -1.5, 0.42, 0, trimMat);
+    addBoxMesh(building, 0.16, 0.45, 0.55, 0.3, 0.42, 0, trimMat);
+
+    // Spinning Windmill / Pinwheel on left-front corner
+    const pole = addBoxMesh(building, 0.18, 3.4, 0.18, -w * 0.38, 1.7, d * 0.35, woodMat);
+    pole.userData = { locationId: cfg.locationId };
+    parkWindmill = new THREE.Group();
+    parkWindmill.position.set(-w * 0.38, 3.35, d * 0.35 + 0.16);
+    const bladeColors = [0xf43f5e, 0xfbbf24, 0x38bdf8, 0x34d399];
+    bladeColors.forEach((hex, idx) => {
+      const bMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45 });
+      const blade = new THREE.Mesh(SHARED_GEO.box1, bMat);
+      blade.scale.set(0.24, 0.9, 0.06);
+      const ang = (idx * Math.PI) / 2;
+      blade.position.set(Math.sin(ang) * 0.48, Math.cos(ang) * 0.48, 0);
+      blade.rotation.z = -ang;
+      parkWindmill.add(blade);
+    });
+    const hub = new THREE.Mesh(SHARED_GEO.sphere8, new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    hub.scale.setScalar(0.16);
+    parkWindmill.add(hub);
+    building.add(parkWindmill);
+
+    // Mini Basketball Hoop on right side
+    const hoopX = w * 0.36;
+    const hoopZ = d * 0.18;
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+    addBoxMesh(building, 0.16, 3.3, 0.16, hoopX, 1.65, hoopZ, steelMat);
+    addBoxMesh(building, 1.25, 0.85, 0.1, hoopX, 3.15, hoopZ + 0.12, new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.04, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.25 })
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(hoopX, 2.9, hoopZ + 0.42);
+    building.add(rim);
+
+    // Clickable invisible/subtle bounding box fallback inside pavilion
+    building.traverse((obj) => {
+      if (obj.isMesh) obj.userData = { locationId: cfg.locationId };
+    });
+    return { building, parkWindmill };
   }
 
-  return building;
+  // Standard solid main body for remaining 8 landmarks
+  const body = addBoxMesh(building, w, h, d, 0, h / 2, 0, wallMat);
+  body.userData = { locationId: cfg.locationId };
+
+  // Rukai stone slate lower plinth + traditional diamond belt trim
+  const beltAccentMap = {
+    school: '#2563eb',
+    bookstore: '#d97706',
+    supermarket: '#059669',
+    plaza: '#e11d48',
+    station: '#ea580c',
+    clinic: '#0284c7',
+    cinema: '#f59e0b',
+    home: '#65a30d'
+  };
+  addRukaiBaseAndBelt(building, w, d, envRefs, beltAccentMap[cfg.style] || '#d97706', cfg.style === 'home' || cfg.style === 'bookstore' ? 'warm' : 'cool');
+
+  // Roof (custom per building silhouette)
+  if (cfg.style === 'plaza') {
+    // High-pitched Rukai chief-house gable roof + crossed ridge beams
+    const gableRoof = new THREE.Mesh(SHARED_GEO.cone4, roofMat);
+    gableRoof.scale.set(w * 0.8, 3.0, d * 0.8);
+    gableRoof.position.y = h + 1.45;
+    gableRoof.rotation.y = Math.PI / 4;
+    gableRoof.castShadow = true;
+    building.add(gableRoof);
+    addBoxMesh(building, w * 0.92, 0.22, 0.28, 0, h + 2.85, 0, woodMat);
+  } else if (cfg.style === 'cinema') {
+    // Stepped Art-Deco flat parapet roof
+    addBoxMesh(building, w + 0.35, 0.45, d + 0.35, 0, h + 0.22, 0, roofMat);
+    addBoxMesh(building, w * 0.72, 0.75, 0.55, 0, h + 0.8, d / 2 - 0.3, roofMat);
+  } else if (cfg.style === 'clinic') {
+    // Clean flat modern clinic roof with overhang trim
+    addBoxMesh(building, w + 0.45, 0.38, d + 0.45, 0, h + 0.18, 0, roofMat);
+  } else if (cfg.style === 'station') {
+    // Slanted transit roof
+    const stRoof = addBoxMesh(building, w + 0.4, 0.34, d + 0.6, 0, h + 0.16, 0.15, roofMat);
+    stRoof.rotation.x = 0.08;
+  } else {
+    // Classic pitched roof
+    const roof = new THREE.Mesh(SHARED_GEO.cone4, roofMat);
+    roof.scale.set(w * 0.76, 2.2, d * 0.76);
+    roof.position.y = h + 1.05;
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    building.add(roof);
+  }
+
+  // Entrance Door
+  addBoxMesh(building, 1.4, 2.2, 0.18, 0, 1.1, d / 2 + 0.08, woodMat);
+
+  // Style-specific architectural features
+  if (cfg.style === 'school') {
+    // Clock tower spire + glowing clock face + hands + front portico
+    addBoxMesh(building, 2.1, 2.6, 2.1, 0, h + 1.8, 0, wallMat);
+    const spire = new THREE.Mesh(SHARED_GEO.cone4, roofMat);
+    spire.scale.set(1.65, 1.5, 1.65);
+    spire.position.set(0, h + 3.8, 0);
+    spire.rotation.y = Math.PI / 4;
+    building.add(spire);
+
+    const clockMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde047, emissiveIntensity: 0.4 });
+    envRefs.signMats.push(clockMat);
+    const clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.15, 16), clockMat);
+    clockFace.rotation.x = Math.PI / 2;
+    clockFace.position.set(0, h + 2.1, 1.06);
+    building.add(clockFace);
+
+    // Clock hands
+    const handMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    addBoxMesh(building, 0.07, 0.36, 0.05, 0, h + 2.24, 1.15, handMat, false);
+    addBoxMesh(building, 0.28, 0.07, 0.05, 0.11, h + 2.1, 1.15, handMat, false);
+
+    // Symmetrical school windows
+    [-w * 0.32, -w * 0.18, w * 0.18, w * 0.32].forEach((wx) => {
+      addBoxMesh(building, 0.85, 1.15, 0.14, wx, h * 0.62, d / 2 + 0.06, winMat, false);
+    });
+    // Entrance portico canopy
+    addBoxMesh(building, 2.4, 0.22, 1.0, 0, 2.45, d / 2 + 0.5, trimMat);
+  } else if (cfg.style === 'supermarket') {
+    // Striped awning + 2 protruding 3D showcase display bays with produce crates
+    const stripeTex = getAwningStripeTexture('#059669', '#fef3c7');
+    const awningMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.65 });
+    const awning = addBoxMesh(building, w * 0.88, 0.24, 1.35, 0, 2.55, d / 2 + 0.62, awningMat);
+    awning.rotation.x = 0.22;
+
+    [-w * 0.29, w * 0.29].forEach((wx, idx) => {
+      // Showcase frame + glowing glass
+      addBoxMesh(building, 1.65, 1.35, 0.45, wx, 1.65, d / 2 + 0.22, woodMat);
+      addBoxMesh(building, 1.4, 1.05, 0.14, wx, 1.65, d / 2 + 0.42, winMat, false);
+      // Colorful produce boxes inside display
+      const crateMat = new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xf97316 : 0xef4444 });
+      addBoxMesh(building, 0.4, 0.32, 0.22, wx - 0.3, 1.35, d / 2 + 0.36, crateMat, false);
+      addBoxMesh(building, 0.4, 0.32, 0.22, wx + 0.3, 1.35, d / 2 + 0.36, new THREE.MeshStandardMaterial({ color: 0xfacc15 }), false);
+    });
+  } else if (cfg.style === 'cinema') {
+    // Stepped neon marquee sign + 2 illuminated movie poster boxes + red carpet
+    const neonMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.5
+    });
+    envRefs.signMats.push(neonMat);
+    addBoxMesh(building, w * 0.76, 0.95, 0.42, 0, h - 0.35, d / 2 + 0.3, neonMat, false);
+    addBoxMesh(building, w * 0.64, 0.62, 0.12, 0, h - 0.35, d / 2 + 0.5, new THREE.MeshStandardMaterial({ color: 0x1e293b }), false);
+
+    // 2 Poster boxes flanking entrance
+    [-w * 0.28, w * 0.28].forEach((px, idx) => {
+      addBoxMesh(building, 1.15, 1.65, 0.24, px, 2.0, d / 2 + 0.14, neonMat, false);
+      const posterMat = new THREE.MeshStandardMaterial({
+        map: getCinemaPosterTexture(idx),
+        emissive: 0xffffff,
+        emissiveMap: getCinemaPosterTexture(idx),
+        emissiveIntensity: 0.25
+      });
+      envRefs.signMats.push(posterMat);
+      addBoxMesh(building, 0.96, 1.44, 0.08, px, 2.0, d / 2 + 0.26, posterMat, false);
+    });
+    // Red carpet welcome runner
+    addBoxMesh(building, 1.8, 0.08, 1.35, 0, 0.04, d / 2 + 0.68, new THREE.MeshStandardMaterial({ color: 0xe11d48 }), false);
+  } else if (cfg.style === 'clinic') {
+    // Rooftop glowing green medical cross lightbox + entrance canopy
+    const lightboxMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    addBoxMesh(building, 1.8, 1.5, 0.85, 0, h + 1.0, 0.4, lightboxMat);
+
+    const greenCrossMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.45
+    });
+    envRefs.signMats.push(greenCrossMat);
+    addBoxMesh(building, 0.36, 1.15, 0.2, 0, h + 1.0, 0.86, greenCrossMat, false);
+    addBoxMesh(building, 1.15, 0.36, 0.2, 0, h + 1.0, 0.86, greenCrossMat, false);
+
+    // Front windows & canopy
+    [-w * 0.28, w * 0.28].forEach((wx) => {
+      addBoxMesh(building, 1.1, 1.1, 0.16, wx, h * 0.56, d / 2 + 0.06, winMat, false);
+    });
+    addBoxMesh(building, 2.2, 0.2, 1.0, 0, 2.45, d / 2 + 0.48, trimMat);
+  } else if (cfg.style === 'station') {
+    // Cantilevered bus waiting shelter + bench + tall bus stop sign pole
+    addBoxMesh(building, w * 0.85, 0.22, 1.65, 0, 2.65, d / 2 + 0.82, trimMat);
+    [-w * 0.34, w * 0.34].forEach((px) => {
+      addBoxMesh(building, 0.18, 2.65, 0.18, px, 1.32, d / 2 + 1.45, woodMat);
+    });
+    // Waiting bench under shelter
+    addBoxMesh(building, 2.4, 0.18, 0.65, 1.2, 0.65, d / 2 + 0.72, woodMat);
+
+    // Tall bus stop pole & circular sign on left side
+    const poleX = -w * 0.46;
+    const poleZ = d / 2 + 1.35;
+    addBoxMesh(building, 0.14, 3.2, 0.14, poleX, 1.6, poleZ, new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    const signMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.35
+    });
+    envRefs.signMats.push(signMat);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.12, 12), signMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.position.set(poleX, 3.05, poleZ);
+    building.add(disc);
+  } else if (cfg.style === 'plaza') {
+    // Twin Rukai carved diamond pillars flanking entrance
+    const pillarTex = getRukaiDiamondTrimTexture('#f472b6');
+    const pillarMat = new THREE.MeshStandardMaterial({ map: pillarTex, roughness: 0.68 });
+    [-2.4, 2.4].forEach((px) => {
+      const pillar = new THREE.Mesh(SHARED_GEO.cyl6, pillarMat);
+      pillar.scale.set(0.36, 3.6, 0.36);
+      pillar.position.set(px, 1.8, d / 2 + 0.88);
+      pillar.castShadow = true;
+      building.add(pillar);
+      addBoxMesh(building, 0.85, 0.25, 0.85, px, 3.7, d / 2 + 0.88, trimMat);
+    });
+    [-w * 0.28, w * 0.28].forEach((wx) => {
+      addBoxMesh(building, 1.05, 1.15, 0.16, wx, h * 0.58, d / 2 + 0.06, winMat, false);
+    });
+  } else if (cfg.style === 'bookstore') {
+    // Warm striped awning + 3D open-book signboard + warm timber-framed windows
+    const bookAwningTex = getAwningStripeTexture('#d97706', '#fef3c7');
+    const awning = addBoxMesh(building, w * 0.84, 0.24, 1.25, 0, 2.5, d / 2 + 0.58, new THREE.MeshStandardMaterial({ map: bookAwningTex }));
+    awning.rotation.x = 0.22;
+
+    // 3D Open-Book Signboard above awning
+    const pageMat = new THREE.MeshStandardMaterial({ color: 0xfefce8, emissive: 0xfde68a, emissiveIntensity: 0.25 });
+    envRefs.signMats.push(pageMat);
+    const leftPage = addBoxMesh(building, 0.82, 1.0, 0.12, -0.38, 3.45, d / 2 + 0.35, pageMat, false);
+    leftPage.rotation.y = 0.32;
+    const rightPage = addBoxMesh(building, 0.82, 1.0, 0.12, 0.38, 3.45, d / 2 + 0.35, pageMat, false);
+    rightPage.rotation.y = -0.32;
+    addBoxMesh(building, 1.8, 0.14, 0.18, 0, 2.95, d / 2 + 0.35, woodMat, false);
+
+    // Warm timber-framed windows
+    [-w * 0.28, w * 0.28].forEach((wx) => {
+      addBoxMesh(building, 1.32, 1.32, 0.14, wx, h * 0.56, d / 2 + 0.04, woodMat, false);
+      addBoxMesh(building, 1.06, 1.06, 0.18, wx, h * 0.56, d / 2 + 0.06, winMat, false);
+      addBoxMesh(building, 1.32, 0.08, 0.22, wx, h * 0.56, d / 2 + 0.08, woodMat, false);
+      addBoxMesh(building, 0.08, 1.32, 0.22, wx, h * 0.56, d / 2 + 0.08, woodMat, false);
+    });
+  } else if (cfg.style === 'home') {
+    // Cozy chimney + slate courtyard porch + low stone courtyard fence + flower boxes
+    addBoxMesh(building, 0.8, 1.9, 0.8, w * 0.26, h + 1.35, -0.5, new THREE.MeshStandardMaterial({ color: 0x9a3412 }));
+
+    const porchMat = new THREE.MeshStandardMaterial({ map: getRukaiFlagstoneTexture(2, 1), roughness: 0.85 });
+    envRefs.slateMats.push(porchMat);
+    addBoxMesh(building, w * 0.95, 0.22, 1.45, 0, 0.11, d / 2 + 0.72, porchMat);
+
+    // Porch roof & twin timber posts
+    const porchRoof = addBoxMesh(building, w * 0.78, 0.22, 1.35, 0, 2.55, d / 2 + 0.65, roofMat);
+    porchRoof.rotation.x = 0.16;
+    [-1.6, 1.6].forEach((px) => {
+      addBoxMesh(building, 0.2, 2.4, 0.2, px, 1.3, d / 2 + 1.18, woodMat);
+    });
+
+    // Low slate courtyard wall with openings
+    const slateWallMat = new THREE.MeshStandardMaterial({ map: getRukaiSlateWallTexture('warm'), roughness: 0.88 });
+    envRefs.slateMats.push(slateWallMat);
+    [-w * 0.34, w * 0.34].forEach((fx) => {
+      addBoxMesh(building, 1.45, 0.55, 0.22, fx, 0.38, d / 2 + 1.32, slateWallMat);
+    });
+
+    // Windows with flower boxes
+    [-w * 0.28, w * 0.28].forEach((wx) => {
+      addBoxMesh(building, 1.1, 1.1, 0.16, wx, h * 0.58, d / 2 + 0.06, winMat, false);
+      addBoxMesh(building, 1.2, 0.22, 0.28, wx, h * 0.42, d / 2 + 0.16, woodMat, false);
+    });
+  }
+
+  building.traverse((obj) => {
+    if (obj.isMesh) obj.userData = { locationId: cfg.locationId };
+  });
+
+  return { building, parkWindmill };
 }
 
 export function buildNpcAndTrigger(cfg, isTeacherHere) {
@@ -373,7 +690,6 @@ export function buildNpcAndTrigger(cfg, isTeacherHere) {
     locationId: cfg.locationId
   });
   npcMesh.position.set(0, 0, 0);
-  // Face toward plaza center initially
   npcMesh.rotation.y = Math.atan2(-nx, -nz);
   group.add(npcMesh);
 
@@ -461,7 +777,6 @@ export function createStylizedCharacter({
     char.add(pack);
   }
 
-  // Tag clickable parts
   if (locationId) {
     char.traverse((obj) => {
       if (obj.isMesh) obj.userData = { locationId };
@@ -472,10 +787,221 @@ export function createStylizedCharacter({
   return char;
 }
 
+function createStylizedAnimal({ kind = 'dog', furColor = 0xf59e0b, accentColor = 0xfef3c7 }) {
+  const animal = new THREE.Group();
+  const furMat = new THREE.MeshStandardMaterial({ color: furColor, roughness: 0.72 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.7 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+  const isCat = kind === 'cat';
+  const bodyLen = isCat ? 0.52 : 0.66;
+  const bodyH = isCat ? 0.24 : 0.3;
+  const bodyW = isCat ? 0.24 : 0.3;
+  const legH = isCat ? 0.22 : 0.28;
+
+  // Body
+  const body = new THREE.Mesh(SHARED_GEO.box1, furMat);
+  body.scale.set(bodyW, bodyH, bodyLen);
+  body.position.set(0, legH + bodyH * 0.45, 0);
+  body.castShadow = true;
+  animal.add(body);
+
+  // Head
+  const head = new THREE.Mesh(SHARED_GEO.box1, furMat);
+  const headSize = isCat ? 0.24 : 0.28;
+  head.scale.set(headSize, headSize, headSize);
+  head.position.set(0, legH + bodyH * 0.85, bodyLen * 0.52);
+  head.castShadow = true;
+  animal.add(head);
+
+  // Snout (dogs have longer snout)
+  const snout = new THREE.Mesh(SHARED_GEO.box1, accentMat);
+  snout.scale.set(headSize * 0.52, headSize * 0.4, isCat ? 0.08 : 0.16);
+  snout.position.set(0, legH + bodyH * 0.76, bodyLen * 0.52 + headSize * 0.55);
+  animal.add(snout);
+
+  // Ears
+  [-0.08, 0.08].forEach((ex) => {
+    const ear = new THREE.Mesh(SHARED_GEO.cone4, isCat ? furMat : accentMat);
+    ear.scale.set(0.06, isCat ? 0.13 : 0.11, 0.06);
+    ear.position.set(ex, legH + bodyH * 0.85 + headSize * 0.62, bodyLen * 0.5);
+    animal.add(ear);
+  });
+
+  // Eyes
+  [-0.06, 0.06].forEach((ex) => {
+    const eye = new THREE.Mesh(SHARED_GEO.sphere8, eyeMat);
+    eye.scale.setScalar(0.025);
+    eye.position.set(ex, legH + bodyH * 0.9, bodyLen * 0.52 + headSize * 0.49);
+    animal.add(eye);
+  });
+
+  // 4 Legs
+  const makeLeg = (lx, lz) => {
+    const leg = new THREE.Mesh(SHARED_GEO.box1, accentMat);
+    leg.scale.set(0.08, legH, 0.08);
+    leg.position.set(lx, legH / 2, lz);
+    leg.castShadow = true;
+    animal.add(leg);
+    return leg;
+  };
+  const fl = makeLeg(-bodyW * 0.34, bodyLen * 0.32);
+  const fr = makeLeg(bodyW * 0.34, bodyLen * 0.32);
+  const bl = makeLeg(-bodyW * 0.34, -bodyLen * 0.32);
+  const br = makeLeg(bodyW * 0.34, -bodyLen * 0.32);
+
+  // Tail (pivoted at base)
+  const tail = new THREE.Mesh(SHARED_GEO.box1, furMat);
+  tail.scale.set(0.07, isCat ? 0.34 : 0.24, 0.07);
+  tail.position.set(0, legH + bodyH * 0.9, -bodyLen * 0.52);
+  tail.rotation.x = isCat ? -0.35 : -0.7;
+  animal.add(tail);
+
+  animal.userData.animalParts = { fl, fr, bl, br, tail, isCat };
+  return animal;
+}
+
+/**
+ * Pure client-side roaming villagers (5) & cats/dogs (4) along town roads.
+ * Zero overhead nameplates, zero dialogue triggers, zero Worker DO packets.
+ */
+export function buildRoamingAmbientNpcs() {
+  const group = new THREE.Group();
+  const entities = [];
+
+  const villagerSpecs = [
+    {
+      bodyColor: 0x0ea5e9,
+      headColor: 0xfde68a,
+      accentColor: 0xfbbf24,
+      hasHat: false,
+      hasBackpack: true,
+      speed: 1.85,
+      waypoints: [[-2, 13], [-2, -16], [2, -16], [2, 13]]
+    },
+    {
+      bodyColor: 0xf43f5e,
+      headColor: 0xfef3c7,
+      accentColor: 0xfb7185,
+      hasHat: true,
+      hasBackpack: false,
+      speed: 1.65,
+      waypoints: [[-18, -1.5], [16, -1.5], [16, 1.5], [-18, 1.5]]
+    },
+    {
+      bodyColor: 0x8b5cf6,
+      headColor: 0xfdba74,
+      accentColor: 0xc4b5fd,
+      hasHat: false,
+      hasBackpack: false,
+      speed: 1.75,
+      waypoints: [[-18, -17.5], [16, -17.5], [16, -19], [-18, -19]]
+    },
+    {
+      bodyColor: 0x14b8a6,
+      headColor: 0xfde68a,
+      accentColor: 0x5eead4,
+      hasHat: true,
+      hasBackpack: true,
+      speed: 1.6,
+      waypoints: [[-16, 15.2], [17, 15.2], [17, 17], [-16, 17]]
+    },
+    {
+      bodyColor: 0xeab308,
+      headColor: 0xfef3c7,
+      accentColor: 0x78350f,
+      hasHat: false,
+      hasBackpack: false,
+      speed: 1.5,
+      waypoints: [[-4.5, -4.5], [4.5, -4.5], [4.5, 4.5], [-4.5, 4.5]]
+    }
+  ];
+
+  villagerSpecs.forEach((spec, idx) => {
+    const mesh = createStylizedCharacter({
+      bodyColor: spec.bodyColor,
+      headColor: spec.headColor,
+      accentColor: spec.accentColor,
+      hasHat: spec.hasHat,
+      hasBackpack: spec.hasBackpack,
+      locationId: null
+    });
+    const scale = 0.92 + (idx % 3) * 0.04;
+    mesh.scale.setScalar(scale);
+    const [sx, sz] = spec.waypoints[0];
+    mesh.position.set(sx, 0, sz);
+    group.add(mesh);
+    entities.push({
+      kind: 'villager',
+      mesh,
+      waypoints: spec.waypoints,
+      wpIndex: 1,
+      x: sx,
+      z: sz,
+      yaw: 0,
+      speed: spec.speed,
+      walkPhase: idx * 1.3
+    });
+  });
+
+  const animalSpecs = [
+    {
+      kind: 'dog',
+      furColor: 0xf59e0b,
+      accentColor: 0xfef3c7,
+      speed: 1.9,
+      waypoints: [[-5.2, 5.2], [5.2, 5.2], [5.2, -5.2], [-5.2, -5.2]]
+    },
+    {
+      kind: 'dog',
+      furColor: 0x334155,
+      accentColor: 0xd97706,
+      speed: 1.75,
+      waypoints: [[15, -2], [20, -2], [20, 4], [15, 4]]
+    },
+    {
+      kind: 'cat',
+      furColor: 0xfb923c,
+      accentColor: 0xffedd5,
+      speed: 1.45,
+      waypoints: [[-14, 14.5], [-7, 14.5], [-7, 18.5], [-14, 18.5]]
+    },
+    {
+      kind: 'cat',
+      furColor: 0xfef3c7,
+      accentColor: 0x475569,
+      speed: 1.35,
+      waypoints: [[-15, -15.5], [-8, -15.5], [-8, -20], [-15, -20]]
+    }
+  ];
+
+  animalSpecs.forEach((spec, idx) => {
+    const mesh = createStylizedAnimal(spec);
+    const [sx, sz] = spec.waypoints[0];
+    mesh.position.set(sx, 0, sz);
+    group.add(mesh);
+    entities.push({
+      kind: spec.kind,
+      mesh,
+      waypoints: spec.waypoints,
+      wpIndex: 1,
+      x: sx,
+      z: sz,
+      yaw: 0,
+      speed: spec.speed,
+      walkPhase: idx * 1.9
+    });
+  });
+
+  return { group, entities };
+}
+
 export function disposeObject3D(root) {
   if (!root) return;
   root.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
+    if (obj.geometry && !Object.values(SHARED_GEO).includes(obj.geometry)) {
+      obj.geometry.dispose();
+    }
     if (obj.material) {
       if (Array.isArray(obj.material)) {
         obj.material.forEach((m) => m?.dispose?.());

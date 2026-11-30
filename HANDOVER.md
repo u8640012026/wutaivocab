@@ -123,7 +123,7 @@
 **📌 2026-12-01 第三批定案待辦規格（已拆分 Batch 3A / 3B / 3C，供分別開全新空白對話接力施工）**
 > 以下為 Mark 已定案之第三批規格。為節省每週額度，請分別於**全新空白對話**指定執行 `Batch 3A`、`Batch 3B` 或 `Batch 3C`（3A／3B 可用一般或中階模型，僅 3C 涉及資料庫與防作弊時建議切高階模型）；每批完成皆須通過 `npm run lint`、`npm run build`、`test_town_3d_contract.mjs` 與 `smoke_test.mjs` 後推送 `origin/main`。未來國際新城市（巴黎／雪梨／巴塞隆納）留待第四批之後再導入 `.glb`。
 
-- **Batch 3A：霧臺 9 棟建築視覺改造 ＋ 純前端漫遊路人與動物 NPC（純 3D 視覺／前端，不動 DB 與 Worker）**
+- **Batch 3A：霧臺 9 棟建築視覺改造 ＋ 純前端漫遊路人與動物 NPC（✅ 已完成上線：`slateTextures3D.js` / `townBuilders3D.js` / `wutaiWorld.js` / `World3DCanvas.jsx`）**
   1. **非格線手感魯凱石板紋理（`src/games/world3d/townBuilders3D.js`）**：淘汰死板直線格子，用程序化 `CanvasTexture`（多邊形/不規則拼石塊＋自然明暗色差＋傳統菱紋腰帶飾條）與日夜材質連動。
   2. **9 棟地標鮮明外型區隔（`townBuilders3D.js` / `wutaiWorld.js`）**：依各建築用途強化招牌造型與配色（如 `supermarket` 條紋雨棚＋立體櫥窗、`cinema` 階梯霓虹招牌框＋海報箱、`clinic` 屋頂發光綠十字燈箱、`station` 候車雨庇＋站牌、`plaza` 高挑人字屋脊＋百步蛇菱紋立柱、`bookstore` 書本造型看板與暖木窗格、`park` 涼亭木架與風車/籃球框、`school` 校舍鐘塔意象、`home` 暖黃斜瓦庭院石板門廊），維持低多邊形輕量 `BufferGeometry` 共用與順暢 FPS。
   3. **純前端漫遊 NPC 與動物（`townBuilders3D.js` + `World3DCanvas.jsx`）**：於小鎮道路巡迴加入 4～6 位漫步村民與 3～4 隻小貓／小狗（走路擺動動畫、遇玩家靠邊或輕停），**不掛頭頂名牌、不設對話觸發、零 Worker DO 連線封包**。
@@ -232,7 +232,7 @@
 
 | 項目 | 狀態 | 備註 / 下一步 |
 | :--- | :---: | :--- |
-| **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 📝 **已定案拆分待施工** | 詳見上方 Batch 3A／3B／3C 分段規格，待分別開新空白對話接力完成（3A 建築石板紋理與路人貓狗 → 3B `avatarBuilder3D` 造型引擎 → 3C 家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
+| **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 🔄 **3A 已完成・待接力 3B / 3C** | **Batch 3A 已完成**（非格線魯凱石板與菱紋 `CanvasTexture`、9 棟地標外型強化與朝向修正、5 漫遊村民＋4 貓狗 NPC 禮讓閃避，通過 `lint`／`build`／`test_town_3d_contract.mjs`／`smoke_test.mjs`）；待開新空白對話接力 **Batch 3B**（`avatarBuilder3D` 造型引擎）→ **Batch 3C**（家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
 | **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星）** | ✅ **已通過 GPT 複驗定案上線** | 涵蓋拼音／板書／單字／句型／十大文法表、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復 |
 | **檢定館四軌響應式、易錯題、打地鼠/貪食蛇優化 (`d07d91e`)** | ✅ **已上線** | 正式站已具備四軌整合設定頁與自適應錯題流程 |
 | **課本題庫 Canonical 擴充 (Batches A～D)** | ✅ **1,989 題在線** | Book 1～8 全冊各 +50 題高規擴充完成（Book 7: 178 題、Book 8: 176 題），全冊皆 ≥ 100 獨立 Canonical 題 |
