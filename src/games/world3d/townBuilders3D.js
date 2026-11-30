@@ -205,16 +205,18 @@ export function buildTerrainAndScenery(world, envRefs) {
   totemCrown.position.set(0, 3.55, 0);
   group.add(totemCrown);
 
-  // 3. Irregular Flagstone Roads
+  // 3. Irregular Flagstone Roads (layered so East-West roads sit cleanly above North-South roads without Z-fighting)
   const roadTex = getRukaiFlagstoneTexture(2, 6);
   const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, color: 0xffffff, roughness: 0.88 });
   envRefs.slateMats.push(roadMat);
-  world.roads.forEach((road) => {
+  world.roads.forEach((road, idx) => {
     const dx = road.to[0] - road.from[0];
     const dz = road.to[1] - road.from[1];
     const length = Math.hypot(dx, dz);
+    const isHorizontal = Math.abs(dx) > Math.abs(dz);
+    const layerY = (isHorizontal ? 0.036 : 0.026) + idx * 0.0015;
     const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(road.width, 0.08, length), roadMat);
-    roadMesh.position.set((road.from[0] + road.to[0]) / 2, 0.03, (road.from[1] + road.to[1]) / 2);
+    roadMesh.position.set((road.from[0] + road.to[0]) / 2, layerY, (road.from[1] + road.to[1]) / 2);
     roadMesh.rotation.y = Math.atan2(dx, dz);
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
