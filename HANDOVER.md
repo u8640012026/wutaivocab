@@ -120,6 +120,45 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+**📌 2026-12-01 第三批定案待辦規格（已拆分 Batch 3A / 3B / 3C，供分別開全新空白對話接力施工）**
+> 以下為 Mark 已定案之第三批規格。為節省每週額度，請分別於**全新空白對話**指定執行 `Batch 3A`、`Batch 3B` 或 `Batch 3C`（3A／3B 可用一般或中階模型，僅 3C 涉及資料庫與防作弊時建議切高階模型）；每批完成皆須通過 `npm run lint`、`npm run build`、`test_town_3d_contract.mjs` 與 `smoke_test.mjs` 後推送 `origin/main`。未來國際新城市（巴黎／雪梨／巴塞隆納）留待第四批之後再導入 `.glb`。
+
+- **Batch 3A：霧臺 9 棟建築視覺改造 ＋ 純前端漫遊路人與動物 NPC（純 3D 視覺／前端，不動 DB 與 Worker）**
+  1. **非格線手感魯凱石板紋理（`src/games/world3d/townBuilders3D.js`）**：淘汰死板直線格子，用程序化 `CanvasTexture`（多邊形/不規則拼石塊＋自然明暗色差＋傳統菱紋腰帶飾條）與日夜材質連動。
+  2. **9 棟地標鮮明外型區隔（`townBuilders3D.js` / `wutaiWorld.js`）**：依各建築用途強化招牌造型與配色（如 `supermarket` 條紋雨棚＋立體櫥窗、`cinema` 階梯霓虹招牌框＋海報箱、`clinic` 屋頂發光綠十字燈箱、`station` 候車雨庇＋站牌、`plaza` 高挑人字屋脊＋百步蛇菱紋立柱、`bookstore` 書本造型看板與暖木窗格、`park` 涼亭木架與風車/籃球框、`school` 校舍鐘塔意象、`home` 暖黃斜瓦庭院石板門廊），維持低多邊形輕量 `BufferGeometry` 共用與順暢 FPS。
+  3. **純前端漫遊 NPC 與動物（`townBuilders3D.js` + `World3DCanvas.jsx`）**：於小鎮道路巡迴加入 4～6 位漫步村民與 3～4 隻小貓／小狗（走路擺動動畫、遇玩家靠邊或輕停），**不掛頭頂名牌、不設對話觸發、零 Worker DO 連線封包**。
+
+- **Batch 3B：紙娃娃 Avatar 引擎與 CanvasTexture 造型表（純外觀模組＋本地展示）**
+  1. **抽取共用造型模組（建議新增 `src/games/world3d/avatarBuilder3D.js` ＋ `avatarCatalog.js`）**：供 `townBuilders3D.js`（本地主角）與 `remotePlayers3D.js`（遠端多人，維持 `SHARED_GEO`/快取紋理極致效能）及未來更衣室 3D 鏡子共用。
+  2. **銳利幾何塊狀 `CanvasTexture`＋立體配件（絕不糊牆風格，依外觀 ID 快取貼圖）**：
+     - **免費基礎混搭（各部位 4 選 1）**：身形 `body`（標準均衡 / 修長高挑 / 圓潤可愛 / 壯碩活力）、膚色 `skin`（4 色）、髮型 `hair`（俐落短髮 / 旁分學生頭 / 雙馬尾 / 柔順長髮 ＋ 4 基礎髮色）、上衣 `top`（森林綠 / 海洋藍 / 暖陽黃 / 珊瑚橘純棉 T）、下身 `bottom`（單寧牛仔褲 / 卡其五分短褲 / 深藍百褶裙 / 灰黑運動束口褲）。
+     - **待解鎖單品（9 件，對應 `townData.js` 真實道具 ID）**：
+       - `hair_punk`（搖滾龐克刺蝟頭）：`apple_item`×10
+       - `hair_buns`（甜心雙丸子頭）：`banana_item`×8 + `milk_item`×2
+       - `hair_scholar_curl`（學院捲髮黑框眼鏡）：`pencil_item`×5 + `workbook_item`×3
+       - `top_brunch_tee`（活力早午餐像素 T）：`sandwich_item`×4 + `milk_item`×4
+       - `top_graffiti_hoodie`（彩繪塗鴉連帽衣）：`marker_item`×6 + `eraser_item`×6
+       - `top_jersey_24`（熱血 24 號籃球衣）：`basketball_item`×3 + `water_bottle_item`×3
+       - `bot_polkadot_pants`（奇幻波卡圓點長褲）：`bus_ticket`×4 + `train_ticket`×2
+       - `bot_plaid_skirt`（英倫格紋百褶裙）：`storybook_item`×3 + `ruler_item`×4
+       - `bot_cargo_pants`（山林迷彩工裝褲）：`science_kit`×2 + `salad_item`×4
+     - **跨館主題套裝（4 套，含頭飾/上衣/下身可單穿或整套配對）**：
+       - `set_cinema_star`（🎬 黑熊影城星光套裝）：`movie_ticket`×2 + `popcorn_item`×3 + `cinema_3d_glasses`×2 + `bus_ticket`×4 + `banana_item`×5
+       - `set_clinic_doctor`（🏥 貓頭鷹小小醫師套裝）：`thermometer_item`×2 + `bandaid_item`×4 + `herbal_tea_item`×3 + `math_book`×2 + `salad_item`×4
+       - `set_wutai_explorer`（⛰️ 大武山探險小隊長套裝）：`backpack_item`×2 + `baseball_cap`×2 + `umbrella_item`×2 + `train_ticket`×2 + `bread_item`×3
+       - `set_rukai_festival`（🦅 魯凱百步蛇慶典盛裝）：`totem_tshirt`×1 + `woven_skirt`×1 + `glass_bead`×1 + `eagle_feather`×1 + `season_pin`×3 + `train_ticket`×2
+
+- **Batch 3C：2D+3D 共用背包梳理 ＋ 家中互動更衣室 ＋ 每日 1 次「確定今日穿搭」同步鎖定**
+  1. **2D+3D 背包／商店扣款統一（`ShopModal.jsx` / `StudentContext.jsx` / `BackpackModal.jsx` / `WutaiTown3DGame.jsx`）**：
+     - 修正現有「3D 官方錢包下購買**非課堂任務**商品時誤顯示 `town_coins` 卻扣 `currentStudent.coins`」的不一致；日常自由採購（2D＋3D）物品統一寫入共用背包 `student_profiles.inventory`，讓全站逛街累積之道具皆可於回家解鎖造型；課堂任務「臨時代金 (`allowance`)」嚴禁留下任何背包道具。
+  2. **家中更衣室介面（`HomeScene.jsx` / `WutaiTown3DGame.jsx` / `WardrobeModal`）**：
+     - 僅限於「學生溫馨的家（含 2D/3D 居家場景）」開啟；內建 **360° 旋轉＋原地快樂踏步走路** 之即時 3D Avatar 試穿預覽，家內可無限次試穿且不發網路廣播。
+     - 未解鎖單品／套裝清楚顯示所需背包道具數量（持有/需求），點擊消耗扣除對應道具後**永久寫入已解鎖造型清單**。
+     - 強制符合 `AGENTS.md` 第 8 條：中英雙語（`useI18n`）、日夜模式（`dark:`）與手機 `< 640px` 排版。
+  3. **「確定今日穿搭」每日 1 次鎖定與連線同步（`useTownMultiplayer.js` / `workers/wutai-town-do/` / `supabase_teacher_accounts.sql`）**：
+     - 每日台灣時間 (`Asia/Taipei`) `00:00` 重置 1 次「確定今日穿搭 (`commit_outfit`)」額度；按下後才寫入雲端與廣播極簡外觀代碼至同房其他玩家。
+     - **跨日沿用**：跨至隔日未再按下確定前，角色出門**維持上次已確認的造型不重置**。
+
 **2026-12-01 第二批結案：5 間互動居家房間（2D＋3D）＋ Books 1–8 商店／對話／任務大整理 ＋ 跨建築 3D 搜尋任務樹**
 - **1. 「學生溫馨的家」5 間可互動房間（`homeRoomsData.js` / `HomeScene.jsx` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
   - 擴建 **客廳、臥室、廚房飯廳、浴室、書房庭院** 5 間可切換互動房間，全面支援 Book 4 方位介系詞 (`in` / `on` / `under` / `by`)、現在進行式與時間語句點擊朗讀及 2D「方位挑戰」問答。
@@ -193,6 +232,7 @@
 
 | 項目 | 狀態 | 備註 / 下一步 |
 | :--- | :---: | :--- |
+| **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 📝 **已定案拆分待施工** | 詳見上方 Batch 3A／3B／3C 分段規格，待分別開新空白對話接力完成（3A 建築石板紋理與路人貓狗 → 3B `avatarBuilder3D` 造型引擎 → 3C 家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
 | **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星）** | ✅ **已通過 GPT 複驗定案上線** | 涵蓋拼音／板書／單字／句型／十大文法表、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復 |
 | **檢定館四軌響應式、易錯題、打地鼠/貪食蛇優化 (`d07d91e`)** | ✅ **已上線** | 正式站已具備四軌整合設定頁與自適應錯題流程 |
 | **課本題庫 Canonical 擴充 (Batches A～D)** | ✅ **1,989 題在線** | Book 1～8 全冊各 +50 題高規擴充完成（Book 7: 178 題、Book 8: 176 題），全冊皆 ≥ 100 獨立 Canonical 題 |
