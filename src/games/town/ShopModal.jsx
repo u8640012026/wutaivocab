@@ -19,11 +19,13 @@ export const ShopModal = ({
   activeQuest = null,
   myQuestStatus = 'none',
   questAllowance = 0,
-  serverCoinsQuestMode = false
+  serverCoinsQuestMode = false,
+  coinsOverride = null
 }) => {
   const { lang } = useI18n();
   const isZh = lang === 'zh-TW';
   const { coins, purchaseShopItem, spendCoins, inventory, updateInventory, isLoggedIn } = useStudent();
+  const displayCoins = typeof coinsOverride === 'number' ? coinsOverride : coins;
   const [isBuying, setIsBuying] = useState(false);
   const [purchaseToast, setPurchaseToast] = useState(null);
   const [errorToast, setErrorToast] = useState(null);
@@ -92,12 +94,12 @@ export const ShopModal = ({
       return;
     }
 
-    if (coins < item.price) {
+    if (displayCoins < item.price) {
       soundEngine.wrong();
       setErrorToast(
         isZh
-          ? `宇宙金幣不足！還需要 ${item.price - coins} 金幣，快去挑戰單字遊戲獲得金幣吧！`
-          : `Not enough coins! Need ${item.price - coins} more coins from vocab games.`
+          ? `宇宙金幣不足！還需要 ${item.price - displayCoins} 金幣，快去挑戰單字遊戲獲得金幣吧！`
+          : `Not enough coins! Need ${item.price - displayCoins} more coins from vocab games.`
       );
       setTimeout(() => setErrorToast(null), 3500);
       return;

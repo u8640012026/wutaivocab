@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import {
   fetchAllStudentProfilesForTeacher,
+  fetchTeacherPinStatusList,
   updateStudentTransferPin,
   executeTeacherBatchPromotion
 } from '../services/supabase';
@@ -12,7 +13,6 @@ import {
   getDefaultPromotionPlan,
   detectPromotionConflicts,
   getPlannedTargetId,
-  getTransferPinFromProfile,
   formatSeatLabel,
   getCurrentAcademicYear,
   isValidTransferPin
@@ -36,6 +36,7 @@ export const TeacherPromotionZone = ({ onNotify }) => {
   const [showArchivedList, setShowArchivedList] = useState(false);
 
   // 4 碼換機密碼即時編輯狀態
+  const [pinSetIds, setPinSetIds] = useState(new Set());
   const [editingPinId, setEditingPinId] = useState(null);
   const [pinDraft, setPinDraft] = useState('');
   const [savingPinId, setSavingPinId] = useState(null);
@@ -46,8 +47,11 @@ export const TeacherPromotionZone = ({ onNotify }) => {
     setLoading(true);
     setConfirmExecute(false);
     try {
-      const { allProfiles: all, activeProfiles: active, archivedProfiles: archived } =
-        await fetchAllStudentProfilesForTeacher();
+      const [{ allProfiles: all, activeProfiles: active, archivedProfiles: archived }, pinIds] = await Promise.all([
+        fetchAllStudentProfilesForTeacher(),
+        fetchTeacherPinStatusList()
+      ]);
+      setPinSetIds(new Set(pinIds));
       setAllProfiles(all);
       setActiveProfiles(active);
       setArchivedProfiles(archived);
@@ -157,14 +161,10 @@ export const TeacherPromotionZone = ({ onNotify }) => {
     try {
       const res = await updateStudentTransferPin(studentId, clean);
       if (res.success) {
-        setActiveProfiles(prev => prev.map(p => (
-          p.student_id === studentId
-            ? { ...p, daily_quest: { ...(p.daily_quest || {}), _transfer_pin: clean } }
-            : p
-        )));
+        setPinSetIds((prev) => new Set([...prev, studentId]));
         setEditingPinId(null);
         setPinDraft('');
-        if (onNotify) onNotify('success', `已為 ${formatSeatLabel(studentId)} 設定 4 碼換機密碼：${clean}`);
+        if (onNotify) onNotify('success', `已為 ${formatSeatLabel(studentId)} 設定私密 4 碼認證／換機密碼`);
       } else if (onNotify) {
         onNotify('error', res.error || '設定密碼失敗');
       }
@@ -392,7 +392,7 @@ export const TeacherPromotionZone = ({ onNotify }) => {
             const profile = profileMap.get(row.sourceId) || {};
             const conflict = conflictResult.conflictMapBySourceId[row.sourceId];
             const targetId = getPlannedTargetId(row);
-            const savedPin = getTransferPinFromProfile(profile);
+            const hasSavedPin = pinSetIds.has(row.sourceId);
             const grimoireSummary = computeGrimoireSummaryFromData(profile.daily_quest?._grimoire || {});
             const isEditingPin = editingPinId === row.sourceId;
 
@@ -461,16 +461,16 @@ export const TeacherPromotionZone = ({ onNotify }) => {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => { setEditingPinId(row.sourceId); setPinDraft(savedPin || ''); }}
+                        onClick={() => { setEditingPinId(row.sourceId); setPinDraft(''); }}
                         className={`px-2 py-0.5 rounded-full text-[11px] font-black border flex items-center gap-1 cursor-pointer transition ${
-                          savedPin
+                          hasSavedPin
                             ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
                             : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:border-indigo-400'
                         }`}
-                        title="點擊設定或重設學生的 4 碼換機密碼"
+                        title="點擊設定或重設學生的私密 4 碼認證／換機密碼"
                       >
                         <KeyRound className="w-3 h-3" />
-                        <span>{savedPin ? `密碼 ${savedPin}` : '設 4 碼密碼'}</span>
+                        <span>{hasSavedPin ? '已設密碼 (重設)' : '設 4 碼密碼'}</span>
                       </button>
                     )}
                   </div>

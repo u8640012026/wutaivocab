@@ -37,7 +37,33 @@ CREATE TABLE IF NOT EXISTS public.wutai_device_bindings (
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
--- 2c. 3D 課堂限時任務永久領獎帳本與金幣購買帳本（僅 service_role 透過 Worker 寫入）
+-- 2c. 3D 課堂專屬官方資產帳本（與 2D 免密存檔完全隔離；僅 service_role／進階教師可異動）
+CREATE TABLE IF NOT EXISTS public.wutai_town_wallets (
+    student_id TEXT PRIMARY KEY CHECK (student_id ~ '^\d{6}$' AND student_id NOT IN ('980000', '980001')),
+    town_coins INT NOT NULL DEFAULT 0 CHECK (town_coins >= 0 AND town_coins <= 100000),
+    town_quest_points INT NOT NULL DEFAULT 0 CHECK (town_quest_points >= 0 AND town_quest_points <= 100000),
+    town_inventory JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+-- 2d. 學生私密雜湊 PIN 與 3D 伺服器入房短票表（RLS 全面鎖死，禁止公開讀取）
+CREATE TABLE IF NOT EXISTS public.wutai_student_credentials (
+    student_id TEXT PRIMARY KEY CHECK (student_id ~ '^\d{6}$' AND student_id NOT IN ('980000', '980001')),
+    pin_hash TEXT NOT NULL,
+    failed_attempts INT NOT NULL DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.wutai_town_entry_tickets (
+    token_hash TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL CHECK (student_id ~ '^\d{6}$' AND student_id NOT IN ('980000', '980001')),
+    room_id TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+-- 2e. 3D 課堂限時任務永久領獎帳本與金幣購買帳本（僅 service_role 透過 Worker 寫入）
 CREATE TABLE IF NOT EXISTS public.wutai_town_quest_claims (
     quest_id TEXT NOT NULL,
     student_id TEXT NOT NULL,
@@ -53,18 +79,30 @@ CREATE TABLE IF NOT EXISTS public.wutai_quest_coin_purchases (
     op_id TEXT NOT NULL,
     item_id TEXT NOT NULL,
     cost INT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paid',
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     PRIMARY KEY (quest_id, student_id)
 );
 
+ALTER TABLE public.wutai_quest_coin_purchases ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'paid';
+
 REVOKE ALL ON TABLE public.wutai_teacher_accounts FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.wutai_teacher_sessions FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.wutai_device_bindings FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.wutai_town_wallets FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.wutai_town_wallets TO anon, authenticated;
+REVOKE ALL ON TABLE public.wutai_student_credentials FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.wutai_town_entry_tickets FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.wutai_town_quest_claims FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.wutai_quest_coin_purchases FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.wutai_teacher_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wutai_teacher_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wutai_device_bindings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wutai_town_wallets ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow public read town wallets" ON public.wutai_town_wallets;
+CREATE POLICY "Allow public read town wallets" ON public.wutai_town_wallets FOR SELECT USING (true);
+ALTER TABLE public.wutai_student_credentials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wutai_town_entry_tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wutai_town_quest_claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wutai_quest_coin_purchases ENABLE ROW LEVEL SECURITY;
 
@@ -73,14 +111,74 @@ INSERT INTO public.wutai_teacher_accounts (account_id, display_name, pass_hash, 
 VALUES ('980001', '共用教師帳號', '__DELEGATE_PRIORI__', 'basic')
 ON CONFLICT (account_id) DO NOTHING;
 
--- 安全清理舊版曾誤寫入公開表之 980000 資料列（若資料表尚未建立則略過不報 42P01）
+-- 安全清理舊版曾誤寫入公開表之 980000 資料列，並將舊 _claimed_quests / _transfer_pin / 3D 初始錢包一次性無損遷移
 DO $$
+DECLARE
+    v_sp RECORD;
+    v_pin TEXT;
+    v_meta JSONB;
 BEGIN
     IF to_regclass('public.student_profiles') IS NOT NULL THEN
         DELETE FROM public.student_profiles WHERE student_id = '980000';
+
+        -- 遷移既有學生至獨立 3D 錢包（僅首次建立，絕不覆蓋已存在之 3D 錢包交易結果）
+        INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory)
+        SELECT
+            student_id,
+            GREATEST(0, LEAST(COALESCE(coins, 0), 100000)),
+            GREATEST(0, LEAST(COALESCE(quest_points, 0), 100000)),
+            CASE WHEN jsonb_typeof(inventory) = 'array' THEN inventory ELSE '[]'::jsonb END
+        FROM public.student_profiles
+        WHERE student_id ~ '^\d{6}$'
+          AND student_id NOT IN ('980000', '980001')
+          AND NOT COALESCE((daily_quest->'_transfer_meta'->>'archived')::boolean, false)
+        ON CONFLICT (student_id) DO NOTHING;
+
+        -- 遷移舊 _claimed_quests 紀錄至永久帳本 wutai_town_quest_claims
+        INSERT INTO public.wutai_town_quest_claims (quest_id, student_id, payment_method, bonus_points)
+        SELECT trim(q.val), sp.student_id, 'migrated', 5
+        FROM public.student_profiles sp,
+             LATERAL jsonb_array_elements_text(
+                 CASE WHEN jsonb_typeof(sp.daily_quest->'_claimed_quests') = 'array' THEN sp.daily_quest->'_claimed_quests' ELSE '[]'::jsonb END
+             ) AS q(val)
+        WHERE sp.student_id ~ '^\d{6}$'
+          AND sp.student_id NOT IN ('980000', '980001')
+          AND trim(q.val) <> ''
+        ON CONFLICT (quest_id, student_id) DO NOTHING;
+
+        -- 遷移舊明文 _transfer_pin 至私密雜湊表並自公開表清除明文 PIN
+        FOR v_sp IN
+            SELECT student_id, daily_quest
+            FROM public.student_profiles
+            WHERE student_id ~ '^\d{6}$'
+              AND student_id NOT IN ('980000', '980001')
+              AND jsonb_typeof(daily_quest) = 'object'
+              AND daily_quest ? '_transfer_pin'
+        LOOP
+            v_pin := trim(COALESCE(v_sp.daily_quest->>'_transfer_pin', ''));
+            IF v_pin ~ '^\d{4}$' THEN
+                INSERT INTO public.wutai_student_credentials (student_id, pin_hash)
+                VALUES (v_sp.student_id, extensions.crypt(v_pin, extensions.gen_salt('bf')))
+                ON CONFLICT (student_id) DO NOTHING;
+            END IF;
+            UPDATE public.student_profiles
+            SET daily_quest = daily_quest - '_transfer_pin'
+            WHERE student_id = v_sp.student_id;
+        END LOOP;
     END IF;
+
     IF to_regclass('public.leaderboard') IS NOT NULL THEN
         DELETE FROM public.leaderboard WHERE mode = 'profile-sync' AND book = '980000';
+        UPDATE public.leaderboard
+        SET device_id = jsonb_set(
+                device_id::jsonb,
+                '{dq}',
+                COALESCE((device_id::jsonb->'dq'), '{}'::jsonb) - '_transfer_pin',
+                true
+            )::text
+        WHERE mode = 'profile-sync'
+          AND device_id LIKE '{%'
+          AND (device_id::jsonb->'dq') ? '_transfer_pin';
     END IF;
 END $$;
 
@@ -823,7 +921,7 @@ BEGIN
     v_meta := jsonb_build_object(
         'v', 1,
         'inv', COALESCE(v_sp_inv, '[]'::jsonb),
-        'dq', COALESCE(v_sp_dq, '{}'::jsonb),
+        'dq', COALESCE(v_sp_dq, '{}'::jsonb) - '_transfer_pin',
         'sem', COALESCE(v_sp_sem, ''),
         'hist', COALESCE(v_sp_hist, '[]'::jsonb)
     )::TEXT;
@@ -851,7 +949,7 @@ BEGIN
 END;
 $$;
 
--- 伺服端專用 3D 任務金幣扣款驗證 RPC（僅 Worker service_role 可呼叫）
+-- 伺服端專用 3D 任務金幣扣款驗證 RPC（僅異動獨立 3D 官方帳本 wutai_town_wallets；僅 service_role 可呼叫）
 CREATE OR REPLACE FUNCTION public.wutai_spend_quest_coins(
     p_student_id TEXT,
     p_quest_id TEXT,
@@ -870,7 +968,7 @@ DECLARE
     v_op TEXT := trim(COALESCE(p_op_id, ''));
     v_item TEXT := trim(COALESCE(p_item_id, ''));
     v_cost INT := GREATEST(1, LEAST(COALESCE(p_cost, 1), 200));
-    v_sp RECORD;
+    v_wallet RECORD;
     v_existing RECORD;
     v_new_inv JSONB;
     v_new_coins INT;
@@ -878,33 +976,31 @@ BEGIN
     IF v_sid !~ '^\d{6}$' OR v_sid = '980000' OR v_sid = '980001' OR v_qid = '' OR v_op = '' OR v_item = '' THEN
         RETURN jsonb_build_object('ok', false, 'error', 'Invalid params');
     END IF;
-    IF to_regclass('public.student_profiles') IS NULL THEN
-        RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
-    END IF;
 
-    SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'error', 'Profile not found');
-    END IF;
+    INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory)
+    VALUES (v_sid, 0, 0, '[]'::jsonb)
+    ON CONFLICT (student_id) DO NOTHING;
 
-    SELECT quest_id, student_id, op_id INTO v_existing
+    SELECT * INTO v_wallet FROM public.wutai_town_wallets WHERE student_id = v_sid FOR UPDATE;
+
+    SELECT quest_id, student_id, op_id, status INTO v_existing
     FROM public.wutai_quest_coin_purchases
     WHERE quest_id = v_qid AND student_id = v_sid
     FOR UPDATE;
 
     IF FOUND THEN
-        IF v_existing.op_id = v_op THEN
-            RETURN jsonb_build_object('ok', true, 'alreadyPaid', true, 'coins', v_sp.coins, 'profile', row_to_json(v_sp)::jsonb);
+        IF v_existing.op_id = v_op AND v_existing.status = 'paid' THEN
+            RETURN jsonb_build_object('ok', true, 'alreadyPaid', true, 'coins', v_wallet.town_coins, 'wallet', row_to_json(v_wallet)::jsonb);
         END IF;
-        RETURN jsonb_build_object('ok', false, 'error', 'Already purchased for quest');
+        RETURN jsonb_build_object('ok', false, 'error', 'Already processed for quest');
     END IF;
 
-    IF COALESCE(v_sp.coins, 0) < v_cost THEN
-        RETURN jsonb_build_object('ok', false, 'error', 'insufficient_coins', 'coins', COALESCE(v_sp.coins, 0));
+    IF COALESCE(v_wallet.town_coins, 0) < v_cost THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'insufficient_coins', 'coins', COALESCE(v_wallet.town_coins, 0));
     END IF;
 
-    v_new_coins := v_sp.coins - v_cost;
-    v_new_inv := COALESCE(v_sp.inventory, '[]'::jsonb);
+    v_new_coins := v_wallet.town_coins - v_cost;
+    v_new_inv := COALESCE(v_wallet.town_inventory, '[]'::jsonb);
     IF jsonb_typeof(v_new_inv) <> 'array' THEN
         v_new_inv := '[]'::jsonb;
     END IF;
@@ -916,21 +1012,86 @@ BEGIN
         )
     );
 
-    INSERT INTO public.wutai_quest_coin_purchases (quest_id, student_id, op_id, item_id, cost)
-    VALUES (v_qid, v_sid, v_op, v_item, v_cost);
+    INSERT INTO public.wutai_quest_coin_purchases (quest_id, student_id, op_id, item_id, cost, status)
+    VALUES (v_qid, v_sid, v_op, v_item, v_cost, 'paid');
 
-    UPDATE public.student_profiles
-    SET coins = v_new_coins,
-        inventory = v_new_inv,
+    UPDATE public.wutai_town_wallets
+    SET town_coins = v_new_coins,
+        town_inventory = v_new_inv,
         updated_at = timezone('utc'::text, now())
     WHERE student_id = v_sid
-    RETURNING * INTO v_sp;
+    RETURNING * INTO v_wallet;
 
-    RETURN jsonb_build_object('ok', true, 'alreadyPaid', false, 'coins', v_new_coins, 'profile', row_to_json(v_sp)::jsonb);
+    RETURN jsonb_build_object('ok', true, 'alreadyPaid', false, 'coins', v_new_coins, 'wallet', row_to_json(v_wallet)::jsonb);
 END;
 $$;
 
--- 伺服端專用 3D 課堂任務原子領獎 RPC（永久 ledger + FOR UPDATE + +積分 + 扣物；禁止 anon/authenticated 直接呼叫）
+-- 伺服端專用 3D 任務逾時退款 RPC（當扣款途中任務結束／過期時自動冪等退回金幣與道具；僅 service_role 可呼叫）
+CREATE OR REPLACE FUNCTION public.wutai_refund_quest_coins(
+    p_student_id TEXT,
+    p_quest_id TEXT,
+    p_op_id TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_qid TEXT := trim(COALESCE(p_quest_id, ''));
+    v_op TEXT := trim(COALESCE(p_op_id, ''));
+    v_pur RECORD;
+    v_wallet RECORD;
+    v_new_inv JSONB := '[]'::jsonb;
+    v_removed BOOLEAN := FALSE;
+    v_elem JSONB;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_qid = '' OR v_op = '' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid params');
+    END IF;
+
+    SELECT * INTO v_wallet FROM public.wutai_town_wallets WHERE student_id = v_sid FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Wallet not found');
+    END IF;
+
+    SELECT * INTO v_pur
+    FROM public.wutai_quest_coin_purchases
+    WHERE quest_id = v_qid AND student_id = v_sid AND op_id = v_op
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Purchase not found');
+    END IF;
+    IF v_pur.status = 'refunded' THEN
+        RETURN jsonb_build_object('ok', true, 'alreadyRefunded', true, 'coins', v_wallet.town_coins, 'wallet', row_to_json(v_wallet)::jsonb);
+    END IF;
+
+    FOR v_elem IN SELECT val FROM jsonb_array_elements(COALESCE(v_wallet.town_inventory, '[]'::jsonb)) AS t(val) LOOP
+        IF NOT v_removed AND COALESCE(v_elem->>'questId', '') = v_qid THEN
+            v_removed := TRUE;
+        ELSE
+            v_new_inv := v_new_inv || jsonb_build_array(v_elem);
+        END IF;
+    END LOOP;
+
+    UPDATE public.wutai_quest_coin_purchases
+    SET status = 'refunded'
+    WHERE quest_id = v_qid AND student_id = v_sid;
+
+    UPDATE public.wutai_town_wallets
+    SET town_coins = LEAST(100000, COALESCE(v_wallet.town_coins, 0) + COALESCE(v_pur.cost, 0)),
+        town_inventory = v_new_inv,
+        updated_at = timezone('utc'::text, now())
+    WHERE student_id = v_sid
+    RETURNING * INTO v_wallet;
+
+    RETURN jsonb_build_object('ok', true, 'refunded', true, 'coins', v_wallet.town_coins, 'wallet', row_to_json(v_wallet)::jsonb);
+END;
+$$;
+
+-- 伺服端專用 3D 課堂任務原子領獎 RPC（永久 ledger + FOR UPDATE + 獨立 3D 帳本；禁止 anon/authenticated 直接呼叫）
 CREATE OR REPLACE FUNCTION public.wutai_claim_town_quest_reward(
     p_student_id TEXT,
     p_quest_id TEXT,
@@ -947,27 +1108,23 @@ DECLARE
     v_qid TEXT := trim(COALESCE(p_quest_id, ''));
     v_pts INT := GREATEST(1, LEAST(COALESCE(p_bonus_points, 5), 20));
     v_pay TEXT := CASE WHEN p_payment_method = 'allowance' THEN 'allowance' ELSE 'coins' END;
-    v_dq JSONB;
-    v_claimed JSONB;
     v_inv JSONB;
     v_new_inv JSONB := '[]'::jsonb;
     v_removed BOOLEAN := FALSE;
     v_elem JSONB;
     v_new_pts INT;
-    v_sp RECORD;
+    v_wallet RECORD;
     v_claim_inserted BOOLEAN := FALSE;
 BEGIN
     IF v_sid !~ '^\d{6}$' OR v_sid = '980000' OR v_sid = '980001' OR v_qid = '' THEN
         RETURN jsonb_build_object('ok', false, 'error', 'Invalid params');
     END IF;
-    IF to_regclass('public.student_profiles') IS NULL THEN
-        RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
-    END IF;
 
-    SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'error', 'Profile not found');
-    END IF;
+    INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory)
+    VALUES (v_sid, 0, 0, '[]'::jsonb)
+    ON CONFLICT (student_id) DO NOTHING;
+
+    SELECT * INTO v_wallet FROM public.wutai_town_wallets WHERE student_id = v_sid FOR UPDATE;
 
     INSERT INTO public.wutai_town_quest_claims (quest_id, student_id, payment_method, bonus_points)
     VALUES (v_qid, v_sid, v_pay, v_pts)
@@ -975,27 +1132,10 @@ BEGIN
     RETURNING TRUE INTO v_claim_inserted;
 
     IF NOT COALESCE(v_claim_inserted, FALSE) THEN
-        RETURN jsonb_build_object('ok', true, 'awarded', false, 'alreadyClaimed', true, 'questPoints', v_sp.quest_points, 'profile', row_to_json(v_sp)::jsonb);
+        RETURN jsonb_build_object('ok', true, 'awarded', false, 'alreadyClaimed', true, 'questPoints', v_wallet.town_quest_points, 'wallet', row_to_json(v_wallet)::jsonb);
     END IF;
 
-    v_dq := COALESCE(v_sp.daily_quest, '{}'::jsonb);
-    v_claimed := COALESCE(v_dq->'_claimed_quests', '[]'::jsonb);
-    IF jsonb_typeof(v_claimed) <> 'array' THEN
-        v_claimed := '[]'::jsonb;
-    END IF;
-
-    IF NOT (v_claimed @> jsonb_build_array(v_qid)) THEN
-        SELECT COALESCE(jsonb_agg(sub.val), '[]'::jsonb)
-        INTO v_claimed
-        FROM (
-            SELECT val FROM jsonb_array_elements(v_claimed || jsonb_build_array(v_qid)) WITH ORDINALITY AS t(val, ord)
-            ORDER BY ord DESC
-            LIMIT 40
-        ) sub;
-        v_dq := jsonb_set(v_dq, '{_claimed_quests}', v_claimed, true);
-    END IF;
-
-    v_inv := COALESCE(v_sp.inventory, '[]'::jsonb);
+    v_inv := COALESCE(v_wallet.town_inventory, '[]'::jsonb);
     IF jsonb_typeof(v_inv) <> 'array' THEN
         v_inv := '[]'::jsonb;
     END IF;
@@ -1012,21 +1152,298 @@ BEGIN
         v_new_inv := v_inv;
     END IF;
 
-    v_new_pts := COALESCE(v_sp.quest_points, 0) + v_pts;
+    v_new_pts := COALESCE(v_wallet.town_quest_points, 0) + v_pts;
 
-    UPDATE public.student_profiles
-    SET quest_points = v_new_pts,
-        inventory = v_new_inv,
-        daily_quest = v_dq,
+    UPDATE public.wutai_town_wallets
+    SET town_quest_points = v_new_pts,
+        town_inventory = v_new_inv,
         updated_at = timezone('utc'::text, now())
     WHERE student_id = v_sid
-    RETURNING * INTO v_sp;
+    RETURNING * INTO v_wallet;
 
-    RETURN jsonb_build_object('ok', true, 'awarded', true, 'questPoints', v_new_pts, 'profile', row_to_json(v_sp)::jsonb);
+    RETURN jsonb_build_object('ok', true, 'awarded', true, 'questPoints', v_new_pts, 'wallet', row_to_json(v_wallet)::jsonb);
 END;
 $$;
 
--- 受控學生漫遊檔案儲存 RPC（取代開放式 student_profiles INSERT/UPDATE RLS；保留伺服器 _claimed_quests 與 _transfer_meta）
+-- 教師（basic+）發放或重設學生私密 4 碼 PIN，並提供安全變更／憑證狀態查詢
+CREATE OR REPLACE FUNCTION public.wutai_student_has_pin(p_student_id TEXT)
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT jsonb_build_object(
+        'hasPin',
+        EXISTS (SELECT 1 FROM public.wutai_student_credentials WHERE student_id = trim(COALESCE(p_student_id, '')))
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_list_pin_status(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_ids JSONB;
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'basic');
+    SELECT COALESCE(jsonb_agg(student_id), '[]'::jsonb) INTO v_ids FROM public.wutai_student_credentials;
+    RETURN jsonb_build_object('ok', true, 'pinSetIds', v_ids);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_set_student_pin(
+    p_token TEXT,
+    p_student_id TEXT,
+    p_pin4 TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_pin TEXT := trim(COALESCE(p_pin4, ''));
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'basic');
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') OR v_pin !~ '^\d{4}$' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id or 4-digit PIN');
+    END IF;
+
+    INSERT INTO public.wutai_student_credentials (student_id, pin_hash, failed_attempts, locked_until, updated_at)
+    VALUES (v_sid, extensions.crypt(v_pin, extensions.gen_salt('bf')), 0, NULL, timezone('utc'::text, now()))
+    ON CONFLICT (student_id) DO UPDATE SET
+        pin_hash = EXCLUDED.pin_hash,
+        failed_attempts = 0,
+        locked_until = NULL,
+        updated_at = timezone('utc'::text, now());
+
+    RETURN jsonb_build_object('ok', true, 'studentId', v_sid);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_student_change_pin(
+    p_student_id TEXT,
+    p_old_pin TEXT,
+    p_new_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_old TEXT := trim(COALESCE(p_old_pin, ''));
+    v_new TEXT := trim(COALESCE(p_new_pin, ''));
+    v_cred RECORD;
+    v_fails INT;
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') OR v_new !~ '^\d{4}$' THEN
+        RETURN jsonb_build_object('ok', false, 'error', '換機密碼必須為 4 位數字');
+    END IF;
+
+    SELECT * INTO v_cred FROM public.wutai_student_credentials WHERE student_id = v_sid FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', '尚未啟用個人 4 碼密碼，請先請老師於後台設定初始密碼');
+    END IF;
+    IF v_cred.locked_until IS NOT NULL AND v_cred.locked_until > timezone('utc'::text, now()) THEN
+        RETURN jsonb_build_object('ok', false, 'error', '密碼嘗試次數過多，請 15 分鐘後再試');
+    END IF;
+    IF v_old !~ '^\d{4}$' OR extensions.crypt(v_old, v_cred.pin_hash) <> v_cred.pin_hash THEN
+        v_fails := COALESCE(v_cred.failed_attempts, 0) + 1;
+        UPDATE public.wutai_student_credentials
+        SET failed_attempts = CASE WHEN v_fails >= 5 THEN 0 ELSE v_fails END,
+            locked_until = CASE WHEN v_fails >= 5 THEN timezone('utc'::text, now()) + INTERVAL '15 minutes' ELSE NULL END
+        WHERE student_id = v_sid;
+        RETURN jsonb_build_object('ok', false, 'error', '原 4 碼密碼不正確');
+    END IF;
+
+    UPDATE public.wutai_student_credentials
+    SET pin_hash = extensions.crypt(v_new, extensions.gen_salt('bf')),
+        failed_attempts = 0,
+        locked_until = NULL,
+        updated_at = timezone('utc'::text, now())
+    WHERE student_id = v_sid;
+
+    RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 核發綁定學生、房間與有效期限之 3D 入房憑證（學生憑 4 碼 PIN 或教師現場核發）
+CREATE OR REPLACE FUNCTION public.wutai_issue_town_entry_ticket(
+    p_student_id TEXT,
+    p_pin4 TEXT,
+    p_room_id TEXT DEFAULT 'wutai-main-town'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_pin TEXT := trim(COALESCE(p_pin4, ''));
+    v_room TEXT := COALESCE(NULLIF(trim(p_room_id), ''), 'wutai-main-town');
+    v_cred RECORD;
+    v_fails INT;
+    v_ticket TEXT;
+    v_exp TIMESTAMPTZ := timezone('utc'::text, now()) + INTERVAL '4 hours';
+BEGIN
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') OR v_pin !~ '^\d{4}$' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id or PIN');
+    END IF;
+
+    SELECT * INTO v_cred FROM public.wutai_student_credentials WHERE student_id = v_sid FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', '此座號尚未由老師啟用 4 碼認證密碼');
+    END IF;
+    IF v_cred.locked_until IS NOT NULL AND v_cred.locked_until > timezone('utc'::text, now()) THEN
+        RETURN jsonb_build_object('ok', false, 'error', '密碼錯誤次數過多，請 15 分鐘後再試');
+    END IF;
+    IF extensions.crypt(v_pin, v_cred.pin_hash) <> v_cred.pin_hash THEN
+        v_fails := COALESCE(v_cred.failed_attempts, 0) + 1;
+        UPDATE public.wutai_student_credentials
+        SET failed_attempts = CASE WHEN v_fails >= 5 THEN 0 ELSE v_fails END,
+            locked_until = CASE WHEN v_fails >= 5 THEN timezone('utc'::text, now()) + INTERVAL '15 minutes' ELSE NULL END
+        WHERE student_id = v_sid;
+        RETURN jsonb_build_object('ok', false, 'error', '4 碼認證密碼不正確');
+    END IF;
+
+    UPDATE public.wutai_student_credentials SET failed_attempts = 0, locked_until = NULL WHERE student_id = v_sid;
+
+    DELETE FROM public.wutai_town_entry_tickets WHERE expires_at <= timezone('utc'::text, now());
+    v_ticket := encode(extensions.gen_random_bytes(24), 'hex');
+    INSERT INTO public.wutai_town_entry_tickets (token_hash, student_id, room_id, expires_at)
+    VALUES (encode(extensions.digest(convert_to(v_ticket, 'UTF8'), 'sha256'), 'hex'), v_sid, v_room, v_exp);
+
+    RETURN jsonb_build_object('ok', true, 'ticket', v_ticket, 'studentId', v_sid, 'roomId', v_room, 'expiresAt', v_exp);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_issue_town_ticket(
+    p_token TEXT,
+    p_student_id TEXT,
+    p_room_id TEXT DEFAULT 'wutai-main-town'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_room TEXT := COALESCE(NULLIF(trim(p_room_id), ''), 'wutai-main-town');
+    v_ticket TEXT;
+    v_exp TIMESTAMPTZ := timezone('utc'::text, now()) + INTERVAL '4 hours';
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'basic');
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id');
+    END IF;
+
+    DELETE FROM public.wutai_town_entry_tickets WHERE expires_at <= timezone('utc'::text, now());
+    v_ticket := encode(extensions.gen_random_bytes(24), 'hex');
+    INSERT INTO public.wutai_town_entry_tickets (token_hash, student_id, room_id, expires_at)
+    VALUES (encode(extensions.digest(convert_to(v_ticket, 'UTF8'), 'sha256'), 'hex'), v_sid, v_room, v_exp);
+
+    RETURN jsonb_build_object('ok', true, 'ticket', v_ticket, 'studentId', v_sid, 'roomId', v_room, 'expiresAt', v_exp);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+-- 伺服端專用 3D 入房憑證驗票 RPC（僅 Worker service_role 可呼叫）
+CREATE OR REPLACE FUNCTION public.wutai_verify_town_entry_ticket(
+    p_ticket TEXT,
+    p_room_id TEXT DEFAULT 'wutai-main-town'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_raw TEXT := trim(COALESCE(p_ticket, ''));
+    v_room TEXT := COALESCE(NULLIF(trim(p_room_id), ''), 'wutai-main-town');
+    v_th TEXT;
+    v_rec RECORD;
+    v_wallet RECORD;
+BEGIN
+    IF char_length(v_raw) < 24 THEN
+        RETURN jsonb_build_object('valid', false);
+    END IF;
+    v_th := encode(extensions.digest(convert_to(v_raw, 'UTF8'), 'sha256'), 'hex');
+    SELECT student_id, room_id, expires_at INTO v_rec
+    FROM public.wutai_town_entry_tickets
+    WHERE token_hash = v_th
+      AND room_id = v_room
+      AND expires_at > timezone('utc'::text, now())
+    LIMIT 1;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('valid', false);
+    END IF;
+
+    INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory)
+    VALUES (v_rec.student_id, 0, 0, '[]'::jsonb)
+    ON CONFLICT (student_id) DO NOTHING;
+
+    SELECT * INTO v_wallet FROM public.wutai_town_wallets WHERE student_id = v_rec.student_id;
+
+    RETURN jsonb_build_object(
+        'valid', true,
+        'studentId', v_rec.student_id,
+        'roomId', v_rec.room_id,
+        'expiresAt', v_rec.expires_at,
+        'wallet', row_to_json(v_wallet)::jsonb
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.wutai_teacher_grant_town_coins(
+    p_token TEXT,
+    p_student_id TEXT,
+    p_delta_coins INT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $$
+DECLARE
+    v_caller RECORD;
+    v_sid TEXT := trim(COALESCE(p_student_id, ''));
+    v_delta INT := GREATEST(-1000, LEAST(COALESCE(p_delta_coins, 0), 1000));
+    v_wallet RECORD;
+BEGIN
+    SELECT * INTO v_caller FROM public.wutai_internal_assert_teacher_tier(p_token, 'advanced');
+    IF v_sid !~ '^\d{6}$' OR v_sid IN ('980000', '980001') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Invalid student_id');
+    END IF;
+    INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory)
+    VALUES (v_sid, 0, 0, '[]'::jsonb)
+    ON CONFLICT (student_id) DO NOTHING;
+    UPDATE public.wutai_town_wallets
+    SET town_coins = GREATEST(0, LEAST(100000, town_coins + v_delta)),
+        updated_at = timezone('utc'::text, now())
+    WHERE student_id = v_sid
+    RETURNING * INTO v_wallet;
+    RETURN jsonb_build_object('ok', true, 'wallet', row_to_json(v_wallet)::jsonb);
+EXCEPTION WHEN OTHERS THEN
+    RETURN jsonb_build_object('ok', false, 'error', SQLERRM);
+END;
+$$;
+
+-- 受控 2D 免密學生漫遊存檔 RPC（與 3D 官方帳本完全隔離；絕對剝離 _transfer_pin / _transfer_meta / _archived_status / _claimed_quests）
 CREATE OR REPLACE FUNCTION public.wutai_save_student_profile(p_profile JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1057,19 +1474,20 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'error', 'student_profiles unavailable');
     END IF;
 
+    -- 2D 一般存檔永遠不允許寫入 PIN、轉移狀態或 3D 任務領獎紀錄
+    v_dq := v_dq - '_transfer_pin' - '_transfer_meta' - '_archived_status' - '_claimed_quests';
+
     SELECT * INTO v_sp FROM public.student_profiles WHERE student_id = v_sid FOR UPDATE;
     IF FOUND THEN
         IF COALESCE((v_sp.daily_quest->'_transfer_meta'->>'archived')::boolean, false) THEN
             RETURN jsonb_build_object('ok', false, 'error', 'Profile archived');
         END IF;
 
-        IF v_sp.daily_quest ? '_claimed_quests' THEN
-            v_dq := jsonb_set(v_dq, '{_claimed_quests}', v_sp.daily_quest->'_claimed_quests', true);
-        ELSE
-            v_dq := v_dq - '_claimed_quests';
-        END IF;
         IF v_sp.daily_quest ? '_transfer_meta' THEN
             v_dq := jsonb_set(v_dq, '{_transfer_meta}', v_sp.daily_quest->'_transfer_meta', true);
+        END IF;
+        IF v_sp.daily_quest ? '_archived_status' THEN
+            v_dq := jsonb_set(v_dq, '{_archived_status}', v_sp.daily_quest->'_archived_status', true);
         END IF;
 
         UPDATE public.student_profiles
@@ -1093,7 +1511,6 @@ BEGIN
             v_sync_coins := GREATEST(0, LEAST(COALESCE(v_sync.score, 0), 100000));
             v_sync_pts := GREATEST(0, LEAST(COALESCE(v_sync.time, 0), 7200));
         END IF;
-        v_dq := v_dq - '_claimed_quests';
 
         INSERT INTO public.student_profiles (
             student_id, grade, class, seat, nickname, coins, quest_points, semester_id, semester_history, inventory, daily_quest, updated_at
@@ -1148,7 +1565,7 @@ BEGIN
         left(COALESCE(NULLIF(trim(p_profile->>'semester_id'), ''), '115-1'), 16),
         CASE WHEN jsonb_typeof(p_profile->'semester_history') = 'array' THEN p_profile->'semester_history' ELSE '[]'::jsonb END,
         CASE WHEN jsonb_typeof(p_profile->'inventory') = 'array' THEN p_profile->'inventory' ELSE '[]'::jsonb END,
-        CASE WHEN jsonb_typeof(p_profile->'daily_quest') = 'object' THEN p_profile->'daily_quest' ELSE '{}'::jsonb END,
+        (CASE WHEN jsonb_typeof(p_profile->'daily_quest') = 'object' THEN p_profile->'daily_quest' ELSE '{}'::jsonb END) - '_transfer_pin',
         timezone('utc'::text, now())
     )
     ON CONFLICT (student_id) DO UPDATE SET
@@ -1171,7 +1588,7 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$;
 
--- 學生 4 碼 PIN 自助換機／跨年段繼承原子 RPC（PostgreSQL 端直接核對 _transfer_pin）
+-- 學生 4 碼 PIN 自助換機／跨年段繼承原子 RPC（從私密雜湊表 wutai_student_credentials 核對，含 5 次鎖定，並同步移轉 3D 錢包與 PIN）
 CREATE OR REPLACE FUNCTION public.wutai_self_transfer_student_profile(
     p_source_id TEXT,
     p_pin4 TEXT,
@@ -1181,17 +1598,27 @@ CREATE OR REPLACE FUNCTION public.wutai_self_transfer_student_profile(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, extensions
 AS $$
 DECLARE
     v_src_id TEXT := trim(COALESCE(p_source_id, ''));
     v_tgt_id TEXT := trim(COALESCE(p_target_profile->>'student_id', ''));
     v_pin TEXT := trim(COALESCE(p_pin4, ''));
     v_src RECORD;
+    v_cred RECORD;
+    v_fails INT;
     v_tgt RECORD;
     v_tgt_coins INT := 0;
     v_tgt_pts INT := 0;
     v_tgt_inv JSONB := '[]'::jsonb;
+    v_src_wallet RECORD;
+    v_tgt_wallet RECORD;
+    v_src_tw_coins INT := 0;
+    v_src_tw_pts INT := 0;
+    v_src_tw_inv JSONB := '[]'::jsonb;
+    v_tgt_tw_coins INT := 0;
+    v_tgt_tw_pts INT := 0;
+    v_tgt_tw_inv JSONB := '[]'::jsonb;
 BEGIN
     IF v_src_id !~ '^\d{6}$' OR v_tgt_id !~ '^\d{6}$' OR v_src_id = v_tgt_id
        OR v_src_id IN ('980000', '980001') OR v_tgt_id IN ('980000', '980001')
@@ -1209,7 +1636,20 @@ BEGIN
     IF COALESCE((v_src.daily_quest->'_transfer_meta'->>'archived')::boolean, false) THEN
         RETURN jsonb_build_object('ok', false, 'error', 'Source profile already archived');
     END IF;
-    IF COALESCE(v_src.daily_quest->>'_transfer_pin', '') <> v_pin THEN
+
+    SELECT * INTO v_cred FROM public.wutai_student_credentials WHERE student_id = v_src_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'error', '舊座號尚未設定私密 4 碼認證密碼');
+    END IF;
+    IF v_cred.locked_until IS NOT NULL AND v_cred.locked_until > timezone('utc'::text, now()) THEN
+        RETURN jsonb_build_object('ok', false, 'error', '密碼嘗試次數過多，請 15 分鐘後再試');
+    END IF;
+    IF extensions.crypt(v_pin, v_cred.pin_hash) <> v_cred.pin_hash THEN
+        v_fails := COALESCE(v_cred.failed_attempts, 0) + 1;
+        UPDATE public.wutai_student_credentials
+        SET failed_attempts = CASE WHEN v_fails >= 5 THEN 0 ELSE v_fails END,
+            locked_until = CASE WHEN v_fails >= 5 THEN timezone('utc'::text, now()) + INTERVAL '15 minutes' ELSE NULL END
+        WHERE student_id = v_src_id;
         RETURN jsonb_build_object('ok', false, 'error', 'Transfer PIN mismatch');
     END IF;
 
@@ -1234,7 +1674,7 @@ BEGIN
         left(COALESCE(NULLIF(trim(p_target_profile->>'semester_id'), ''), v_src.semester_id, '115-1'), 16),
         CASE WHEN jsonb_typeof(p_target_profile->'semester_history') = 'array' THEN p_target_profile->'semester_history' ELSE '[]'::jsonb END,
         COALESCE(v_src.inventory, '[]'::jsonb) || v_tgt_inv,
-        CASE WHEN jsonb_typeof(p_target_profile->'daily_quest') = 'object' THEN p_target_profile->'daily_quest' ELSE '{}'::jsonb END,
+        (CASE WHEN jsonb_typeof(p_target_profile->'daily_quest') = 'object' THEN p_target_profile->'daily_quest' ELSE '{}'::jsonb END) - '_transfer_pin',
         timezone('utc'::text, now())
     )
     ON CONFLICT (student_id) DO UPDATE SET
@@ -1248,11 +1688,40 @@ BEGIN
         updated_at = timezone('utc'::text, now())
     RETURNING * INTO v_tgt;
 
+    -- 同步移轉獨立 3D 錢包（若來源曾有 3D 紀錄）與憑證
+    SELECT * INTO v_src_wallet FROM public.wutai_town_wallets WHERE student_id = v_src_id FOR UPDATE;
+    IF FOUND THEN
+        v_src_tw_coins := COALESCE(v_src_wallet.town_coins, 0);
+        v_src_tw_pts := COALESCE(v_src_wallet.town_quest_points, 0);
+        v_src_tw_inv := COALESCE(v_src_wallet.town_inventory, '[]'::jsonb);
+        UPDATE public.wutai_town_wallets
+        SET town_coins = 0, town_quest_points = 0, town_inventory = '[]'::jsonb, updated_at = timezone('utc'::text, now())
+        WHERE student_id = v_src_id;
+    END IF;
+    SELECT * INTO v_tgt_wallet FROM public.wutai_town_wallets WHERE student_id = v_tgt_id FOR UPDATE;
+    IF FOUND THEN
+        v_tgt_tw_coins := COALESCE(v_tgt_wallet.town_coins, 0);
+        v_tgt_tw_pts := COALESCE(v_tgt_wallet.town_quest_points, 0);
+        v_tgt_tw_inv := COALESCE(v_tgt_wallet.town_inventory, '[]'::jsonb);
+    END IF;
+    INSERT INTO public.wutai_town_wallets (student_id, town_coins, town_quest_points, town_inventory, updated_at)
+    VALUES (v_tgt_id, LEAST(100000, v_src_tw_coins + v_tgt_tw_coins), LEAST(100000, v_src_tw_pts + v_tgt_tw_pts), v_src_tw_inv || v_tgt_tw_inv, timezone('utc'::text, now()))
+    ON CONFLICT (student_id) DO UPDATE SET
+        town_coins = EXCLUDED.town_coins,
+        town_quest_points = EXCLUDED.town_quest_points,
+        town_inventory = EXCLUDED.town_inventory,
+        updated_at = timezone('utc'::text, now());
+
+    INSERT INTO public.wutai_student_credentials (student_id, pin_hash)
+    VALUES (v_tgt_id, v_cred.pin_hash)
+    ON CONFLICT (student_id) DO NOTHING;
+    DELETE FROM public.wutai_student_credentials WHERE student_id = v_src_id;
+
     UPDATE public.student_profiles
     SET coins = 0,
         quest_points = 0,
         inventory = '[]'::jsonb,
-        daily_quest = CASE WHEN jsonb_typeof(p_archived_source->'daily_quest') = 'object' THEN p_archived_source->'daily_quest' ELSE jsonb_build_object('_transfer_meta', jsonb_build_object('archived', true, 'transferredTo', v_tgt_id)) END,
+        daily_quest = (CASE WHEN jsonb_typeof(p_archived_source->'daily_quest') = 'object' THEN p_archived_source->'daily_quest' ELSE jsonb_build_object('_transfer_meta', jsonb_build_object('archived', true, 'transferredTo', v_tgt_id)) END) - '_transfer_pin',
         updated_at = timezone('utc'::text, now())
     WHERE student_id = v_src_id;
 
@@ -1382,8 +1851,26 @@ REVOKE ALL ON FUNCTION public.wutai_sync_student_profile_backup(TEXT, INT) FROM 
 GRANT EXECUTE ON FUNCTION public.wutai_sync_student_profile_backup(TEXT, INT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_spend_quest_coins(TEXT, TEXT, TEXT, TEXT, INT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wutai_spend_quest_coins(TEXT, TEXT, TEXT, TEXT, INT) TO service_role;
+REVOKE ALL ON FUNCTION public.wutai_refund_quest_coins(TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wutai_refund_quest_coins(TEXT, TEXT, TEXT) TO service_role;
 REVOKE ALL ON FUNCTION public.wutai_claim_town_quest_reward(TEXT, TEXT, INT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wutai_claim_town_quest_reward(TEXT, TEXT, INT, TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.wutai_student_has_pin(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_student_has_pin(TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_teacher_list_pin_status(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_list_pin_status(TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_teacher_set_student_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_set_student_pin(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_student_change_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_student_change_pin(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_issue_town_entry_ticket(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_issue_town_entry_ticket(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_teacher_issue_town_ticket(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_issue_town_ticket(TEXT, TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.wutai_verify_town_entry_ticket(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wutai_verify_town_entry_ticket(TEXT, TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.wutai_teacher_grant_town_coins(TEXT, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.wutai_teacher_grant_town_coins(TEXT, TEXT, INT) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_save_student_profile(JSONB) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.wutai_save_student_profile(JSONB) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.wutai_teacher_upsert_student_profile(TEXT, JSONB) FROM PUBLIC;

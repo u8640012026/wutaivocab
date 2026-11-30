@@ -784,19 +784,37 @@ export class WutaiTownRoom extends DurableObject {
       );
     }
 
-    const studentId = String(url.searchParams.get('studentId') || '999999').slice(0, 12);
+    const rawQueryStudentId = String(url.searchParams.get('studentId') || '999999').slice(0, 12);
     const teacherToken = url.searchParams.get('teacherToken') || '';
+    const townTicket = url.searchParams.get('townTicket') || '';
     const auth = await verifyTeacherToken(teacherToken, jwtSecret);
 
     if (url.pathname === '/api/town-queue') {
       const ticket = url.searchParams.get('ticket') || '';
-      const status = this._enqueueOrPoll(ticket, studentId, auth.isVerifiedTeacher);
+      const status = this._enqueueOrPoll(ticket, rawQueryStudentId, auth.isVerifiedTeacher);
       return Response.json(status);
     }
 
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
+
+    let verifiedStudentId = '';
+    let townWallet = null;
+    if (!auth.isVerifiedTeacher && townTicket && townTicket.length >= 24) {
+      const ticketRes = await this._callSupabaseServiceRpc('wutai_verify_town_entry_ticket', {
+        p_ticket: townTicket,
+        p_room_id: 'wutai-main-town'
+      });
+      if (ticketRes?.valid && this._isCloudStudentId(ticketRes.studentId)) {
+        verifiedStudentId = String(ticketRes.studentId);
+        townWallet = ticketRes.wallet || null;
+      }
+    }
+
+    const studentId = auth.isVerifiedTeacher
+      ? rawQueryStudentId
+      : (verifiedStudentId || '999999');
 
     const displayName = String(url.searchParams.get('name') || '探索者').slice(0, 24);
     const queueTicket = url.searchParams.get('queueTicket') || '';
@@ -839,7 +857,7 @@ export class WutaiTownRoom extends DurableObject {
 
       const queue = this._pruneAndReadQueue(now);
       const validReservation = queueTicket
-        ? queue.find((q) => q.ticket === queueTicket && q.studentId === studentId && q.reservedUntil > now)
+        ? queue.find((q) => q.ticket === queueTicket && (q.studentId === studentId || q.studentId === rawQueryStudentId) && q.reservedUntil > now)
         : null;
 
       let rejectedReason = null;
@@ -901,6 +919,7 @@ export class WutaiTownRoom extends DurableObject {
     const playerAtt = {
       id: playerId,
       studentId,
+      verifiedStudentId,
       connId,
       connVer,
       lastActiveAt: now,
@@ -926,6 +945,8 @@ export class WutaiTownRoom extends DurableObject {
     pair[1].send(JSON.stringify({
       type: 'room_snapshot',
       self: this._toPublicPlayer(playerAtt),
+      verifiedStudentId,
+      townWallet,
       players: this._getPlayersSnapshot(),
       furniture: this._getFurniture(),
       activeQuest,
@@ -944,13 +965,36 @@ export class WutaiTownRoom extends DurableObject {
     this._broadcast({ type: 'player_joined', player: this._toPublicPlayer(playerAtt) }, { excludeConnId: connId });
     await this._scheduleNextAlarm();
 
-    // Replay any completed quest receipt whose cloud settlement or ACK was missed (even after 5-min quest ended)
+    // Recover any stale pending_spend if its quest ended/expired
+    if (verifiedStudentId) {
+      const pendingSpends = this.ctx.storage.sql.exec(
+        "SELECT quest_id AS questId, buy_op_id AS buyOpId FROM quest_receipts WHERE student_id = ? AND status = 'pending_spend'",
+        playerId
+      ).toArray();
+      for (const ps of pendingSpends) {
+        if (!activeQuest || String(activeQuest.id) !== String(ps.questId)) {
+          await this._callSupabaseServiceRpc('wutai_refund_quest_coins', {
+            p_student_id: verifiedStudentId,
+            p_quest_id: ps.questId,
+            p_op_id: ps.buyOpId
+          });
+          this.ctx.storage.sql.exec(
+            "UPDATE quest_receipts SET status = 'refunded', updated_at = ? WHERE quest_id = ? AND student_id = ? AND status = 'pending_spend'",
+            Date.now(),
+            ps.questId,
+            playerId
+          );
+        }
+      }
+    }
+
+    // Replay any completed quest receipt whose cloud settlement or browser ACK was missed (even after 5-min quest ended)
     const pendingReceipts = this.ctx.storage.sql.exec(
       `SELECT quest_id AS questId, payment_method AS paymentMethod, target_item_id AS targetItemId, settled_to_cloud AS settledToCloud, ack_delivered AS ackDelivered, settlement_json AS settlementJson
        FROM quest_receipts
        WHERE student_id = ? AND status = 'completed' AND (settled_to_cloud = 0 OR ack_delivered = 0)
        ORDER BY updated_at DESC
-       LIMIT 3`,
+       LIMIT 5`,
       playerId
     ).toArray();
     for (const rec of pendingReceipts) {
@@ -964,6 +1008,7 @@ export class WutaiTownRoom extends DurableObject {
     const questId = String(rec.questId || '');
     const targetItemId = String(rec.targetItemId || '');
     const paymentMethod = rec.paymentMethod === 'allowance' ? 'allowance' : 'coins';
+    const verifiedSid = String(att.verifiedStudentId || '');
     let settlement = null;
 
     if (rec.settledToCloud && rec.settlementJson) {
@@ -973,36 +1018,31 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (!settlement) {
-      if (this._isCloudStudentId(att.studentId)) {
+      if (verifiedSid && this._isCloudStudentId(verifiedSid)) {
         const res = await this._callSupabaseServiceRpc('wutai_claim_town_quest_reward', {
-          p_student_id: att.studentId,
+          p_student_id: verifiedSid,
           p_quest_id: questId,
           p_bonus_points: 5,
           p_payment_method: paymentMethod
         });
-        settlement = res;
         if (res?.ok) {
-          this.ctx.storage.sql.exec(
-            'UPDATE quest_receipts SET settled_to_cloud = 1, settlement_json = ? WHERE quest_id = ? AND student_id = ?',
-            JSON.stringify({
-              ok: true,
-              awarded: Boolean(res.awarded),
-              alreadyClaimed: Boolean(res.alreadyClaimed),
-              questPoints: res.questPoints ?? null,
-              inventory: res.profile?.inventory ?? null,
-              dailyQuest: res.profile?.daily_quest ?? null
-            }),
-            questId,
-            att.id
-          );
-          settlement = {
+          const snap = {
             ok: true,
             awarded: Boolean(res.awarded),
             alreadyClaimed: Boolean(res.alreadyClaimed),
             questPoints: res.questPoints ?? null,
-            inventory: res.profile?.inventory ?? null,
-            dailyQuest: res.profile?.daily_quest ?? null
+            coins: res.wallet?.town_coins ?? null,
+            inventory: res.wallet?.town_inventory ?? null
           };
+          this.ctx.storage.sql.exec(
+            'UPDATE quest_receipts SET settled_to_cloud = 1, settlement_json = ? WHERE quest_id = ? AND student_id = ?',
+            JSON.stringify(snap),
+            questId,
+            att.id
+          );
+          settlement = snap;
+        } else {
+          settlement = res;
         }
       } else {
         settlement = { ok: true, awarded: true, localOnly: true };
@@ -1022,6 +1062,7 @@ export class WutaiTownRoom extends DurableObject {
     const payload = {
       type: 'quest_submit_ack',
       alreadyCompleted,
+      targetStudentId: verifiedSid || att.studentId,
       bonusPoints: 5,
       questId,
       targetItemId,
@@ -1031,21 +1072,24 @@ export class WutaiTownRoom extends DurableObject {
       alreadyClaimed: Boolean(settlement?.alreadyClaimed),
       localOnly: Boolean(settlement?.localOnly),
       questPoints: settlement?.questPoints ?? null,
+      coins: settlement?.coins ?? null,
       inventory: settlement?.inventory ?? null,
-      dailyQuest: settlement?.dailyQuest ?? null,
       error: settlement?.ok ? null : (settlement?.reason || settlement?.error || 'settlement_failed')
     };
 
     try {
       ws.send(JSON.stringify(payload));
-      if (payload.settled) {
-        this.ctx.storage.sql.exec(
-          'UPDATE quest_receipts SET ack_delivered = 1 WHERE quest_id = ? AND student_id = ?',
-          questId,
-          att.id
-        );
-      }
     } catch {}
+  }
+
+  _findActiveSocketByPlayerId(playerId) {
+    for (const s of this.ctx.getWebSockets()) {
+      const sa = s.deserializeAttachment();
+      if (sa && !sa.evicted && sa.id === playerId) {
+        return { sock: s, att: sa };
+      }
+    }
+    return null;
   }
 
   async webSocketMessage(ws, raw) {
@@ -1230,6 +1274,11 @@ export class WutaiTownRoom extends DurableObject {
       }
 
       const existing = this._getQuestReceiptForStudent(activeQuest.id, att.id);
+      if (existing.status === 'pending_spend') {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'purchase_in_progress' }));
+        return;
+      }
       if (existing.status === 'completed' || existing.status === 'bought_item' || existing.status === 'bought_apple') {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'allowance_already_used' }));
@@ -1243,37 +1292,86 @@ export class WutaiTownRoom extends DurableObject {
 
       const allowanceSpent = paymentMethod === 'allowance' ? (Number(activeQuest.allowanceCoins) || 0) : 0;
       let coinSpendMeta = { serverCoinsDeducted: false, coins: null, inventory: null };
-      if (paymentMethod === 'coins' && this._isCloudStudentId(att.studentId)) {
+      if (paymentMethod === 'coins') {
+        const verifiedSid = String(att.verifiedStudentId || '');
+        if (!verifiedSid || !this._isCloudStudentId(verifiedSid)) {
+          ws.serializeAttachment(att);
+          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'student_verification_required' }));
+          return;
+        }
         const itemCost = QUEST_CATALOG[activeQuest.templateId]?.price || 10;
+        // Persist purchase intent BEFORE external deduction so mid-flight quest end or reconnect can recover or refund
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO quest_receipts (quest_id, student_id, status, payment_method, allowance_spent, buy_op_id, target_item_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          activeQuest.id,
+          att.id,
+          'pending_spend',
+          'coins',
+          0,
+          opId,
+          itemId,
+          Date.now()
+        );
         const spendRes = await this._callSupabaseServiceRpc('wutai_spend_quest_coins', {
-          p_student_id: att.studentId,
+          p_student_id: verifiedSid,
           p_quest_id: activeQuest.id,
           p_op_id: opId,
           p_item_id: itemId,
           p_cost: itemCost
         });
-        const freshAfterSpend = ws.deserializeAttachment();
-        if (!freshAfterSpend || freshAfterSpend.evicted || freshAfterSpend.connVer !== att.connVer) {
-          return;
-        }
+
+        const liveTarget = this._findActiveSocketByPlayerId(att.id);
         const liveQuest = this._getActiveQuest();
-        if (!liveQuest || String(liveQuest.id) !== String(activeQuest.id)) {
-          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_expired' }));
-          return;
-        }
         if (!spendRes?.ok) {
-          ws.send(JSON.stringify({
-            type: 'action_rejected',
-            reason: spendRes?.error === 'insufficient_coins' ? 'insufficient_coins' : (spendRes?.reason || spendRes?.error || 'coin_spend_failed')
-          }));
+          this.ctx.storage.sql.exec(
+            "DELETE FROM quest_receipts WHERE quest_id = ? AND student_id = ? AND status = 'pending_spend' AND buy_op_id = ?",
+            activeQuest.id,
+            att.id,
+            opId
+          );
+          if (liveTarget) {
+            try {
+              liveTarget.sock.send(JSON.stringify({
+                type: 'action_rejected',
+                reason: spendRes?.error === 'insufficient_coins' ? 'insufficient_coins' : (spendRes?.reason || spendRes?.error || 'coin_spend_failed')
+              }));
+            } catch {}
+          }
           return;
         }
+
+        // If quest expired or ended while coins were being deducted, atomically refund instead of leaving lost coins
+        if (!liveQuest || String(liveQuest.id) !== String(activeQuest.id)) {
+          const refundRes = await this._callSupabaseServiceRpc('wutai_refund_quest_coins', {
+            p_student_id: verifiedSid,
+            p_quest_id: activeQuest.id,
+            p_op_id: opId
+          });
+          this.ctx.storage.sql.exec(
+            "UPDATE quest_receipts SET status = 'refunded', updated_at = ? WHERE quest_id = ? AND student_id = ? AND buy_op_id = ?",
+            Date.now(),
+            activeQuest.id,
+            att.id,
+            opId
+          );
+          if (liveTarget) {
+            try {
+              liveTarget.sock.send(JSON.stringify({
+                type: 'action_rejected',
+                reason: 'quest_expired_refunded',
+                coins: refundRes?.coins ?? null,
+                inventory: refundRes?.wallet?.town_inventory ?? null
+              }));
+            } catch {}
+          }
+          return;
+        }
+
         coinSpendMeta = {
           serverCoinsDeducted: true,
           coins: spendRes.coins ?? null,
-          inventory: spendRes.profile?.inventory ?? null
+          inventory: spendRes.wallet?.town_inventory ?? null
         };
-        Object.assign(att, freshAfterSpend);
       }
 
       this.ctx.storage.sql.exec(
@@ -1287,18 +1385,35 @@ export class WutaiTownRoom extends DurableObject {
         itemId,
         Date.now()
       );
-      att.questStatus = 'bought_item';
-      att.hasApple = true;
-      ws.serializeAttachment(att);
-      ws.send(JSON.stringify({
-        type: 'quest_bought_ack',
-        questId: activeQuest.id,
-        itemId,
-        paymentMethod,
-        opId,
-        ...coinSpendMeta
-      }));
-      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
+      const notifyTarget = this._findActiveSocketByPlayerId(att.id);
+      if (notifyTarget) {
+        notifyTarget.att.questStatus = 'bought_item';
+        notifyTarget.att.hasApple = true;
+        notifyTarget.sock.serializeAttachment(notifyTarget.att);
+        try {
+          notifyTarget.sock.send(JSON.stringify({
+            type: 'quest_bought_ack',
+            questId: activeQuest.id,
+            itemId,
+            paymentMethod,
+            opId,
+            ...coinSpendMeta
+          }));
+        } catch {}
+        this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(notifyTarget.att) });
+      }
+      return;
+    }
+
+    if (msg.type === 'quest_ack_received') {
+      const ackQId = String(msg.questId || '').trim();
+      if (ackQId) {
+        this.ctx.storage.sql.exec(
+          "UPDATE quest_receipts SET ack_delivered = 1 WHERE quest_id = ? AND student_id = ? AND status = 'completed'",
+          ackQId,
+          att.id
+        );
+      }
       return;
     }
 

@@ -65,6 +65,7 @@ export const StudentProfileModal = () => {
     logoutStudent,
     updateAvatar,
     setTransferPin,
+    hasTransferPin,
     importOldSeatData,
     avatarId,
     avatarFrame,
@@ -81,6 +82,7 @@ export const StudentProfileModal = () => {
 
   // 軌道二：4 碼換機密碼與舊座號匯入面板
   const [transferPanel, setTransferPanel] = useState(null); // null | 'pin' | 'import'
+  const [oldPinInput, setOldPinInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [oldGrade, setOldGrade] = useState('01');
   const [oldClass, setOldClass] = useState('01');
@@ -888,14 +890,15 @@ export const StudentProfileModal = () => {
                     onClick={() => {
                       soundEngine.click();
                       setTransferStatusMsg(null);
-                      setPinInput(getTransferPinFromProfile(currentStudent) || '');
+                      setOldPinInput('');
+                      setPinInput('');
                       setTransferPanel(prev => prev === 'pin' ? null : 'pin');
                     }}
                     className="px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/40 text-indigo-200 text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
                     <span>
-                      4 碼換機密碼：{getTransferPinFromProfile(currentStudent) ? '已設定' : '未設定'}
+                      4 碼認證密碼：{hasTransferPin ? '已設定' : '未啟用 (請洽老師)'}
                     </span>
                   </button>
 
@@ -932,28 +935,42 @@ export const StudentProfileModal = () => {
                 {transferPanel === 'pin' && (
                   <div className="p-3 rounded-2xl bg-slate-950/95 border border-indigo-400/50 text-white space-y-2 shadow-xl">
                     <p className="text-[11px] font-bold text-indigo-200">
-                      設定 4 位數字換機／換號密碼（未來升年級或換座號時可憑此密碼自行匯入舊資料，老師也可於後台協助重設）：
+                      {hasTransferPin
+                        ? '變更個人 4 位數字認證／換機密碼（用於 3D 小鎮課堂認證及跨年級／換座號自行匯入）：'
+                        : '為保障帳號安全，首次 4 碼密碼需由老師於「教師後台 → 學年升級換號」協助啟用；設定後即可在此自行更改或用於 3D 課堂登入。'}
                     </p>
-                    <div className="flex items-center gap-2">
+                    {hasTransferPin && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                       <input
-                        type="text"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={oldPinInput}
+                        onChange={(e) => setOldPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="輸入原 4 碼密碼"
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-sm font-mono font-black text-center tracking-widest text-white outline-none focus:border-indigo-400"
+                      />
+                      <input
+                        type="password"
                         inputMode="numeric"
                         maxLength={4}
                         value={pinInput}
                         onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        placeholder="輸入 4 碼數字"
+                        placeholder="輸入新 4 碼數字"
                         className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-sm font-mono font-black text-center tracking-widest text-white outline-none focus:border-indigo-400"
                       />
                       <button
                         type="button"
-                        disabled={isTransferBusy || !isValidTransferPin(pinInput)}
+                        disabled={isTransferBusy || !isValidTransferPin(oldPinInput) || !isValidTransferPin(pinInput)}
                         onClick={async () => {
                           setIsTransferBusy(true);
                           setTransferStatusMsg(null);
                           try {
-                            const res = await setTransferPin(pinInput);
+                            const res = await setTransferPin(pinInput, oldPinInput);
                             if (res.success) {
-                              setTransferStatusMsg({ type: 'success', text: `✅ 已儲存 4 碼換機密碼：${res.pin}（請記住此密碼）` });
+                              setTransferStatusMsg({ type: 'success', text: '✅ 已更新私密 4 碼認證／換機密碼' });
+                              setOldPinInput('');
+                              setPinInput('');
                               setTransferPanel(null);
                             } else {
                               setTransferStatusMsg({ type: 'error', text: res.error || '設定失敗' });
@@ -964,9 +981,10 @@ export const StudentProfileModal = () => {
                         }}
                         className="px-4 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white text-xs font-black cursor-pointer"
                       >
-                        {isTransferBusy ? '儲存中...' : '儲存密碼'}
+                        {isTransferBusy ? '儲存中...' : '變更密碼'}
                       </button>
                     </div>
+                    )}
                   </div>
                 )}
 

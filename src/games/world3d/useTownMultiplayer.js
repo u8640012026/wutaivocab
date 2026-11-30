@@ -23,7 +23,10 @@ export function useTownMultiplayer({
   studentId,
   displayName,
   isTeacherVerified,
+  townTicket = '',
+  sessionGen = 0,
   onQuestBonusPoints,
+  onRoomWalletSync,
   onKickedOut,
   onSeatDenied,
   onActionRejected
@@ -57,8 +60,8 @@ export function useTownMultiplayer({
   displayNameRef.current = displayName;
   const activeQuestRef = useRef(activeQuest);
   activeQuestRef.current = activeQuest;
-  const callbacksRef = useRef({ onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected });
-  callbacksRef.current = { onQuestBonusPoints, onKickedOut, onSeatDenied, onActionRejected };
+  const callbacksRef = useRef({ onQuestBonusPoints, onRoomWalletSync, onKickedOut, onSeatDenied, onActionRejected });
+  callbacksRef.current = { onQuestBonusPoints, onRoomWalletSync, onKickedOut, onSeatDenied, onActionRejected };
 
   const remotePlayers = isSim30Active ? simPlayers : livePlayers;
   const questAllowance = activeQuest && myQuestStatus === 'accepted'
@@ -93,6 +96,10 @@ export function useTownMultiplayer({
 
     let isDisposed = false;
     let reconnectTimer = null;
+    const socketIdentity = {
+      studentId: String(studentId || '999999'),
+      sessionGen: Number(sessionGen) || 0
+    };
 
     const connect = () => {
       if (isDisposed) return;
@@ -102,6 +109,7 @@ export function useTownMultiplayer({
         studentId: String(studentId || '999999'),
         name: String(displayNameRef.current || '探索者'),
         ...(token ? { teacherToken: token } : {}),
+        ...(townTicket ? { townTicket: String(townTicket) } : {}),
         ...(queueTicketRef.current ? { queueTicket: queueTicketRef.current } : {})
       });
       const sep = wsUrl.includes('?') ? '&' : '?';
@@ -133,6 +141,14 @@ export function useTownMultiplayer({
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
+          if (msg.townWallet) {
+            callbacksRef.current.onRoomWalletSync?.({
+              ackIdentity: socketIdentity,
+              coins: msg.townWallet.town_coins,
+              questPoints: msg.townWallet.town_quest_points,
+              inventory: msg.townWallet.town_inventory
+            });
+          }
         } else if (msg.type === 'player_joined') {
           if (msg.player?.id && msg.player.id !== selfIdRef.current) {
             setLivePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
@@ -209,9 +225,13 @@ export function useTownMultiplayer({
               awarded: Boolean(msg.awarded),
               alreadyClaimed: Boolean(msg.alreadyClaimed),
               questPoints: msg.questPoints ?? null,
+              coins: msg.coins ?? null,
               inventory: msg.inventory ?? null,
-              dailyQuest: msg.dailyQuest ?? null,
-              error: msg.error || null
+              error: msg.error || null,
+              ackIdentity: {
+                studentId: msg.targetStudentId || socketIdentity.studentId,
+                sessionGen: socketIdentity.sessionGen
+              }
             });
           }
         } else if (msg.type === 'action_rejected') {
@@ -219,6 +239,13 @@ export function useTownMultiplayer({
             clearTimeout(pendingBuyRef.current.timer);
             pendingBuyRef.current.resolve({ ok: false, reason: msg.reason });
             pendingBuyRef.current = null;
+          }
+          if (msg.reason === 'quest_expired_refunded' && (typeof msg.coins === 'number' || Array.isArray(msg.inventory))) {
+            callbacksRef.current.onRoomWalletSync?.({
+              ackIdentity: socketIdentity,
+              coins: msg.coins,
+              inventory: msg.inventory
+            });
           }
           callbacksRef.current.onActionRejected?.(msg.reason);
         } else if (msg.type === 'furniture_updated') {
@@ -267,7 +294,7 @@ export function useTownMultiplayer({
         wsRef.current?.close();
       } catch {}
     };
-  }, [wsUrl, studentId, isTeacherVerified, reconnectNonce]);
+  }, [wsUrl, studentId, isTeacherVerified, townTicket, sessionGen, reconnectNonce]);
 
   // Lightweight 12s HTTP polling while in Waiting Queue (room_full / total_full)
   useEffect(() => {
@@ -534,6 +561,11 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, activeQuest, myQuestStatus, wsUrl]);
 
+  const confirmQuestAckReceived = useCallback((questId) => {
+    if (!questId) return;
+    sendPacket({ type: 'quest_ack_received', questId: String(questId) });
+  }, [sendPacket]);
+
   const placeFurniture = useCallback((propType, sceneId, x, z, rotY = 0) => {
     const sent = sendPacket({ type: 'furniture_place', propType, x, z, rotY });
     if (!sent) {
@@ -621,6 +653,7 @@ export function useTownMultiplayer({
     endClassQuest,
     notifyBoughtItem,
     submitClassQuest,
+    confirmQuestAckReceived,
     placeFurniture,
     removeFurniture,
     kickPlayer,

@@ -11,7 +11,6 @@ import {
 import {
   mergeDailyQuestPreservingMeta,
   isValidTransferPin,
-  getTransferPinFromProfile,
   isProfileArchived,
   detectPromotionConflicts,
   getPlannedTargetId,
@@ -1258,11 +1257,89 @@ export const fetchAllStudentProfilesForTeacher = async () => {
 };
 
 /**
- * 設定或重設學生的 4 碼換機／換號密碼（學生端與教師端共用）
+ * 查詢學生 3D 課堂專屬伺服器錢包（僅讀取公開檢視欄位，所有異動僅限 DO Worker / 進階教師 RPC）
  */
-export const updateStudentTransferPin = async (studentId, pin4) => {
+export const fetchStudentTownWallet = async (studentId) => {
+  const sid = String(studentId || '').trim();
+  if (!/^\d{6}$/.test(sid) || sid === '980000' || sid === '980001') return null;
+  try {
+    const { data, error } = await supabase
+      .from('wutai_town_wallets')
+      .select('student_id, town_coins, town_quest_points, town_inventory, updated_at')
+      .eq('student_id', sid)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      student_id: sid,
+      town_coins: Math.max(0, Number(data.town_coins) || 0),
+      town_quest_points: Math.max(0, Number(data.town_quest_points) || 0),
+      town_inventory: Array.isArray(data.town_inventory) ? data.town_inventory : [],
+      updated_at: data.updated_at || null
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const checkStudentHasPin = async (studentId) => {
+  const sid = String(studentId || '').trim();
+  if (!/^\d{6}$/.test(sid) || sid === '980000' || sid === '980001') return false;
+  try {
+    const { data, error } = await supabase.rpc('wutai_student_has_pin', { p_student_id: sid });
+    if (error) return false;
+    return Boolean(data?.hasPin);
+  } catch {
+    return false;
+  }
+};
+
+export const fetchTeacherPinStatusList = async () => {
+  const token = readTeacherRpcTokenSafe();
+  if (!token) return [];
+  try {
+    const { data, error } = await supabase.rpc('wutai_teacher_list_pin_status', { p_token: token });
+    if (error || !data?.ok || !Array.isArray(data.pinSetIds)) return [];
+    return data.pinSetIds;
+  } catch {
+    return [];
+  }
+};
+
+export const issueStudentTownTicket = async (studentId, pin4, roomId = 'wutai-main-town') => {
+  const sid = String(studentId || '').trim();
+  const cleanPin = String(pin4 ?? '').trim();
+  if (!/^\d{6}$/.test(sid) || !isValidTransferPin(cleanPin)) {
+    return { ok: false, error: '請輸入正確的 4 碼認證密碼' };
+  }
+  const { data, error } = await supabase.rpc('wutai_issue_town_entry_ticket', {
+    p_student_id: sid,
+    p_pin4: cleanPin,
+    p_room_id: roomId
+  });
+  if (error) return { ok: false, error: error.message || '驗證失敗' };
+  return data || { ok: false, error: '驗證失敗' };
+};
+
+export const teacherIssueStudentTownTicket = async (studentId, roomId = 'wutai-main-town') => {
+  const token = readTeacherRpcTokenSafe();
+  const sid = String(studentId || '').trim();
+  if (!token || !/^\d{6}$/.test(sid)) return { ok: false, error: 'Unauthorized' };
+  const { data, error } = await supabase.rpc('wutai_teacher_issue_town_ticket', {
+    p_token: token,
+    p_student_id: sid,
+    p_room_id: roomId
+  });
+  if (error) return { ok: false, error: error.message };
+  return data || { ok: false, error: 'Ticket issue failed' };
+};
+
+/**
+ * 設定或重設學生的 4 碼認證／換機密碼（儲存於私密雜湊表 wutai_student_credentials，不再放進公開 daily_quest）
+ */
+export const updateStudentTransferPin = async (studentId, pin4, oldPin4 = '') => {
   const sid = String(studentId || '');
   const cleanPin = String(pin4 ?? '').trim();
+  const cleanOldPin = String(oldPin4 ?? '').trim();
   if (!sid || sid.length !== 6 || isNonRegularStudent(sid)) {
     return { success: false, error: '訪客與教師體驗帳號不支援設定換機密碼。' };
   }
@@ -1270,30 +1347,28 @@ export const updateStudentTransferPin = async (studentId, pin4) => {
     return { success: false, error: '換機密碼必須為 4 位數字（例如 1234）。' };
   }
 
-  const current = (await fetchStudentProfile(sid)) || {
-    student_id: sid,
-    grade: sid.substring(0, 2),
-    class: sid.substring(2, 4),
-    seat: sid.substring(4, 6),
-    nickname: '好學生',
-    coins: 0,
-    quest_points: 0,
-    inventory: [],
-    daily_quest: {}
-  };
+  const teacherToken = readTeacherRpcTokenSafe();
+  if (teacherToken && !cleanOldPin) {
+    const { data, error } = await supabase.rpc('wutai_teacher_set_student_pin', {
+      p_token: teacherToken,
+      p_student_id: sid,
+      p_pin4: cleanPin
+    });
+    if (error || !data?.ok) {
+      return { success: false, error: data?.error || error?.message || '教師設定學生密碼失敗' };
+    }
+    return { success: true, hasPin: true, pin: cleanPin };
+  }
 
-  const nextDq = {
-    ...(current.daily_quest && typeof current.daily_quest === 'object' ? current.daily_quest : {}),
-    _transfer_pin: cleanPin
-  };
-
-  const saved = await upsertStudentProfile({
-    ...current,
-    daily_quest: nextDq,
-    updated_at: new Date().toISOString()
+  const { data, error } = await supabase.rpc('wutai_student_change_pin', {
+    p_student_id: sid,
+    p_old_pin: cleanOldPin,
+    p_new_pin: cleanPin
   });
-
-  return { success: true, profile: saved, pin: cleanPin };
+  if (error || !data?.ok) {
+    return { success: false, error: data?.error || error?.message || '變更 4 碼密碼失敗' };
+  }
+  return { success: true, hasPin: true, pin: cleanPin };
 };
 
 /**
@@ -1446,17 +1521,6 @@ export const executeStudentSelfTransfer = async ({
         ? `舊座號 ${srcId} 的資料已移轉至 ${toId}，無法重複領取。`
         : `舊座號 ${srcId} 已封存，無法再次匯入。`
     };
-  }
-
-  const savedPin = getTransferPinFromProfile(sourceProfile);
-  if (!savedPin) {
-    return {
-      success: false,
-      error: `舊座號 ${srcId} 尚未設定 4 碼換機密碼，請先用舊座號登入設定，或請老師於後台協助設定。`
-    };
-  }
-  if (savedPin !== cleanPin) {
-    return { success: false, error: '4 碼換機密碼不正確，請確認後再試。' };
   }
 
   const existingTarget = await fetchStudentProfile(tgtId);

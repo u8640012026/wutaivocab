@@ -50,6 +50,10 @@ const ACTION_REJECT_MESSAGES = {
   must_approach_teacher_npc: '請走近教室內校長／老師身邊再交回任務！',
   teacher_session_revoked: '您的教師工作階段已失效或變更，請重新驗證！',
   must_buy_item_first: '請先於 3D 小鎮商店購買指定商品！',
+  student_verification_required: '請先輸入 4 碼認證密碼取得 3D 入房憑證，才可使用官方金幣購買！',
+  insufficient_coins: '3D 課堂官方金幣餘額不足！',
+  purchase_in_progress: '購買確認中，請稍候再試！',
+  quest_expired_refunded: '任務剛結束，系統已自動全額退還金幣！',
   furniture_limit_reached: '小鎮教師擺設數量已達上限！',
   reconnecting: '3D 多人連線重連中，請稍候幾秒再試！'
 };
@@ -75,8 +79,18 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     addCoins,
     addQuestPoints,
     completeTownClassQuest,
-    applyServerCoinPurchase
+    applyTownWalletSnapshot,
+    authenticateTownEntry,
+    townWallet,
+    townEntryTicket,
+    sessionGen
   } = useStudent();
+
+  const isCloudStudent = Boolean(currentStudent?.student_id && !currentStudent.student_id.startsWith('98'));
+  const [isTownPinModalOpen, setIsTownPinModalOpen] = useState(false);
+  const [townPinInput, setTownPinInput] = useState('');
+  const [townPinError, setTownPinError] = useState('');
+  const [isTownPinBusy, setIsTownPinBusy] = useState(false);
 
   const inventoryRef = useRef(inventory);
   inventoryRef.current = inventory;
@@ -156,10 +170,24 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     return formatStudentDisplayName(currentStudent, 'zh-TW');
   }, [currentStudent]);
 
+  const confirmQuestAckRef = useRef(null);
+
+  const handleRoomWalletSync = useCallback((walletMsg) => {
+    if (!walletMsg?.ackIdentity) return;
+    applyTownWalletSnapshot({
+      expectedStudentId: walletMsg.ackIdentity.studentId,
+      expectedSessionGen: walletMsg.ackIdentity.sessionGen,
+      coins: walletMsg.coins,
+      questPoints: walletMsg.questPoints,
+      inventory: walletMsg.inventory
+    });
+  }, [applyTownWalletSnapshot]);
+
   const handleQuestBonusPoints = useCallback(async (pts, questMeta = null) => {
     const targetQId = questMeta?.questId;
     if (!targetQId) return;
 
+    const ackIdentity = questMeta?.ackIdentity;
     const result = await completeTownClassQuest({
       questId: targetQId,
       bonusPoints: pts,
@@ -168,17 +196,21 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
       awarded: Boolean(questMeta?.awarded),
       alreadyClaimed: Boolean(questMeta?.alreadyClaimed),
       questPoints: questMeta?.questPoints ?? null,
+      coins: questMeta?.coins ?? null,
       inventory: questMeta?.inventory ?? null,
-      dailyQuest: questMeta?.dailyQuest ?? null,
-      expectedStudentId: currentStudent?.student_id || 'guest'
+      expectedStudentId: ackIdentity?.studentId ?? (currentStudent?.student_id || 'guest'),
+      expectedSessionGen: ackIdentity?.sessionGen ?? sessionGen
     });
+    if (result?.okToAck) {
+      confirmQuestAckRef.current?.(targetQId);
+    }
     if (!result?.awarded) {
       return;
     }
     soundEngine.win();
-    setChalkToast(isZh ? `完成 5 分鐘課堂任務！獲得探索積分 +${pts}！` : `Quest delivered! +${pts} Quest Points!`);
+    setChalkToast(isZh ? `完成 5 分鐘課堂任務！獲得 3D 積分 +${pts}！` : `Quest delivered! +${pts} 3D Points!`);
     setTimeout(() => setChalkToast(null), 4000);
-  }, [completeTownClassQuest, currentStudent?.student_id, isZh]);
+  }, [completeTownClassQuest, currentStudent?.student_id, sessionGen, isZh]);
 
   const handleKickedOut = useCallback((msg) => {
     setKickBanner(msg || '你已被暫時移出 3D 課堂小鎮');
@@ -224,6 +256,7 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     endClassQuest,
     notifyBoughtItem,
     submitClassQuest,
+    confirmQuestAckReceived,
     placeFurniture,
     removeFurniture,
     kickPlayer,
@@ -233,11 +266,19 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
     studentId: currentStudent?.student_id || '999999',
     displayName,
     isTeacherVerified,
+    townTicket: townEntryTicket,
+    sessionGen,
     onQuestBonusPoints: handleQuestBonusPoints,
+    onRoomWalletSync: handleRoomWalletSync,
     onKickedOut: handleKickedOut,
     onSeatDenied: handleSeatDenied,
     onActionRejected: handleActionRejected
   });
+  confirmQuestAckRef.current = confirmQuestAckReceived;
+
+  const useServerTownWallet = Boolean(isWorkerEnabled && isCloudStudent && townEntryTicket);
+  const displayCoins = useServerTownWallet ? (townWallet?.town_coins ?? 0) : (coins ?? 0);
+  const displayQuestPoints = useServerTownWallet ? (townWallet?.town_quest_points ?? 0) : (questPoints ?? 0);
 
   const handleEnterIndoor = useCallback((indoorWorldId, exitSpawn) => {
     if (transitionLockRef.current || !WORLD_REGISTRY[indoorWorldId]) return;
@@ -617,13 +658,22 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
             )}
             <span className="flex items-center gap-1 text-amber-300">
               <Coins className="w-3.5 h-3.5" />
-              {coins ?? 0}
+              {displayCoins}
             </span>
             <span className="flex items-center gap-1 text-emerald-300">
               <Trophy className="w-3.5 h-3.5" />
-              {questPoints ?? 0}
+              {displayQuestPoints}
             </span>
           </div>
+          {isWorkerEnabled && isCloudStudent && !isTeacherVerified && !townEntryTicket && (
+            <button
+              onClick={() => { setTownPinError(''); setTownPinInput(''); setIsTownPinModalOpen(true); }}
+              className="px-2 py-1 rounded-xl bg-indigo-600/90 hover:bg-indigo-500 text-white text-[11px] font-black border border-indigo-300/50 shadow-lg cursor-pointer animate-pulse"
+              title={isZh ? '輸入 4 碼密碼驗證座號以啟用 3D 官方錢包與任務領獎' : 'Verify 4-digit PIN for official 3D wallet'}
+            >
+              {isZh ? '🔐 認證 3D 錢包' : '🔐 Verify 3D'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1231,17 +1281,20 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
           activeQuest={activeQuest}
           myQuestStatus={myQuestStatus}
           questAllowance={questAllowance}
-          serverCoinsQuestMode={Boolean(isWorkerEnabled && currentStudent?.student_id && !currentStudent.student_id.startsWith('98'))}
+          serverCoinsQuestMode={useServerTownWallet}
+          coinsOverride={useServerTownWallet ? displayCoins : null}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
           onPurchaseSuccess={async (item, meta) => {
             const expectedSid = currentStudent?.student_id || 'guest';
+            const expectedGen = sessionGen;
             const ack = await notifyBoughtItem(item, {
               paymentMethod: meta?.usedQuestAllowance ? 'allowance' : 'coins'
             });
             if (ack?.ok && ack.serverCoinsDeducted) {
-              applyServerCoinPurchase({
+              applyTownWalletSnapshot({
                 expectedStudentId: expectedSid,
+                expectedSessionGen: expectedGen,
                 coins: ack.coins,
                 inventory: ack.inventory
               });
@@ -1249,6 +1302,71 @@ export const WutaiTown3DGame = ({ onBack, onSwitchTo2D, onOpenTeacherHub }) => {
             return ack;
           }}
         />
+      )}
+
+      {isTownPinModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border-2 border-indigo-400/50 p-5 shadow-2xl space-y-3 text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black">
+                {isZh ? '🔐 3D 課堂官方錢包認證' : '🔐 Verify 3D Official Wallet'}
+              </h3>
+              <button
+                onClick={() => setIsTownPinModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              {isZh
+                ? `請輸入座號 ${currentStudent?.student_id} 的 4 位數認證密碼以取得伺服器入房憑證（若尚未設定請洽老師啟用；未認證仍可於練習模式探索）。`
+                : `Enter the 4-digit PIN for ID ${currentStudent?.student_id} to unlock official 3D wallet & rewards (ask your teacher if unset).`}
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={townPinInput}
+              onChange={(e) => setTownPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder={isZh ? '輸入 4 碼數字密碼' : 'Enter 4-digit PIN'}
+              className="w-full px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-white/20 text-center text-lg font-mono font-black tracking-widest outline-none focus:border-indigo-500"
+            />
+            {townPinError && (
+              <div className="text-xs font-bold text-rose-600 dark:text-rose-400 text-center">{townPinError}</div>
+            )}
+            <div className="flex gap-2">
+              <button
+                onClick={() => setIsTownPinModalOpen(false)}
+                className="flex-1 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-black cursor-pointer"
+              >
+                {isZh ? '稍後練習逛逛' : 'Browse Later'}
+              </button>
+              <button
+                disabled={isTownPinBusy || !/^\d{4}$/.test(townPinInput)}
+                onClick={async () => {
+                  setIsTownPinBusy(true);
+                  setTownPinError('');
+                  try {
+                    const res = await authenticateTownEntry(townPinInput);
+                    if (res?.ok) {
+                      setIsTownPinModalOpen(false);
+                      setChalkToast(isZh ? '✅ 已取得 3D 官方入房憑證，連線同步中！' : '✅ Verified 3D entry ticket active!');
+                      setTimeout(() => setChalkToast(null), 3500);
+                    } else {
+                      setTownPinError(res?.error || (isZh ? '密碼驗證失敗' : 'Verification failed'));
+                    }
+                  } finally {
+                    setIsTownPinBusy(false);
+                  }
+                }}
+                className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-black cursor-pointer"
+              >
+                {isTownPinBusy ? (isZh ? '驗證中...' : 'Verifying...') : (isZh ? '確認認證' : 'Verify')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {isBackpackOpen && <BackpackModal onClose={() => setIsBackpackOpen(false)} />}
