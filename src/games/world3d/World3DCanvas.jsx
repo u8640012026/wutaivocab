@@ -68,6 +68,10 @@ export const World3DCanvas = ({
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
   const [nearestAction, setNearestAction] = useState(null); // { type: 'npc'|'enter'|'exit'|'seat', id, label }
+  const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  const labelElRefs = useRef({});
+  const lastLabelSigRef = useRef('');
+  const lastNearestSigRef = useRef('');
 
   const isIndoor = worldManifest.sceneType === 'indoor';
   const remotePoolRef = useRef(null);
@@ -166,7 +170,10 @@ export const World3DCanvas = ({
     if (pMesh.userData.doll) {
       pMesh.remove(pMesh.userData.doll);
     }
-    const nextDoll = createPaperDollAvatar(avatarOutfit, { castShadow: true, useShadowDisc: false });
+    const nextDoll = createPaperDollAvatar(avatarOutfit, {
+      castShadow: !isTouchDevice,
+      useShadowDisc: isTouchDevice
+    });
     pMesh.add(nextDoll);
     pMesh.userData.doll = nextDoll;
   }, [avatarOutfit]);
@@ -312,14 +319,15 @@ export const World3DCanvas = ({
     const camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 180);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isTouchDevice,
       powerPreference: 'high-performance'
     });
-    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
+    renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = !isTouchDevice;
+    if (!isTouchDevice) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     container.appendChild(renderer.domElement);
 
     const envRefs = createEnvironmentLighting(scene, isDarkRef.current);
@@ -377,8 +385,8 @@ export const World3DCanvas = ({
     // Player Avatar (Paper-Doll 3D Engine) + Overhead 3D Quest Status Marker (! / ★)
     const playerMesh = new THREE.Group();
     const playerDoll = createPaperDollAvatar(propsRef.current.avatarOutfit, {
-      castShadow: true,
-      useShadowDisc: false
+      castShadow: !isTouchDevice,
+      useShadowDisc: isTouchDevice
     });
     const localQuestMarker = createOverheadQuestMarker();
     playerMesh.add(playerDoll, localQuestMarker.root);
@@ -1228,8 +1236,37 @@ export const World3DCanvas = ({
           });
         }
 
-        setProjectedLabels(nextLabels);
-        setNearestAction(nextNearestAction);
+        const visibleIds = new Set();
+        for (let i = 0; i < nextLabels.length; i++) {
+          const lbl = nextLabels[i];
+          visibleIds.add(lbl.id);
+          const el = labelElRefs.current[lbl.id];
+          if (el) {
+            el.style.display = '';
+            el.style.transform = `translate3d(${lbl.x.toFixed(1)}px, ${lbl.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          }
+        }
+        Object.keys(labelElRefs.current).forEach((id) => {
+          if (!visibleIds.has(id) && labelElRefs.current[id]) {
+            labelElRefs.current[id].style.display = 'none';
+          }
+        });
+
+        const labelSig = nextLabels
+          .map((l) => `${l.id}:${l.isNearby ? 1 : 0}:${l.isTeacherHere ? 1 : 0}`)
+          .join('|');
+        if (labelSig !== lastLabelSigRef.current) {
+          lastLabelSigRef.current = labelSig;
+          setProjectedLabels(nextLabels);
+        }
+
+        const nearestSig = nextNearestAction
+          ? `${nextNearestAction.type}:${nextNearestAction.id || nextNearestAction.seat?.id || nextNearestAction.propData?.id || ''}`
+          : '';
+        if (nearestSig !== lastNearestSigRef.current) {
+          lastNearestSigRef.current = nearestSig;
+          setNearestAction(nextNearestAction);
+        }
         propsRef.current.onPositionUpdate?.({ x: st.x, z: st.z, yaw: st.yaw, camYaw: st.camYaw });
       }
     };
@@ -1285,15 +1322,23 @@ export const World3DCanvas = ({
           {projectedLabels.map((lbl) => (
             <button
               key={lbl.id}
+              ref={(el) => {
+                if (el) labelElRefs.current[lbl.id] = el;
+                else delete labelElRefs.current[lbl.id];
+              }}
               onClick={() => handleLabelClick(lbl)}
               style={{
-                transform: `translate3d(${lbl.x}px, ${lbl.y}px, 0) translate(-50%, -100%)`
+                transform: `translate3d(${lbl.x.toFixed(1)}px, ${lbl.y.toFixed(1)}px, 0) translate(-50%, -100%)`
               }}
-              className={`absolute top-0 left-0 pointer-events-auto px-2.5 py-1 rounded-full backdrop-blur-md border shadow-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`absolute top-0 left-0 pointer-events-auto px-2.5 py-1 rounded-full border shadow-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+                isTouchDevice ? '' : 'backdrop-blur-md '
+              }${
                 lbl.isNearby
                   ? 'bg-emerald-500/95 border-white text-white scale-105 animate-bounce'
                   : lbl.isTeacherHere
                   ? 'bg-amber-500/90 border-amber-200 text-white'
+                  : isTouchDevice
+                  ? 'bg-slate-900/90 hover:bg-emerald-600/90 border-white/25 text-white'
                   : 'bg-slate-900/70 hover:bg-emerald-600/85 border-white/25 text-white'
               }`}
             >

@@ -122,6 +122,9 @@ export function applyDayNightTheme(envRefs, isDark) {
 
   lampLights.forEach((light) => {
     light.intensity = isDark ? 1.9 : 0.0;
+    if (light.userData?.isOutdoorStreetLamp) {
+      light.visible = Boolean(isDark);
+    }
   });
 
   slateMats?.forEach((mat) => {
@@ -294,6 +297,8 @@ export function buildTerrainAndScenery(world, envRefs) {
 
     const ptLight = new THREE.PointLight(0xfbbf24, 0, 16, 1.6);
     ptLight.position.set(lx, 3.2, lz);
+    ptLight.userData.isOutdoorStreetLamp = true;
+    ptLight.visible = false;
     group.add(ptLight);
     envRefs.lampLights.push(ptLight);
   });
@@ -718,7 +723,8 @@ export function createStylizedCharacter({
   accentColor = 0x38bdf8,
   hasHat = true,
   hasBackpack = false,
-  locationId = null
+  locationId = null,
+  castShadow = true
 }) {
   const char = new THREE.Group();
   char.userData = { locationId };
@@ -731,30 +737,30 @@ export function createStylizedCharacter({
   // Left & Right Legs (pivoted near hip for walking animation)
   const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.24), legMat);
   leftLeg.position.set(-0.16, 0.31, 0);
-  leftLeg.castShadow = true;
+  leftLeg.castShadow = castShadow;
 
   const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.24), legMat);
   rightLeg.position.set(0.16, 0.31, 0);
-  rightLeg.castShadow = true;
+  rightLeg.castShadow = castShadow;
 
   // Torso
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.38), bodyMat);
   torso.position.set(0, 0.96, 0);
-  torso.castShadow = true;
+  torso.castShadow = castShadow;
 
   // Left & Right Arms
   const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 0.2), bodyMat);
   leftArm.position.set(-0.44, 0.96, 0);
-  leftArm.castShadow = true;
+  leftArm.castShadow = castShadow;
 
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 0.2), bodyMat);
   rightArm.position.set(0.44, 0.96, 0);
-  rightArm.castShadow = true;
+  rightArm.castShadow = castShadow;
 
   // Head
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 14), headMat);
   head.position.set(0, 1.62, 0);
-  head.castShadow = true;
+  head.castShadow = castShadow;
 
   // Eyes (facing +Z local forward)
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
@@ -768,14 +774,14 @@ export function createStylizedCharacter({
   if (hasHat) {
     const hat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.28, 8), accentMat);
     hat.position.set(0, 1.98, 0);
-    hat.castShadow = true;
+    hat.castShadow = castShadow;
     char.add(hat);
   }
 
   if (hasBackpack) {
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.54, 0.24), accentMat);
     pack.position.set(0, 0.98, -0.28);
-    pack.castShadow = true;
+    pack.castShadow = castShadow;
     char.add(pack);
   }
 
@@ -805,7 +811,6 @@ function createStylizedAnimal({ kind = 'dog', furColor = 0xf59e0b, accentColor =
   const body = new THREE.Mesh(SHARED_GEO.box1, furMat);
   body.scale.set(bodyW, bodyH, bodyLen);
   body.position.set(0, legH + bodyH * 0.45, 0);
-  body.castShadow = true;
   animal.add(body);
 
   // Head
@@ -813,7 +818,6 @@ function createStylizedAnimal({ kind = 'dog', furColor = 0xf59e0b, accentColor =
   const headSize = isCat ? 0.24 : 0.28;
   head.scale.set(headSize, headSize, headSize);
   head.position.set(0, legH + bodyH * 0.85, bodyLen * 0.52);
-  head.castShadow = true;
   animal.add(head);
 
   // Snout (dogs have longer snout)
@@ -843,7 +847,6 @@ function createStylizedAnimal({ kind = 'dog', furColor = 0xf59e0b, accentColor =
     const leg = new THREE.Mesh(SHARED_GEO.box1, accentMat);
     leg.scale.set(0.08, legH, 0.08);
     leg.position.set(lx, legH / 2, lz);
-    leg.castShadow = true;
     animal.add(leg);
     return leg;
   };
@@ -870,6 +873,14 @@ function createStylizedAnimal({ kind = 'dog', furColor = 0xf59e0b, accentColor =
 export function buildRoamingAmbientNpcs() {
   const group = new THREE.Group();
   const entities = [];
+  const shadowDiscGeo = new THREE.CircleGeometry(0.36, 12);
+  shadowDiscGeo.rotateX(-Math.PI / 2);
+  const shadowDiscMat = new THREE.MeshBasicMaterial({
+    color: 0x020617,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false
+  });
 
   const villagerSpecs = [
     {
@@ -926,8 +937,12 @@ export function buildRoamingAmbientNpcs() {
       accentColor: spec.accentColor,
       hasHat: spec.hasHat,
       hasBackpack: spec.hasBackpack,
-      locationId: null
+      locationId: null,
+      castShadow: false
     });
+    const disc = new THREE.Mesh(shadowDiscGeo, shadowDiscMat);
+    disc.position.y = 0.02;
+    mesh.add(disc);
     const scale = 0.92 + (idx % 3) * 0.04;
     mesh.scale.setScalar(scale);
     const [sx, sz] = spec.waypoints[0];

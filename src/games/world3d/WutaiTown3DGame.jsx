@@ -168,7 +168,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
   const [isCompassDrawerOpen, setIsCompassDrawerOpen] = useState(false);
   const [isTownBgmActive, setIsTownBgmActive] = useState(true);
   const [teleportRequest, setTeleportRequest] = useState(null);
-  const [radarPos, setRadarPos] = useState({ x: 0, z: 14, yaw: 0 });
+  const radarDotRef = useRef(null);
+  const isTouchDevice = useMemo(
+    () => typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0),
+    []
+  );
+  const hudBlur = isTouchDevice ? '' : 'backdrop-blur-md';
 
   const joystickRef = useRef({ x: 0, y: 0 });
   const [joystickKnob, setJoystickKnob] = useState({ x: 0, y: 0 });
@@ -366,7 +371,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
   }, [sendSeatClaim, sendSeatRelease]);
 
   const handlePositionUpdate = useCallback((pos) => {
-    setRadarPos(pos);
+    if (radarDotRef.current) {
+      const px = 50 + (pos.x / WUTAI_3D_WORLD.worldRadius) * 44;
+      const py = 50 + (pos.z / WUTAI_3D_WORLD.worldRadius) * 44;
+      radarDotRef.current.style.left = `${px}%`;
+      radarDotRef.current.style.top = `${py}%`;
+    }
     sendMove(pos.x, pos.z, pos.yaw, activeSceneId);
   }, [sendMove, activeSceneId]);
 
@@ -1150,7 +1160,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
 
       {/* ── Outdoor Mini Radar ── */}
       {!isIndoor && !activeDialogueLocation && (
-        <div className="hidden sm:block absolute top-16 left-4 z-20 w-28 h-28 rounded-2xl bg-slate-900/65 backdrop-blur-md border border-white/20 shadow-xl p-1.5 pointer-events-none">
+        <div className={`hidden sm:block absolute top-16 left-4 z-20 w-28 h-28 rounded-2xl bg-slate-900/80 ${hudBlur} border border-white/20 shadow-xl p-1.5 pointer-events-none`}>
           <div className="relative w-full h-full rounded-xl bg-emerald-950/60 overflow-hidden">
             {WUTAI_3D_WORLD.buildings.map((b) => {
               const px = 50 + (b.position[0] / WUTAI_3D_WORLD.worldRadius) * 44;
@@ -1167,9 +1177,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
               );
             })}
             <div
+              ref={radarDotRef}
               style={{
-                left: `${50 + (radarPos.x / WUTAI_3D_WORLD.worldRadius) * 44}%`,
-                top: `${50 + (radarPos.z / WUTAI_3D_WORLD.worldRadius) * 44}%`
+                left: `${50 + (0 / WUTAI_3D_WORLD.worldRadius) * 44}%`,
+                top: `${50 + (14 / WUTAI_3D_WORLD.worldRadius) * 44}%`
               }}
               className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-sky-400 border border-white shadow"
             />
@@ -1257,7 +1268,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
             onTouchStart={handleJoystickStart}
             onTouchMove={handleJoystickMove}
             onTouchEnd={handleJoystickEnd}
-            className="absolute bottom-5 left-4 sm:left-6 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-900/45 backdrop-blur-md border-2 border-white/25 flex items-center justify-center touch-none cursor-pointer shadow-xl"
+            className={`absolute bottom-5 left-4 sm:left-6 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-900/65 ${hudBlur} border-2 border-white/25 flex items-center justify-center touch-none cursor-pointer shadow-xl`}
             title="拖曳搖桿移動角色"
           >
             <div
@@ -1266,7 +1277,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
             />
           </div>
 
-          <div className="hidden md:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full bg-slate-900/65 backdrop-blur-md border border-white/15 text-[11px] font-bold text-slate-200 items-center gap-3 pointer-events-none">
+          <div className={`hidden md:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full bg-slate-900/80 ${hudBlur} border border-white/15 text-[11px] font-bold text-slate-200 items-center gap-3 pointer-events-none`}>
             <span>⌨️ WASD / 方向鍵</span>
             <span>🖱️ 點地面走 / 拖曳視角</span>
             {isHomeIndoor ? (

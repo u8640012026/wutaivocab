@@ -157,7 +157,11 @@
   3. **「確定今日穿搭」每日 1 次鎖定與連線同步（`useTownMultiplayer.js` / `remotePlayers3D.js` / `workers/wutai-town-do/` / `supabase_teacher_accounts.sql`）**：
      - 每日台灣時間 (`Asia/Taipei`) `00:00` 重置 1 次「確定今日穿搭 (`commit_outfit`)」額度；前端與資料庫 RPC `wutai_commit_daily_outfit` 及 Worker DO `daily_outfit_commits` 雙重鎖定（且 `wutai_save_student_profile` 嚴格保護 `_avatar_wardrobe` 防覆寫），按下確定後才寫入雲端並以 6 碼極簡外觀代碼 (`outfitCode`) 廣播至同房玩家。
      - **跨日沿用**：跨至隔日未再按下確定前，角色出門與 3D 連線維持上次已確認的造型不重置。
-     - **上線手動同步提醒**：請於 Supabase Dashboard SQL Editor 執行更新後之 `supabase_teacher_accounts.sql`，並於 `workers/wutai-town-do/` 執行 `npx wrangler deploy` 讓雲端 Worker 同步啟用 `commit_outfit` 與 `wutai_home_indoor`。
+     - **三端同步狀態**：Supabase SQL 與 Cloudflare Worker `wutai-town-do`（Version `6063a523-4d49-48f3-b91e-fc8dfdb3bbbd`）已於 2026-12-01 完成部署上線。
+- **3D iPad／觸控裝置順暢度專案優化（✅ 已完成上線：`World3DCanvas.jsx` / `WutaiTown3DGame.jsx` / `townBuilders3D.js`）**：
+  1. **拔除 20Hz React 全頁重繪**：地標浮動標籤改由 `labelElRefs` 直接更新 DOM `transform`、`lastLabelSigRef`／`lastNearestSigRef` 僅於狀態變更時才觸發 `setState`；小地圖雷達藍點改由 `radarDotRef` 直接更新座標，靜止／漫步時達到 0 次 React 重繪。
+  2. **iPad／觸控裝置 GPU 與 WebKit 合成降載**：偵測觸控裝置後自動鎖定 `pixelRatio = 1`、關閉 `antialias` 與 `shadowMap`（本地主角改掛輕量貼地圓影碟 `useShadowDisc: true`），並移除 WebGL 畫布上常駐標籤／HUD 之 `backdrop-blur-md` 避免 Safari 逐幀全螢幕模糊重合成；桌機／筆電仍保留完整陰影與毛玻璃質感。
+  3. **漫遊 NPC／動物減重與日間路燈零耗能**：5 位漫遊村民與 4 隻動物改用貼地圓影碟取代 `castShadow`；戶外路燈 `PointLight` 於日間設為 `visible = false`，完全略過日間 Pixel Shader 光照迴圈。
 
 **2026-12-01 第二批結案：5 間互動居家房間（2D＋3D）＋ Books 1–8 商店／對話／任務大整理 ＋ 跨建築 3D 搜尋任務樹**
 - **1. 「學生溫馨的家」5 間可互動房間（`homeRoomsData.js` / `HomeScene.jsx` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
