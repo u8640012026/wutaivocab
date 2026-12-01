@@ -13,6 +13,7 @@ import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D'
 import { DEFAULT_AVATAR_OUTFIT } from './avatarCatalog';
 import { buildClassroomInterior } from './classroomBuilders3D';
 import { buildHomeInterior } from './homeBuilders3D';
+import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
@@ -63,7 +64,9 @@ export const World3DCanvas = ({
   onHomePropInteract,
   onOpenQuestWall,
   onSeatChange,
-  onPositionUpdate
+  onPositionUpdate,
+  onSceneLoadProgress,
+  onSceneLoaded
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
@@ -99,7 +102,9 @@ export const World3DCanvas = ({
     onHomePropInteract,
     onOpenQuestWall,
     onSeatChange,
-    onPositionUpdate
+    onPositionUpdate,
+    onSceneLoadProgress,
+    onSceneLoaded
   };
 
   const envRefsRef = useRef(null);
@@ -270,6 +275,16 @@ export const World3DCanvas = ({
       return;
     }
 
+    if (lbl.actionType === 'exit_landmark') {
+      const rp = worldManifest.returnPier;
+      if (rp && Math.hypot(st.x - rp.position[0], st.z - rp.position[1]) <= rp.triggerRadius + 0.5) {
+        propsRef.current.onExitIndoor?.();
+      } else if (rp) {
+        st.targetPoint = { x: rp.position[0], z: rp.position[1] - 0.6, autoExitIndoor: true };
+      }
+      return;
+    }
+
     if (lbl.actionType === 'enter_indoor') {
       const b = worldManifest.buildings?.find((item) => item.locationId === lbl.id);
       if (!b) return;
@@ -342,6 +357,7 @@ export const World3DCanvas = ({
     let parkWindmill = null;
     let ambientCtx = null;
     let indoorCtx = null;
+    let sydneyCtx = null;
 
     if (worldManifest.sceneType === 'indoor') {
       indoorCtx = worldManifest.indoorKind === 'home'
@@ -350,6 +366,16 @@ export const World3DCanvas = ({
       scene.add(indoorCtx.group);
       clickableMeshes = [...indoorCtx.groundTargets, ...indoorCtx.interactiveMeshes];
       boxColliders.push(...indoorCtx.boxColliders);
+    } else if (worldManifest.sceneType === 'glb_landmark') {
+      propsRef.current.onSceneLoadProgress?.(5);
+      sydneyCtx = buildSydneyOperaScene(worldManifest, envRefs, isDarkRef.current, {
+        onProgress: (pct) => propsRef.current.onSceneLoadProgress?.(pct),
+        onLoaded: () => propsRef.current.onSceneLoaded?.(),
+        onError: () => propsRef.current.onSceneLoaded?.()
+      });
+      scene.add(sydneyCtx.group);
+      clickableMeshes = [...sydneyCtx.groundTargets];
+      boxColliders.push(...sydneyCtx.boxColliders);
     } else {
       const { group: terrainGroup, groundTargets, totemCrown: crown } = buildTerrainAndScenery(worldManifest, envRefs);
       totemCrown = crown;
@@ -452,6 +478,14 @@ export const World3DCanvas = ({
           st.seatedSeat = st.nearestSeat;
           st.targetPoint = null;
           propsRef.current.onSeatChange?.(st.nearestSeat);
+        }
+        return;
+      }
+
+      if (worldManifest.sceneType === 'glb_landmark') {
+        const rp = worldManifest.returnPier;
+        if (rp && Math.hypot(st.x - rp.position[0], st.z - rp.position[1]) <= rp.triggerRadius) {
+          propsRef.current.onExitIndoor?.();
         }
         return;
       }
@@ -634,6 +668,12 @@ export const World3DCanvas = ({
               x: THREE.MathUtils.clamp(pt.x, -hw, hw),
               z: THREE.MathUtils.clamp(pt.z, -hd, hd)
             };
+          } else if (worldManifest.sceneType === 'glb_landmark' && worldManifest.walkBounds) {
+            const wb = worldManifest.walkBounds;
+            playerStateRef.current.targetPoint = {
+              x: THREE.MathUtils.clamp(pt.x, wb.minX, wb.maxX),
+              z: THREE.MathUtils.clamp(pt.z, wb.minZ, wb.maxZ)
+            };
           } else {
             const r = Math.hypot(pt.x, pt.z);
             const maxR = worldManifest.worldRadius - 2;
@@ -651,7 +691,7 @@ export const World3DCanvas = ({
       if (propsRef.current.cameraMode === 'first' || propsRef.current.isDialogueOpen) return;
       const st = playerStateRef.current;
       const minD = worldManifest.sceneType === 'indoor' ? 3.8 : 4.5;
-      const maxD = worldManifest.sceneType === 'indoor' ? 9.5 : 18;
+      const maxD = worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
       st.camDistance = THREE.MathUtils.clamp(st.camDistance + e.deltaY * 0.006, minD, maxD);
     };
 
@@ -723,6 +763,10 @@ export const World3DCanvas = ({
         const hd = worldManifest.roomSize.depth / 2 - 0.65;
         rx = THREE.MathUtils.clamp(rx, -hw, hw);
         rz = THREE.MathUtils.clamp(rz, -hd, hd);
+      } else if (worldManifest.sceneType === 'glb_landmark' && worldManifest.walkBounds) {
+        const wb = worldManifest.walkBounds;
+        rx = THREE.MathUtils.clamp(rx, wb.minX, wb.maxX);
+        rz = THREE.MathUtils.clamp(rz, wb.minZ, wb.maxZ);
       } else {
         const maxR = worldManifest.worldRadius - 1.5;
         const r = Math.hypot(rx, rz);
@@ -967,6 +1011,19 @@ export const World3DCanvas = ({
             seat: closestSeat,
             label: zhUi ? `坐下 (${closestSeat.label})` : `Sit (${closestSeat.labelEn || closestSeat.id})`
           };
+        }
+      } else if (worldManifest.sceneType === 'glb_landmark' && sydneyCtx) {
+        sydneyCtx.update(dt, tSec, isDarkRef.current);
+        const rp = worldManifest.returnPier;
+        if (rp) {
+          const distToPier = Math.hypot(st.x - rp.position[0], st.z - rp.position[1]);
+          if (distToPier <= rp.triggerRadius) {
+            const zhUi = propsRef.current.isZh !== false;
+            nextNearestAction = {
+              type: 'exit',
+              label: zhUi ? '搭船返回霧臺小鎮' : 'Return to Wutai Town'
+            };
+          }
         }
       } else {
         // Outdoor NPCs & Building triggers
@@ -1218,6 +1275,19 @@ export const World3DCanvas = ({
               isNearby: false
             });
           }
+        } else if (worldManifest.sceneType === 'glb_landmark') {
+          const rp = worldManifest.returnPier;
+          if (rp) {
+            const rpDist = Math.hypot(st.x - rp.position[0], st.z - rp.position[1]);
+            pushLabel(rp.position[0], 2.4, rp.position[1], {
+              id: 'return_pier',
+              actionType: 'exit_landmark',
+              nameZh: zhUi ? rp.labelZh : rp.labelEn,
+              avatar: '🚢',
+              isNearby: rpDist <= rp.triggerRadius,
+              actionHint: zhUi ? 'E 返航' : 'E Return'
+            });
+          }
         } else {
           npcEntries.forEach((entry) => {
             const [nx, nz] = entry.cfg.npcPosition;
@@ -1286,6 +1356,7 @@ export const World3DCanvas = ({
       remotePoolRef.current = null;
       furnitureGroupRef.current = null;
       furnitureMeshesRef.current = [];
+      sydneyCtx?.dispose?.();
       disposeObject3D(scene);
       renderer.dispose();
       if (domEl.parentNode === container) {
