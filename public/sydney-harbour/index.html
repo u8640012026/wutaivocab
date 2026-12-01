@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#162c37">
+  <meta name="description" content="從雪梨歌劇院的前廣場走到港邊，看見不同角度的屋頂與水面。">
+  <title>雪梨港散步</title>
+  <link rel="stylesheet" href="walk.css">
+</head>
+<body>
+  <main id="walk" aria-label="雪梨歌劇院 3D 散步">
+    <div id="view" aria-label="拖曳以旋轉 3D 視角"></div>
+    <header class="place">
+      <div class="place-name">BENNELONG POINT</div>
+      <h1>雪梨港散步</h1>
+      <p id="area">歌劇院前廣場</p>
+    </header>
+    <aside class="views" aria-label="散步起點">
+      <button type="button" data-spot="forecourt" aria-pressed="true">前廣場</button>
+      <button type="button" data-spot="boardwalk" aria-pressed="false">西側步道</button>
+      <button type="button" data-spot="jetty" aria-pressed="false">東岸碼頭</button>
+    </aside>
+    <div class="bottom">
+      <div class="guide" aria-label="操作方式">
+        <span class="key-guide"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動</span>
+        <span class="key-guide"><kbd>Shift</kbd> 快走</span>
+        <span class="drag-guide">拖曳轉向 <i></i> 滾輪縮放</span>
+        <span class="touch-guide">左側方向鍵移動 <i></i> 拖曳轉向</span>
+        <a href="credits.html" class="credits" aria-label="參考與素材">素材</a>
+      </div>
+      <button type="button" class="camera-button" id="camera-mode" aria-pressed="false" aria-label="切換到第一人稱">第一人稱 <kbd>V</kbd></button>
+    </div>
+    <div class="touch-pad" aria-label="移動方向">
+      <button data-key="KeyW" aria-label="前進">▲</button>
+      <button data-key="KeyA" aria-label="往左">◀</button>
+      <button data-key="KeyS" aria-label="後退">▼</button>
+      <button data-key="KeyD" aria-label="往右">▶</button>
+    </div>
+    <p id="loading" role="status">正在準備港邊場景…</p>
+  </main>
+  <script type="module" src="walk.js"></script>
+</body>
+</html>

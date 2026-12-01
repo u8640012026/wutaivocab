@@ -559,6 +559,44 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', onBack, onSwitchTo2D
     return CLASS_QUEST_TEMPLATES.find((q) => q.targetItemId === activeQuest.targetItemId) || CLASS_QUEST_TEMPLATES[0];
   }, [activeQuest]);
 
+  if (isSydneyLandmark) {
+    return (
+      <div className="relative w-full h-[100dvh] bg-slate-950 overflow-hidden select-none">
+        <iframe
+          src="/sydney-harbour/index.html"
+          title={isZh ? '雪梨港散步' : 'Sydney Harbour Walk'}
+          className="w-full h-full border-0"
+          allowFullScreen
+        />
+        <div className="absolute top-3 right-3 z-40 flex items-center gap-2">
+          <button
+            onClick={handleExitIndoor}
+            className="px-3 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-white text-xs sm:text-sm font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1.5 shadow-xl cursor-pointer active:scale-95"
+            title={isZh ? '搭船返回霧臺小鎮' : 'Return to Wutai Town'}
+          >
+            <DoorOpen className="w-4 h-4" />
+            <span>{isZh ? '回霧臺小鎮' : 'Back to Wutai'}</span>
+          </button>
+          <button
+            onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onBack?.(); }}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-xl cursor-pointer active:scale-95"
+            title={isZh ? '回學習宇宙' : 'Home'}
+          >
+            <ArrowLeft className="w-4 h-4 text-emerald-400" />
+            <span className="hidden sm:inline">{isZh ? '回學習宇宙' : 'Home'}</span>
+          </button>
+        </div>
+        {transitionBanner && (
+          <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center text-white animate-fadeIn pointer-events-auto">
+            <div className="text-lg sm:text-xl font-black font-heading animate-pulse">
+              {transitionBanner}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="relative w-full h-[100dvh] bg-slate-950 overflow-hidden select-none">
       {/* ── 3D WebGL Town / Classroom World ── */}

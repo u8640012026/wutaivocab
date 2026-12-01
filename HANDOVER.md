@@ -162,9 +162,9 @@
   1. **拔除 20Hz React 全頁重繪**：地標浮動標籤改由 `labelElRefs` 直接更新 DOM `transform`、`lastLabelSigRef`／`lastNearestSigRef` 僅於狀態變更時才觸發 `setState`；小地圖雷達藍點改由 `radarDotRef` 直接更新座標，靜止／漫步時達到 0 次 React 重繪。
   2. **iPad／觸控裝置 GPU 與 WebKit 合成降載**：偵測觸控裝置後自動鎖定 `pixelRatio = 1`、關閉 `antialias` 與 `shadowMap`（本地主角改掛輕量貼地圓影碟 `useShadowDisc: true`），並移除 WebGL 畫布上常駐標籤／HUD 之 `backdrop-blur-md` 避免 Safari 逐幀全螢幕模糊重合成；桌機／筆電仍保留完整陰影與毛玻璃質感。
   3. **漫遊 NPC／動物減重與日間路燈零耗能**：5 位漫遊村民與 4 隻動物改用貼地圓影碟取代 `castShadow`；戶外路燈 `PointLight` 於日間設為 `visible = false`，完全略過日間 Pixel Shader 光照迴圈。
-- **雪梨歌劇院港灣 V3 實景整合（✅ 已完成待推上線：`sydneyOperaWorld.js` / `sydneyBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx` / `public/assets/world3d/sydney-opera-exterior-v3.glb`）**：
-  1. **V3 平滑外殼模型接入**：採用 `sydney-opera-exterior-v3.glb`（1.95 MB、85,000 面，無需 Draco 解碼），以 `0.40x` 校準比例架設於自建粉紅花崗岩露台與 12 階大階梯之上，搭配砂岩濱海步道、海港欄杆防跳水邊界、動態海港水波 Shader、遠景港灣大橋剪影與夜景打燈。
-  2. **霧臺車站往返與純單機體驗**：從霧臺小鎮點擊「✈️ 飛往雪梨」或直接訪問 `?view=town-3d&scene=sydney_opera` 進入純本機單人漫步（不載入同學、不發送座標廣播）；外牆碰撞讓角色可沿步道繞行並停於建物外側；南側「🚢 霧臺返航碼頭」傳送回霧臺車站，並於「ℹ️ 景點資訊」保留 Brian Trepanier（CC BY 4.0）署名。
+- **雪梨歌劇院港灣 V3 原版接入（✅ 已完成待推上線：`public/sydney-harbour/` / `WutaiTown3DGame.jsx`）**：
+  1. **完整保留 GPT V3 成品**：將 `sydney-harbour-walk-v3.zip` 的 `dist/` 完整部署至 `public/sydney-harbour/`（含 `vendor/`、`opera-surfaces.bin`、`harbour.js`、`opera.js`、`walk.js`、`credits.html`），可獨立訪問 `/sydney-harbour/index.html` 遊玩。
+  2. **霧臺小鎮無縫往返**：從霧臺小鎮點擊「✈️ 飛往雪梨」或直接訪問 `?view=town-3d&scene=sydney_opera` 即全螢幕載入 `/sydney-harbour/index.html`（完整保留 V3 比例、25 階大階梯、WASD 移動、V 切換視角、外牆碰撞與 Brian Trepanier CC BY 4.0 署名），右上角提供「回霧臺小鎮」按鈕返航。
 
 **2026-12-01 第二批結案：5 間互動居家房間（2D＋3D）＋ Books 1–8 商店／對話／任務大整理 ＋ 跨建築 3D 搜尋任務樹**
 - **1. 「學生溫馨的家」5 間可互動房間（`homeRoomsData.js` / `HomeScene.jsx` / `wutaiHomeIndoor.js` / `homeBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
