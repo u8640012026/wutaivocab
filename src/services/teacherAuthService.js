@@ -24,6 +24,9 @@ export function invalidatePendingAuth() {
   authEpoch += 1;
 }
 
+const DEFAULT_TOWN_WORKER_HTTP_URL = 'https://wutai-town-do.u8640012026.workers.dev';
+const DEFAULT_TOWN_WORKER_WS_URL = 'wss://wutai-town-do.u8640012026.workers.dev/ws/town';
+
 export function resolveTownWorkerHttpUrl() {
   if (import.meta.env.DEV) {
     try {
@@ -42,7 +45,7 @@ export function resolveTownWorkerHttpUrl() {
   if (envWs) {
     return envWs.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/ws\/town.*$/, '');
   }
-  return '';
+  return DEFAULT_TOWN_WORKER_HTTP_URL;
 }
 
 export function resolveTownWorkerWsUrl() {
@@ -53,7 +56,7 @@ export function resolveTownWorkerWsUrl() {
       if (paramWs) return paramWs;
     } catch (e) {}
   }
-  return import.meta.env.VITE_TOWN_3D_WS_URL || '';
+  return import.meta.env.VITE_TOWN_3D_WS_URL || DEFAULT_TOWN_WORKER_WS_URL;
 }
 
 export async function computeSha256(str) {
