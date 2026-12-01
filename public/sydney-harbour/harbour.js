@@ -158,10 +158,14 @@ export function landscape(scene) {
   const treadDepth = (stairs.bottom - stairs.top) / stairs.count;
   for (let i = 0; i < stairs.count; i++) {
     const z = stairs.bottom - (i + 0.5) * treadDepth;
-    const y = groundLevel + (terraceLevel - groundLevel) * (i + 1) / stairs.count;
-    const riser = box(group, sandstone, 0, (y + groundLevel) / 2, z, 2 * stairs.halfWidth, y - groundLevel, treadDepth + 0.01);
+    const rawY = groundLevel + (terraceLevel - groundLevel) * (i + 1) / stairs.count;
+    // Prevent Z-fighting on top step with terrace surface
+    const y = i === stairs.count - 1 ? rawY - 0.02 : rawY;
+    const riserH = Math.max(0.02, y - groundLevel - 0.07);
+    const riser = box(group, sandstone, 0, groundLevel + riserH / 2, z, 2 * stairs.halfWidth, riserH, treadDepth + 0.01);
     riser.castShadow = true;
-    box(group, edging, 0, y - 0.035, z, 2 * stairs.halfWidth + 0.05, 0.07, treadDepth + 0.045);
+    const tread = box(group, edging, 0, y - 0.035, z, 2 * stairs.halfWidth + 0.05, 0.07, treadDepth + 0.045);
+    tread.receiveShadow = true;
   }
   for (let i = 0; i < coast.length - 1; i++) {
     const [ax, az] = coast[i];
