@@ -30,6 +30,7 @@ import { ImageZoomShowcase } from './components/exam/ImageZoomShowcase';
 import { LanguageLabHub } from './features/langlab/LanguageLabHub';
 import { PureMcqExamView } from './games/exam/PureMcqExamView';
 import { PrioriPracticeHub } from './features/priori/PrioriPracticeHub';
+import { AiWorkshopDeck } from './features/workshop/AiWorkshopDeck';
 import { TeacherAuthModal } from './components/TeacherAuthModal';
 import { StudentProfileModal } from './components/StudentProfileModal';
 import { InactivityGuard } from './components/common/InactivityGuard';
@@ -116,7 +117,7 @@ export function App() {
       if (target === 'vocab' || target === 'lobby') return 'lobby';
 
       const VALID_VIEWS = [
-        'phonics', 'teaching', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori',
+        'phonics', 'teaching', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory',
         'mole', 'swipe', 'meteor', 'snake', 'sentence', 'spelling', 'handwriting',
         'battle', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
@@ -574,7 +575,7 @@ export function App() {
   };
 
   // 當處於單字學習遊戲或大廳且單字尚未同步完成時顯示輕量載入動畫
-  if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori') {
+  if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'workshop') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 rounded-full border-4 border-emerald-500 border-t-transparent animate-spin mb-4" />
@@ -602,7 +603,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && (
+      {currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -828,6 +829,12 @@ export function App() {
               initialPaperId={initialPrioriPaper}
               onBack={() => handleNavigate('portal')}
               onOpenTeacherHub={() => handleOpenTeacherHub('priori', { allowActiveSuperuser: true })}
+            />
+          )}
+
+          {currentView === 'workshop' && (
+            <AiWorkshopDeck
+              onBack={() => handleNavigate('portal')}
             />
           )}
 
