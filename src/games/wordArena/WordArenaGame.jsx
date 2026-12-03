@@ -146,6 +146,7 @@ export function WordArenaGame({
   const [finalSeconds, setFinalSeconds] = useState(0);
   const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right'
   const [stunNow, setStunNow] = useState(Date.now());
+  const [matchRoundKey, setMatchRoundKey] = useState(0);
 
   const fxRef = useRef(null);
   const aiProgressBarRef = useRef(null);
@@ -242,11 +243,34 @@ export function WordArenaGame({
     matchRef.current.aiNextActionAt = now + dur;
   }, []);
 
+  // ── Return to Setup (Reset Transient Visual & Match State) ──
+  const returnToSetup = useCallback(
+    (nextRightId = null) => {
+      clearAllTimers();
+      fxRef.current?.clear();
+      if (nextRightId) {
+        setRightFighterId(nextRightId);
+      }
+      matchRef.current.phase = 'setup';
+      matchRef.current.isPaused = false;
+      setIsPaused(false);
+      setHitstop(false);
+      setSuperCutIn(null);
+      setShakeLevel('none');
+      setRoundBanner(null);
+      setWinnerSide(null);
+      setPhase('setup');
+    },
+    [clearAllTimers]
+  );
+
   // ── Start / Restart Match ──
   const startMatch = useCallback(() => {
     clearAllTimers();
+    fxRef.current?.clear();
     soundEngine.init();
     soundEngine.click();
+    setMatchRoundKey((k) => k + 1);
 
     const qLeft = buildArenaQuestion(activePool, normalizedWords, questionMode, null);
     const qRight = buildArenaQuestion(activePool, normalizedWords, questionMode, qLeft?.wordId);
@@ -401,6 +425,7 @@ export function WordArenaGame({
           ...latestAtt,
           pose: poseAtk,
           dashPhase: dashType,
+          hitFlash: false,
           chargeGlow: true,
           bannerText: `${moveLabel}!`,
           bannerTone: tier,
@@ -521,6 +546,7 @@ export function WordArenaGame({
           maxCombo: Math.max(cur.maxCombo, newCombo),
           correctCount: cur.correctCount + 1,
           question: nextQuestion,
+          hitFlash: false,
           chargeGlow: true,
           bannerText:
             newGauge === COMBO_MILESTONES.light ||
@@ -586,6 +612,7 @@ export function WordArenaGame({
           gauge: 0,
           wrongCount: cur.wrongCount + 1,
           stunUntil: stunEnd,
+          hitFlash: false,
           chargeGlow: false,
           bannerText: isHuman ? 'BREAK!' : isZh ? '神獸失誤！' : 'BEAST MISS!',
           bannerTone: 'miss',
@@ -863,9 +890,10 @@ export function WordArenaGame({
     const { tx, ty, scaleMod } = getDashVector(side, state.dashPhase);
     const baseScale = fighter.scale * scaleMod;
     return {
+      opacity: state.hitFlash ? 0.82 : 1,
       transform: `translate3d(${tx}px, ${ty}px, 0) scaleX(${isLeft ? baseScale : -baseScale}) scaleY(${baseScale})`,
       filter: state.hitFlash
-        ? 'brightness(2.4) saturate(0.25) drop-shadow(0 0 18px rgba(255,255,255,0.95))'
+        ? 'drop-shadow(0 0 22px rgba(255,255,255,0.95))'
         : state.chargeGlow
           ? `drop-shadow(0 0 18px ${fighter.glowHex})`
           : 'drop-shadow(0 12px 14px rgba(0,0,0,0.65))',
@@ -1005,19 +1033,20 @@ export function WordArenaGame({
 
           {/* Character Model on Pedestal (Grounded Breathing, Mirrored on Right) */}
           <div className="relative z-20 mb-5 sm:mb-7 w-40 h-[32vh] min-h-[175px] max-h-[280px] sm:w-60 sm:h-[40vh] sm:max-h-[340px] md:w-68 md:h-[43vh] md:max-h-[365px] flex items-end justify-center pointer-events-none">
-            <div
-              key={fighter.id}
-              style={{
-                transform: `scaleX(${isLeft ? fighter.scale : -fighter.scale}) scaleY(${fighter.scale})`,
-                filter: `drop-shadow(0 0 18px ${fighter.glowHex}88) drop-shadow(0 12px 16px rgba(0,0,0,0.8))`,
-              }}
-              className="h-full w-auto flex items-end justify-center origin-bottom animate-arena-summon"
-            >
-              <img
-                src={fighter.poses.idle}
-                alt={isZh ? fighter.nameZh : fighter.nameEn}
-                className="h-full w-auto max-w-none object-contain animate-arena-breathe"
-              />
+            <div key={fighter.id} className="h-full w-auto flex items-end justify-center animate-arena-summon">
+              <div
+                style={{
+                  transform: `scaleX(${isLeft ? fighter.scale : -fighter.scale}) scaleY(${fighter.scale})`,
+                  filter: `drop-shadow(0 0 18px ${fighter.glowHex}88) drop-shadow(0 12px 16px rgba(0,0,0,0.8))`,
+                }}
+                className="h-full w-auto flex items-end justify-center origin-bottom"
+              >
+                <img
+                  src={fighter.poses.idle}
+                  alt={isZh ? fighter.nameZh : fighter.nameEn}
+                  className="h-full w-auto max-w-none object-contain animate-arena-breathe"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -1590,7 +1619,7 @@ export function WordArenaGame({
         <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/70 pointer-events-none" />
 
         {/* Hitstop Freeze Flash */}
-        {hitstop && (
+        {hitstop && (phase === 'battle' || phase === 'ko') && (
           <div className="absolute inset-0 bg-white/25 z-30 pointer-events-none" />
         )}
 
@@ -1660,6 +1689,7 @@ export function WordArenaGame({
               <div className="absolute bottom-1 w-36 sm:w-52 md:w-60 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('left', leftState, leftFighter)}
               <div
+                key={`left-${matchRoundKey}-${leftFighter.id}`}
                 style={getFighterAnimStyle('left', leftState, leftFighter)}
                 className="h-full w-auto flex items-end justify-center origin-bottom transition-transform duration-150 ease-out"
               >
@@ -1695,6 +1725,7 @@ export function WordArenaGame({
               <div className="absolute bottom-1 w-36 sm:w-52 md:w-60 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('right', rightState, rightFighter)}
               <div
+                key={`right-${matchRoundKey}-${rightFighter.id}`}
                 style={getFighterAnimStyle('right', rightState, rightFighter)}
                 className="h-full w-auto flex items-end justify-center origin-bottom transition-transform duration-150 ease-out"
               >
@@ -1783,11 +1814,7 @@ export function WordArenaGame({
                     {isZh ? '重新開局' : 'Restart'}
                   </button>
                   <button
-                    onClick={() => {
-                      clearAllTimers();
-                      matchRef.current.phase = 'setup';
-                      setPhase('setup');
-                    }}
+                    onClick={() => returnToSetup()}
                     className="w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-black cursor-pointer"
                   >
                     {isZh ? '更換角色 / 題庫' : 'Back to Setup'}
@@ -1986,12 +2013,7 @@ export function WordArenaGame({
                         if (!nextBeast) return null;
                         return (
                           <button
-                            onClick={() => {
-                              setRightFighterId(nextBeast.id);
-                              clearAllTimers();
-                              matchRef.current.phase = 'setup';
-                              setPhase('setup');
-                            }}
+                            onClick={() => returnToSetup(nextBeast.id)}
                             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 font-black text-sm flex items-center gap-1.5 shadow-lg cursor-pointer"
                           >
                             <Sparkles className="w-4 h-4" />
@@ -2002,11 +2024,7 @@ export function WordArenaGame({
                         );
                       })()}
                       <button
-                        onClick={() => {
-                          clearAllTimers();
-                          matchRef.current.phase = 'setup';
-                          setPhase('setup');
-                        }}
+                        onClick={() => returnToSetup()}
                         className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-black text-sm cursor-pointer"
                       >
                         {isZh ? '回選角旋轉台' : 'Character Select'}

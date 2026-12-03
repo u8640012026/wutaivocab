@@ -377,7 +377,6 @@ vercel-live-feedback,
 .animate-arena-breathe {
   transform-origin: bottom center;
   animation: arenaBreathe 2.1s ease-in-out infinite;
-  will-change: transform;
 }
 
 @keyframes arenaPedestalSpin {
@@ -396,17 +395,14 @@ vercel-live-feedback,
 @keyframes arenaSummonPop {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(8px);
-    filter: brightness(1.8);
+    transform: translateY(10px);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0px);
-    filter: brightness(1);
+    transform: translateY(0px);
   }
 }
 
 .animate-arena-summon {
-  transform-origin: bottom center;
-  animation: arenaSummonPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: arenaSummonPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }

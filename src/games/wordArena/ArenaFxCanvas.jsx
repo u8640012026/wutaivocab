@@ -20,6 +20,15 @@ export const ArenaFxCanvas = forwardRef(function ArenaFxCanvas(_, ref) {
   };
 
   useImperativeHandle(ref, () => ({
+    clear() {
+      effectsRef.current = [];
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+      }
+    },
+
     spawnCharge(side, color = '#fbbf24') {
       const cx = SIDE_X[side] || SIDE_X.left;
       const cy = FIGHTER_Y + 30;
