@@ -167,8 +167,9 @@ export function WordArenaGame({
     left: createSideState(null),
     right: createSideState(null),
     aiNextActionAt: 0,
-    aiDurationMs: 5000,
+    aiDurationMs: 3900,
     aiStartedAt: 0,
+    aiAccuracyBonus: 0,
   });
   const timersRef = useRef([]);
   const onlineRewardedRef = useRef(false);
@@ -250,9 +251,23 @@ export function WordArenaGame({
     }
   }, []);
 
-  const nextAiTargetTime = useCallback((fighter) => {
-    const jitter = 1 + (Math.random() * 2 - 1) * (fighter.ai?.jitterRatio ?? 0.18);
-    const dur = Math.max(680, Math.round((fighter.ai?.reactionMs ?? 3000) * jitter));
+  const nextAiTargetTime = useCallback((fighter, options = {}) => {
+    const aiCfg = fighter.ai || {};
+    let baseMs = aiCfg.reactionMs ?? 3000;
+    const rightHpRatio = (matchRef.current.right?.hp ?? ARENA_MAX_HP) / ARENA_MAX_HP;
+
+    if (aiCfg.enrageHpRatio && rightHpRatio <= aiCfg.enrageHpRatio && aiCfg.enrageSpeedMult) {
+      baseMs *= aiCfg.enrageSpeedMult;
+    }
+    if (options.afterMiss && aiCfg.recoverySpeedMult) {
+      baseMs *= aiCfg.recoverySpeedMult;
+    }
+    if (aiCfg.highComboSlowMs && (matchRef.current.right?.gauge ?? 0) >= COMBO_MILESTONES.heavy) {
+      baseMs += aiCfg.highComboSlowMs;
+    }
+
+    const jitter = 1 + (Math.random() * 2 - 1) * (aiCfg.jitterRatio ?? 0.16);
+    const dur = Math.max(680, Math.round(baseMs * jitter));
     const now = performance.now();
     matchRef.current.aiStartedAt = now;
     matchRef.current.aiDurationMs = dur;
@@ -269,6 +284,7 @@ export function WordArenaGame({
       }
       matchRef.current.phase = 'setup';
       matchRef.current.isPaused = false;
+      matchRef.current.aiAccuracyBonus = 0;
       setIsPaused(false);
       setHitstop(false);
       setSuperCutIn(null);
@@ -298,6 +314,7 @@ export function WordArenaGame({
     matchRef.current.isPaused = false;
     matchRef.current.left = initLeft;
     matchRef.current.right = initRight;
+    matchRef.current.aiAccuracyBonus = 0;
     onlineRewardedRef.current = false;
     matchStartMsRef.current = Date.now();
     pausedAtMsRef.current = 0;
@@ -619,13 +636,18 @@ export function WordArenaGame({
           }, 320);
         }
       } else {
-        // Wrong answer -> Combo break + stun
+        // Wrong answer -> Combo break + stun (AI bosses can keep partial combo via hidden missGaugePenalty)
         if (isHuman) soundEngine.wrong();
         const stunEnd = isHuman ? Date.now() + ARENA_WRONG_STUN_MS : 0;
+        const aiPenalty = !isHuman && typeof fighter.ai?.missGaugePenalty === 'number'
+          ? fighter.ai.missGaugePenalty
+          : null;
+        const nextCombo = aiPenalty !== null ? Math.max(0, cur.combo - aiPenalty) : 0;
+        const nextGauge = aiPenalty !== null ? Math.max(0, cur.gauge - aiPenalty) : 0;
         commitSideState(side, {
           ...cur,
-          combo: 0,
-          gauge: 0,
+          combo: nextCombo,
+          gauge: nextGauge,
           wrongCount: cur.wrongCount + 1,
           stunUntil: stunEnd,
           hitFlash: false,
@@ -799,9 +821,35 @@ export function WordArenaGame({
       }
 
       if (now >= matchRef.current.aiNextActionAt) {
-        const errRate = rightFighter.ai?.errorRate ?? 0.5;
-        const aiSuccess = Math.random() >= errRate;
-        nextAiTargetTime(rightFighter);
+        const aiCfg = rightFighter.ai || {};
+        const baseAcc = aiCfg.baseAccuracy ?? (1 - (aiCfg.errorRate ?? 0.32));
+        const maxAcc = aiCfg.maxAccuracy ?? 0.95;
+        const hpRatio = (matchRef.current.right?.hp ?? ARENA_MAX_HP) / ARENA_MAX_HP;
+        const enrageAcc =
+          aiCfg.enrageHpRatio && hpRatio <= aiCfg.enrageHpRatio
+            ? (aiCfg.enrageAccuracyBonus ?? 0)
+            : 0;
+        const effectiveAcc = Math.min(
+          maxAcc,
+          baseAcc + (matchRef.current.aiAccuracyBonus || 0) + enrageAcc
+        );
+        const aiSuccess = Math.random() < effectiveAcc;
+
+        if (!aiSuccess) {
+          matchRef.current.aiAccuracyBonus = Math.min(
+            Math.max(0, maxAcc - baseAcc),
+            (matchRef.current.aiAccuracyBonus || 0) + (aiCfg.missBoost ?? 0.1)
+          );
+          nextAiTargetTime(rightFighter, { afterMiss: true });
+        } else {
+          const nextGauge =
+            ((matchRef.current.right?.gauge ?? 0) % COMBO_MILESTONES.super) + 1;
+          if (nextGauge === COMBO_MILESTONES.super) {
+            matchRef.current.aiAccuracyBonus = 0;
+          }
+          nextAiTargetTime(rightFighter, { afterMiss: false });
+        }
+
         handleSideResult('right', aiSuccess, false);
       }
       rafId = requestAnimationFrame(tick);
@@ -981,7 +1029,7 @@ export function WordArenaGame({
             </span>
             {fighter.role === 'beast' && matchMode === '1p' && !isLeft && (
               <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-black bg-black/75 border border-amber-400/60 text-amber-300">
-                {Math.round(fighter.ai.errorRate * 100)}% {isZh ? '錯率' : 'err'} · {fighter.ai.reactionMs / 1000}s
+                {isZh ? fighter.tierLabelZh : fighter.tierLabelEn}
               </span>
             )}
           </div>
@@ -2139,7 +2187,9 @@ export function WordArenaGame({
                 <span className="px-2 py-0.5 rounded-lg bg-indigo-950 border border-indigo-400/40 text-indigo-200 text-xs font-black shrink-0">
                   {isOnline
                     ? 'LIVE 1v1'
-                    : `${Math.round(rightFighter.ai.errorRate * 100)}% / ${rightFighter.ai.reactionMs / 1000}s`}
+                    : isZh
+                      ? rightFighter.tierLabelZh
+                      : rightFighter.tierLabelEn}
                 </span>
               </div>
 
