@@ -254,6 +254,18 @@ const DICTIONARY = {
     noStudentSelected: '尚未綁定學生座號',
     clickToLoginStudent: '點此登入座號累積金幣與道具',
 
+    // 單字快打擂台 (Word Arena)
+    wordArenaBadge: '2D 街機快打原型',
+    wordArenaProtoTag: '開發試玩路由（未上架單字館）',
+    wordArenaTitle: '霧臺單字快打擂台 · Word Arena',
+    wordArenaSelectMode: '對戰模式選擇',
+    wordArenaMode1P: '1P 挑戰三階神獸',
+    wordArenaMode1PDesc: '左側族服青年勇士對戰右方三階神獸 AI（錯率 50% / 20% / 5%）',
+    wordArenaMode2P: '2P 教室同屏對戰',
+    wordArenaMode2PDesc: '雙人平板同屏／雙鍵盤（A/S/D/F vs J/K/L/;）答對連擊出招',
+    wordArenaVocabScope: '單字館課本題庫範圍',
+    wordArenaStartBtn: 'ROUND 1 · 進入擂台開戰！',
+
     // 頁尾
     scanToJoin: '掃描 QR Code 隨時加入冒險',
     developer: '霧臺國小 教師研發團隊製作'
@@ -510,6 +522,18 @@ const DICTIONARY = {
     crossGradeRewardTip: 'Cross-grade exploration (practice only, 0 coins)',
     noStudentSelected: 'No Student ID Bound',
     clickToLoginStudent: 'Tap here to log in and earn coins & backpack items',
+
+    // Word Arena Arcade Prototype
+    wordArenaBadge: '2D Arcade Fighter',
+    wordArenaProtoTag: 'Dev Preview Route (Unlisted)',
+    wordArenaTitle: 'Wutai Word Arena · Arcade Battle',
+    wordArenaSelectMode: 'Battle Mode',
+    wordArenaMode1P: '1P vs Spirit Guardians',
+    wordArenaMode1PDesc: 'Battle 3 AI guardian tiers (50%/5s, 20%/3s, 5%/1s)',
+    wordArenaMode2P: '2P Same-Screen VS',
+    wordArenaMode2PDesc: 'Split-screen touch or shared keyboard (A/S/D/F vs J/K/L/;)',
+    wordArenaVocabScope: 'Curriculum Vocabulary Scope',
+    wordArenaStartBtn: 'ROUND 1 · FIGHT!',
 
     // Footer
     scanToJoin: 'Scan QR Code to join on tablet/mobile',

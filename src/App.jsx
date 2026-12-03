@@ -11,6 +11,7 @@ import { MeteorGame } from './games/meteor/MeteorGame';
 import { SnakeGame } from './games/snake/SnakeGame';
 import { MemoryGameSingle } from './games/memory/MemoryGameSingle';
 import { BattleGame } from './games/battle/BattleGame';
+import { WordArenaGame } from './games/wordArena/WordArenaGame';
 import { AlphabetMazeGame } from './games/maze/AlphabetMazeGame';
 import { SwipeCardGame } from './games/swipe/SwipeCardGame';
 import { VocabEscapeGame } from './games/escape/VocabEscapeGame';
@@ -120,7 +121,7 @@ export function App() {
         'phonics', 'teaching', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory',
         'mole', 'swipe', 'meteor', 'snake', 'sentence', 'spelling', 'handwriting',
-        'battle', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
+        'battle', 'word-arena', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
       ];
       if (VALID_VIEWS.includes(target)) return target;
       if (target.startsWith('quiz-')) return target;
@@ -603,7 +604,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && (
+      {currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -804,6 +805,24 @@ export function App() {
                 setAutoJoinCode(null);
                 handleNavigate('lobby');
               }}
+            />
+          )}
+
+          {currentView === 'word-arena' && (
+            <WordArenaGame
+              words={words}
+              settings={settings}
+              qualifyingBook={qualifyingBook}
+              initialMode={(() => {
+                try {
+                  const urlMode = new URLSearchParams(window.location.search).get('mode');
+                  if (urlMode === '1p' || urlMode === '2p') return urlMode;
+                  return localStorage.getItem('wutai_word_arena_mode') || '1p';
+                } catch {
+                  return '1p';
+                }
+              })()}
+              onBack={() => handleNavigate('lobby')}
             />
           )}
 

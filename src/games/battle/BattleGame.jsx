@@ -21,6 +21,8 @@ import { RightComboDisplay } from '../meteor/RightComboDisplay';
 import { EmergencyRaidMeteor } from './EmergencyRaidMeteor';
 import { calculateMeteorDuration, calculateMeteorMotionProgress } from '../meteor/meteorPhysics';
 import { PowerUpCodexModal } from '../memory/PowerUpCodexModal';
+import { WordArenaGame } from '../wordArena/WordArenaGame';
+import { PLAYABLE_FIGHTERS } from '../wordArena/arenaRoster';
 
 const POSTER_BATTLE = '/assets/lobby/theme_battle.jpg';
 
@@ -106,7 +108,12 @@ export const BattleGame = ({
   const [players, setPlayers] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [pinInput, setPinInput] = useState('');
-  const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'memory'
+  const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'word-arena' | 'memory'
+  const [myArenaFighterId, setMyArenaFighterId] = useState('rukai_warrior');
+  const [opponentArenaFighterId, setOpponentArenaFighterId] = useState('leopard_god');
+  const arenaIncomingRef = useRef(null);
+  const gameModeRef = useRef('meteor');
+  useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const hasSelectedUnits = true;
   const { currentStudent, isLoggedIn, addCoins } = useStudent();
   const [showCodex, setShowCodex] = useState(false);
@@ -682,8 +689,32 @@ export const BattleGame = ({
         event: 'mode-change',
         payload: { gameMode: newMode }
       });
+      if (newMode === 'word-arena') {
+        channelRef.current.send({
+          type: 'broadcast',
+          event: 'arena-fighter',
+          payload: { senderId: myDeviceIdRef.current, fighterId: myArenaFighterId }
+        });
+      }
     }
-    showNotice(`對決模式已切換為：${newMode === 'meteor' ? '☄️ 星空防衛戰' : '🃏 星際記憶翻牌'}`, 'info');
+    const labelMap = {
+      meteor: '☄️ 星空防衛戰',
+      'word-arena': '⚔️ 單字快打擂台 (1v1)',
+      memory: '🃏 星際記憶翻牌'
+    };
+    showNotice(`對決模式已切換為：${labelMap[newMode] || labelMap.meteor}`, 'info');
+  };
+
+  const handleSelectArenaFighter = (fighterId) => {
+    soundEngine.click();
+    setMyArenaFighterId(fighterId);
+    if (channelRef.current) {
+      channelRef.current.send({
+        type: 'broadcast',
+        event: 'arena-fighter',
+        payload: { senderId: myDeviceIdRef.current, fighterId }
+      });
+    }
   };
 
   // 廣播個人實時數據 (血量、愛心、得分、連擊、地平線)
@@ -1050,8 +1081,24 @@ export const BattleGame = ({
         .on('broadcast', { event: 'mode-change' }, ({ payload }) => {
           if (payload?.gameMode) {
             setGameMode(payload.gameMode);
-            showNotice(`房主已切換對決模式為：${payload.gameMode === 'meteor' ? '☄️ 星空防衛戰' : '🃏 星際記憶翻牌'}`, 'info');
+            const labelMap = {
+              meteor: '☄️ 星空防衛戰',
+              'word-arena': '⚔️ 單字快打擂台 (1v1)',
+              memory: '🃏 星際記憶翻牌'
+            };
+            showNotice(`房主已切換對決模式為：${labelMap[payload.gameMode] || labelMap.meteor}`, 'info');
           }
+        })
+        .on('broadcast', { event: 'arena-fighter' }, ({ payload }) => {
+          if (payload?.senderId && payload.senderId !== myDeviceIdRef.current && payload?.fighterId) {
+            setOpponentArenaFighterId(payload.fighterId);
+          }
+        })
+        .on('broadcast', { event: 'arena-action' }, ({ payload }) => {
+          arenaIncomingRef.current?.onAction?.(payload);
+        })
+        .on('broadcast', { event: 'arena-ko' }, ({ payload }) => {
+          arenaIncomingRef.current?.onKo?.(payload);
         })
         .on('broadcast', { event: 'game-start' }, ({ payload }) => {
           if (payload?.selectedUnits && payload.selectedUnits.length > 0) {
@@ -1059,6 +1106,9 @@ export const BattleGame = ({
           }
           if (payload?.gameMode) {
             setGameMode(payload.gameMode);
+          }
+          if (payload?.hostFighterId) {
+            setOpponentArenaFighterId(payload.hostFighterId);
           }
           // 同步更新本機成員狀態為 battling
           try {
@@ -1073,7 +1123,7 @@ export const BattleGame = ({
               joinedAt: myJoinTimestampRef.current
             });
           } catch (e) {}
-          startGame();
+          startGame(payload?.gameMode);
         })
         .on('broadcast', { event: 'meteor-raid' }, ({ payload }) => {
           // 收到來自對手的突襲赤紅隕石
@@ -1198,7 +1248,12 @@ export const BattleGame = ({
   // 房主啟動遊戲並廣播 (鎖定房間)
   const handleStartGameBroadcast = async () => {
     if (gameMode === 'memory') {
-      showNotice('🃏 星際記憶翻牌多人連線對決現正緊鑼密鼓建置中，敬請期待！請先切換為【☄️ 星空防衛戰】進行開戰！', 'warning');
+      showNotice('🃏 星際記憶翻牌多人連線對決現正緊鑼密鼓建置中，敬請期待！請先切換為【☄️ 星空防衛戰】或【⚔️ 單字快打擂台】開戰！', 'warning');
+      return;
+    }
+
+    if (gameMode === 'word-arena' && players.length > 2) {
+      showNotice('⚔️ 單字快打擂台為 1v1 雙人對決！目前房內超過 2 人，請維持 2 人或改選【☄️ 星空防衛戰】', 'warning');
       return;
     }
 
@@ -1219,10 +1274,11 @@ export const BattleGame = ({
         event: 'game-start',
         payload: {
           selectedUnits: battleUnitsRef.current,
-          gameMode: gameMode
+          gameMode: gameMode,
+          hostFighterId: myArenaFighterId
         }
       });
-      startGame();
+      startGame(gameMode);
     }
   };
 
@@ -1252,7 +1308,8 @@ export const BattleGame = ({
   }, [words]);
 
   // ── 開始戰鬥 (Playing Mode Initialization) ──
-  const startGame = () => {
+  const startGame = (modeOverride = null) => {
+    const activeMode = modeOverride || gameModeRef.current;
     setView('playing');
     setMyLives(3);
     livesRef.current = 3;
@@ -1279,6 +1336,11 @@ export const BattleGame = ({
 
     // 請求全螢幕沉浸體驗 (支援 iPad)
     enterFullscreen();
+
+    if (activeMode === 'word-arena') {
+      setCurrentMeteor(null);
+      return;
+    }
 
     // 準備單字題庫
     const pool = getBattleWordPool();
@@ -2062,47 +2124,99 @@ export const BattleGame = ({
               </div>
 
               {isHost ? (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => handleSelectGameMode('meteor')}
-                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                       gameMode === 'meteor'
                         ? 'border-pink-500 bg-pink-500/25 text-pink-200 shadow-[0_0_15px_rgba(236,72,153,0.3)] ring-1 ring-pink-400'
                         : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <span className="text-lg">☄️</span>
+                    <span className="text-base">☄️</span>
                     <div className="text-left">
                       <div>星空防衛戰</div>
-                      <div className="text-[9px] font-normal text-slate-400">3D/2D 搶答突襲</div>
+                      <div className="text-[9px] font-normal text-slate-400">2~4人突襲戰</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGameMode('word-arena')}
+                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      gameMode === 'word-arena'
+                        ? 'border-amber-400 bg-amber-500/25 text-amber-200 shadow-[0_0_15px_rgba(251,191,36,0.35)] ring-1 ring-amber-300'
+                        : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-base">⚔️</span>
+                    <div className="text-left">
+                      <div>單字快打擂台</div>
+                      <div className="text-[9px] font-normal text-slate-400">1v1 連線快打</div>
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleSelectGameMode('memory')}
-                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                       gameMode === 'memory'
                         ? 'border-purple-500 bg-purple-500/25 text-purple-200 shadow-[0_0_15px_rgba(168,85,247,0.3)] ring-1 ring-purple-400'
                         : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
                     }`}
                   >
-                    <span className="text-lg">🃏</span>
+                    <span className="text-base">🃏</span>
                     <div className="text-left">
                       <div>星際翻牌</div>
-                      <div className="text-[9px] font-normal text-slate-400">功能道具牌對決</div>
+                      <div className="text-[9px] font-normal text-slate-400">籌備建置中</div>
                     </div>
                   </button>
                 </div>
               ) : (
                 <div className="p-2.5 rounded-xl border border-purple-500/30 bg-slate-900/80 flex items-center justify-between">
                   <span className="text-xs font-black text-slate-200 flex items-center gap-1.5">
-                    {gameMode === 'meteor' ? '☄️ 星空防衛戰 (3D/2D 搶答突襲)' : '🃏 星際記憶翻牌 (八大功能牌對決)'}
+                    {gameMode === 'meteor'
+                      ? '☄️ 星空防衛戰 (3D/2D 搶答突襲)'
+                      : gameMode === 'word-arena'
+                        ? '⚔️ 單字快打擂台 (1v1 雙機連線格鬥)'
+                        : '🃏 星際記憶翻牌 (八大功能牌對決)'}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-purple-300">
                     同步房主中
                   </span>
+                </div>
+              )}
+
+              {/* 單字快打擂台 1v1 專屬角色快速挑選 */}
+              {gameMode === 'word-arena' && (
+                <div className="mt-2 p-2 rounded-xl bg-amber-950/35 border border-amber-400/35">
+                  <div className="text-[10px] font-black text-amber-300 mb-1.5 flex items-center justify-between">
+                    <span>⚔️ 我的快打參賽角色 (雙機即時同步)</span>
+                    <span className="text-slate-300">
+                      對手：{PLAYABLE_FIGHTERS.find(f => f.id === opponentArenaFighterId)?.nameZh || '雲豹戰神'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {PLAYABLE_FIGHTERS.map((f) => {
+                      const active = myArenaFighterId === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => handleSelectArenaFighter(f.id)}
+                          className={`p-1 rounded-lg border text-center transition cursor-pointer flex flex-col items-center ${
+                            active
+                              ? 'border-amber-300 bg-amber-500/30 text-white'
+                              : 'border-white/10 bg-slate-900/70 text-slate-300 hover:border-white/30'
+                          }`}
+                        >
+                          <img src={f.poses.idle} alt={f.nameZh} className="w-8 h-8 object-contain" />
+                          <span className="text-[9px] font-black truncate w-full mt-0.5">{f.nameZh}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -2381,6 +2495,39 @@ export const BattleGame = ({
             返回擂台大廳
           </Button3D>
         </div>
+      </div>
+    );
+  }
+
+  // ── 畫面 4A：單字快打擂台 1v1 雙機連線對戰 ──
+  if (gameMode === 'word-arena') {
+    const opponent = players.find(p => p.deviceId !== myDeviceIdRef.current);
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950">
+        <WordArenaGame
+          words={words}
+          settings={{ ...settings, selectedUnits: battleUnitsRef.current }}
+          onlineSession={{
+            channel: channelRef.current,
+            myDeviceId: myDeviceIdRef.current,
+            myName: playerName.trim() || 'P1',
+            opponentName: opponent?.name || 'Rival',
+            myFighterId: myArenaFighterId,
+            opponentFighterId: opponentArenaFighterId,
+            incomingRef: arenaIncomingRef,
+            onMatchFinish: (didWin) => {
+              if (didWin) {
+                const book = battleUnitsRef.current[0]?.split('-')[0] || '1';
+                recordBattleWin({ book, name: playerName.trim() });
+                if (isLoggedIn && addCoins) addCoins(15);
+              } else if (isLoggedIn && addCoins) {
+                addCoins(5);
+              }
+            },
+            onLeave: handleLeaveRoom,
+          }}
+          onBack={handleLeaveRoom}
+        />
       </div>
     );
   }

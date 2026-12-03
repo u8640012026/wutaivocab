@@ -94,7 +94,8 @@ const GAME_SPOTLIGHT_ART = {
   'quiz-listening': '/assets/lobby/theme_quiz.jpg',
   'quiz-mixed': '/assets/lobby/theme_quiz.jpg',
   town: '/assets/town/town_map_panorama.webp',
-  battle: '/assets/lobby/theme_battle.jpg'
+  battle: '/assets/lobby/theme_battle.jpg',
+  'word-arena': '/assets/word-arena/stages/wutai_altar_bg.webp'
 };
 
 // ── 密室逃脫四大秘境手風琴定義 (調用第一室實景 WebP) ──
@@ -247,6 +248,7 @@ export const Lobby = ({
   const [memoryThemeId, setMemoryThemeId] = useState(() => localStorage.getItem('wutai_memory_card_theme') || 'noble_gold');
   const [showMemoryCodex, setShowMemoryCodex] = useState(false);
   const [swipeMode, setSwipeMode] = useState(() => localStorage.getItem('wutai_swipe_mode') || 'vocab');
+  const [wordArenaMode, setWordArenaMode] = useState(() => localStorage.getItem('wutai_word_arena_mode') || '1p');
   const [quizChoiceDirection, setQuizChoiceDirection] = useState(() => localStorage.getItem('wutai_quiz_choice_dir') || 'mixed');
   const [quizListeningSubMode, setQuizListeningSubMode] = useState(() => localStorage.getItem('wutai_quiz_listening_sub') || 'word');
   const [sentenceLevel, setSentenceLevel] = useState(() => {
@@ -357,7 +359,7 @@ export const Lobby = ({
       enTitle: 'SPEED & ARCADE',
       icon: Flame,
       bgImage: POSTER_SPEED,
-      tag: '4 款挑戰',
+      tag: '5 款挑戰',
       colorName: 'amber',
       titleGlow: 'bg-gradient-to-b from-yellow-100 via-amber-300 to-orange-500 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] drop-shadow-[0_0_18px_rgba(245,158,11,0.8)]',
       spineTextColor: 'text-amber-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]',
@@ -365,13 +367,14 @@ export const Lobby = ({
       activeRingClass: 'ring-amber-400/60 border-amber-300',
       tagBadge: 'bg-amber-950/80 text-amber-300 border-amber-400/50',
       plaqueBg: 'bg-amber-950/75 border-amber-400/40 shadow-amber-950/50',
-      summary: '熔岩競技 • 隕石突擊 • 閃電手速',
+      summary: '街機快打 • 熔岩競技 • 閃電手速',
       isDirectJump: false,
       games: [
         { id: 'mole', name: '單字打地鼠', iconComp: Zap, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '地穴手速' },
         { id: 'swipe', name: '極速是非滑牌', iconComp: Flame, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '30秒對決' },
         { id: 'meteor', name: '3D 隕石防衛戰', iconComp: Rocket, iconColor: 'text-amber-400', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '打字擊墜' },
-        { id: 'snake', name: '叢林神山貪蛇', iconComp: Zap, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '百步蛇' }
+        { id: 'snake', name: '叢林神山貪蛇', iconComp: Zap, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '百步蛇' },
+        { id: 'word-arena', name: '單字快打擂台', iconComp: Swords, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '1P/2P 快打' }
       ]
     },
     {
@@ -817,6 +820,11 @@ export const Lobby = ({
         localStorage.setItem('wutai_swipe_mode', swipeMode);
       } catch (e) {}
       onNavigate('swipe');
+    } else if (selectedGame === 'word-arena') {
+      try {
+        localStorage.setItem('wutai_word_arena_mode', wordArenaMode);
+      } catch (e) {}
+      onNavigate('word-arena', { mode: wordArenaMode });
     } else if (selectedGame === 'sentence') {
       const isAlphaSentence = Boolean(currentOptionData?.isAlpha || (settings.selectedUnits || []).includes('abc'));
       if (isAlphaSentence) {
@@ -1160,9 +1168,10 @@ export const Lobby = ({
                       {/* 展開底部：子遊戲按鈕 */}
                       <div className="w-full max-w-2xl mx-auto flex flex-col gap-1.5 shrink-0">
                         <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-                          {col.games?.map((g) => {
+                          {col.games?.map((g, gIdx) => {
                             const isGameActive = selectedGame === g.id;
                             const IconComp = g.iconComp;
+                            const isOddLast = col.games.length % 2 === 1 && gIdx === col.games.length - 1;
                             return (
                               <button
                                 key={g.id}
@@ -1171,7 +1180,7 @@ export const Lobby = ({
                                   e.stopPropagation();
                                   handleSelectGame(g.id);
                                 }}
-                                className={`px-3 py-2.5 sm:py-3 rounded-2xl border transition-all duration-200 cursor-pointer flex items-center justify-between gap-2 relative group active:scale-98 backdrop-blur-md shadow-lg ${
+                                className={`${isOddLast ? 'col-span-2 ' : ''}px-3 py-2.5 sm:py-3 rounded-2xl border transition-all duration-200 cursor-pointer flex items-center justify-between gap-2 relative group active:scale-98 backdrop-blur-md shadow-lg ${
                                   isGameActive
                                     ? 'bg-gradient-to-r from-amber-400 to-yellow-400 text-stone-950 border-amber-200 ring-4 ring-amber-300/80 font-black scale-102'
                                     : isDark
@@ -1976,7 +1985,7 @@ export const Lobby = ({
                     </div>
 
                     {/* ═══ 【第四層：玩法風格微調 (已預選推薦，告別遊戲內二次彈窗)】 ═══ */}
-                    {(selectedGame === 'snake' || selectedGame === 'swipe' || selectedGame === 'sentence' || selectedGame === 'quiz-choice' || selectedGame === 'quiz-listening' || selectedGame === 'escape') && (
+                    {(selectedGame === 'snake' || selectedGame === 'swipe' || selectedGame === 'word-arena' || selectedGame === 'sentence' || selectedGame === 'quiz-choice' || selectedGame === 'quiz-listening' || selectedGame === 'escape') && (
                       <div className={`w-full shrink-0 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1 rounded-xl border backdrop-blur-md animate-fadeIn ${
                         isDark ? 'bg-amber-950/40 border-amber-500/30 text-amber-200' : 'bg-amber-50/90 border-amber-300/80 text-amber-900'
                       }`}>
@@ -2129,6 +2138,33 @@ export const Lobby = ({
                                 }`}
                               >
                                 🔡 Aa 大小寫是非
+                              </button>
+                            </>
+                          )}
+
+                          {selectedGame === 'word-arena' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => { soundEngine.click(); setWordArenaMode('1p'); }}
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                                  wordArenaMode === '1p'
+                                    ? 'bg-rose-500 text-white shadow-sm font-extrabold ring-1 ring-rose-300'
+                                    : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                🔥 1P 挑戰三階神獸
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { soundEngine.click(); setWordArenaMode('2p'); }}
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                                  wordArenaMode === '2p'
+                                    ? 'bg-amber-500 text-stone-950 shadow-sm font-extrabold ring-1 ring-amber-300'
+                                    : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                ⚔️ 2P 同屏快打對戰
                               </button>
                             </>
                           )}
