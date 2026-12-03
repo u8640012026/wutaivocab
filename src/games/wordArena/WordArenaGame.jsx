@@ -1124,7 +1124,7 @@ export function WordArenaGame({
 
         {/* Bottom Quick Thumbnail Strip */}
         <div className="relative z-20 flex flex-col items-center gap-1 shrink-0">
-          <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 max-w-[172px] sm:max-w-[380px] md:max-w-none">
             {rosterList.map((f) => {
               const active = f.id === selectedId;
               return (
@@ -1136,7 +1136,7 @@ export function WordArenaGame({
                     onSelectId(f.id);
                   }}
                   title={isZh ? f.nameZh : f.nameEn}
-                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl border-2 p-0.5 transition-all cursor-pointer overflow-hidden backdrop-blur-sm ${
+                  className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 p-0.5 transition-all cursor-pointer overflow-hidden backdrop-blur-sm ${
                     active
                       ? isLeft
                         ? 'border-rose-400 bg-rose-500/35 scale-110 shadow-[0_0_16px_rgba(244,63,94,0.7)]'
@@ -1468,13 +1468,25 @@ export function WordArenaGame({
             <span>{t.wordArenaStartBtn}</span>
           </button>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-            <span>
-              {isZh ? '籌備擴充：' : 'Soon: '}
-              {ARENA_ROSTER.filter((r) => r.comingSoon)
-                .map((r) => (isZh ? r.nameZh.replace('（籌備中）', '') : r.nameEn.replace(' (Soon)', '')))
-                .join(' / ')}
-            </span>
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-bold text-slate-300">
+            {(() => {
+              const pending = ARENA_ROSTER.filter((r) => r.comingSoon);
+              if (pending.length === 0) {
+                return (
+                  <span className="text-amber-300">
+                    {isZh ? '⚔️ 霧臺 8 大勇士神獸全陣容就緒' : '⚔️ Full 8-Fighter Roster Ready'}
+                  </span>
+                );
+              }
+              return (
+                <span>
+                  {isZh ? '籌備擴充：' : 'Soon: '}
+                  {pending
+                    .map((r) => (isZh ? r.nameZh.replace('（籌備中）', '') : r.nameEn.replace(' (Soon)', '')))
+                    .join(' / ')}
+                </span>
+              );
+            })()}
           </div>
         </footer>
       </div>

@@ -71,6 +71,38 @@ const FIGHTER_SHEETS = [
     id: 'viper_priest',
     combatFile: 'viper_priest_combat.jpg',
     reactFile: 'viper_priest_react.jpg',
+    strictChromaFlood: true,
+    flopPoses: ['defeat'],
+    poseCrop: {
+      atk_heavy: {
+        topRatio: 0.505,
+        bottomRatio: 0.995,
+        leftRatio: 0.01,
+        rightRatio: 0.495,
+        keepLargestComponent: true,
+      },
+      atk_super: {
+        topRatio: 0.505,
+        bottomRatio: 0.995,
+        leftRatio: 0.462,
+        rightRatio: 0.995,
+        clearTopLeftCorner: { maxXRatio: 0.08, maxYRatio: 0.55 },
+      },
+      hit_light: {
+        topRatio: 0.01,
+        bottomRatio: 0.495,
+        leftRatio: 0.01,
+        rightRatio: 0.485,
+        keepLargestComponent: true,
+      },
+      victory: {
+        topRatio: 0.425,
+        bottomRatio: 0.995,
+        leftRatio: 0.01,
+        rightRatio: 0.49,
+        keepBottomHalfAnchor: true,
+      },
+    },
   },
 ];
 
@@ -86,9 +118,9 @@ const CELL_CANVAS_SIZE = 520;
 function isStrictChromaGreen(r, g, b) {
   const maxRB = Math.max(r, b);
   const diff = g - maxRB;
-  if (g >= 135 && diff >= 46) return true;
-  if (g >= 100 && diff >= 42 && r < 105 && b < 105) return true;
-  return false;
+  // Interior punch-out must only match true neon chroma green (#00FF00),
+  // preserving jade/emerald scales, belts, and glowing cyan energy effects.
+  return g >= 185 && r <= 95 && b <= 95 && diff >= 85;
 }
 
 function isChromaGreen(r, g, b) {
@@ -109,7 +141,7 @@ function isNearGreenEdge(r, g, b) {
  * chroma-green pockets (trapped between arms, spears, and slash arcs),
  * then apply edge despill + gentle alpha feathering + stray island cleanup.
  */
-function removeChromaGreenFlood(rgbaBuffer, width, height) {
+function removeChromaGreenFlood(rgbaBuffer, width, height, strictOnly = false) {
   const total = width * height;
   const visited = new Uint8Array(total);
   const bgMask = new Uint8Array(total);
@@ -123,7 +155,10 @@ function removeChromaGreenFlood(rgbaBuffer, width, height) {
     if (visited[idx]) return;
     visited[idx] = 1;
     const p = idx * 4;
-    if (isChromaGreen(rgbaBuffer[p], rgbaBuffer[p + 1], rgbaBuffer[p + 2])) {
+    const match = strictOnly
+      ? isStrictChromaGreen(rgbaBuffer[p], rgbaBuffer[p + 1], rgbaBuffer[p + 2])
+      : isChromaGreen(rgbaBuffer[p], rgbaBuffer[p + 1], rgbaBuffer[p + 2]);
+    if (match) {
       bgMask[idx] = 1;
       queue[tail++] = idx;
     }
@@ -399,7 +434,20 @@ async function processSheet(sheetPath, fighterOutDir, isCombatSheet, options = {
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    removeChromaGreenFlood(data, info.width, info.height);
+    if (customCrop?.clearTopLeftCorner) {
+      const maxX = Math.round(info.width * customCrop.clearTopLeftCorner.maxXRatio);
+      const maxY = Math.round(info.height * customCrop.clearTopLeftCorner.maxYRatio);
+      for (let y = 0; y < maxY; y += 1) {
+        for (let x = 0; x < maxX; x += 1) {
+          const p = (y * info.width + x) * 4;
+          data[p] = 0;
+          data[p + 1] = 255;
+          data[p + 2] = 0;
+          data[p + 3] = 0;
+        }
+      }
+    }
+    removeChromaGreenFlood(data, info.width, info.height, Boolean(options.strictChromaFlood));
     if (customCrop?.keepBottomHalfAnchor) {
       discardUpperEdgeFragments(data, info.width, info.height);
     }
