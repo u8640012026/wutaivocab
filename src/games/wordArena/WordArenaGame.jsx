@@ -267,7 +267,7 @@ export function WordArenaGame({
     }
 
     const jitter = 1 + (Math.random() * 2 - 1) * (aiCfg.jitterRatio ?? 0.16);
-    const dur = Math.max(680, Math.round(baseMs * jitter));
+    const dur = Math.max(aiCfg.minReactionMs ?? 900, Math.round(baseMs * jitter));
     const now = performance.now();
     matchRef.current.aiStartedAt = now;
     matchRef.current.aiDurationMs = dur;
