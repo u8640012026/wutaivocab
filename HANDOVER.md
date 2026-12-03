@@ -131,10 +131,14 @@
      - **1P 挑戰神獸**：採**最快通關秒數昇冪（`time ASC`、`> 1s`）、同秒數比剩餘血量降冪（`score DESC` 存 HP）**排名，僅勝出（`winnerSide === 'left'`）接通 `HonorSubmissionCard` 上榜（`LeaderboardView.jsx` 註冊 `word-arena` 顯示秒數與 `❤️ HP`）並依年級門檻核發宇宙金幣。
      - **2P 同屏對戰**：定位為純同樂友誼賽（無雙重登入，不計排行榜／不發金幣）。
      - **多人連線 1v1**：勝方寫入 `recordBattleWin` 並獲 `+15` 宇宙金幣（敗方 `+5` 鼓勵金幣）。
-  4. **待續美術擴充（因 13:24 觸發生圖 API 429 配額上限，預計 18:22 重置）**：
-     - 補繪 `leopard_god` 受擊／勝利／戰敗 4 格表（目前暫用其 4 張戰鬥高畫質立繪替代）。
-     - 預告之 4 位後續新角色（共 8 張表）：**魯凱女青年勇士（`rukai_maiden`）、飛鼠斥候（`squirrel_scout`，初階）、百步蛇祭司（`viper_priest`，中階）、台灣黑熊霸主（`bear_titan`，高階）**。
-     - 補繪霧臺大武山神殿擂台**星月夜間對戰背景**（`public/assets/word-arena/stages/wutai_altar_bg_night.webp`，目前實戰已先行預載 `ARENA_STAGE_BG_NIGHT` 路徑與 `isDark` 月夜氛圍濾鏡層）。
+  4. **第二波美術擴充與三階專屬戰場（✅ 2026-12-03 18:36 完成 6 名角色共 48 張透明立繪 ＋ 4 張日夜場景；於 18:33:56 遇 HTTP 429，約 23:23 重置）**：
+     - 已完工並上線：
+       - `leopard_god` 受擊／勝利／戰敗 4 格表全數補齊（全 8 動作）。
+       - 新增 **魯凱女青年勇士（`rukai_maiden`）** 與 **台灣黑熊霸主（`bear_titan`）** 完整 8 動作上線可玩。
+       - 新增 3 張戰場原畫 + 原生夜間祭壇：`stage_forest.webp`（初階：霧臺林間草地）、`stage_canyon.webp`（中階：大武巨岩古道，純岩石山嵐無靜止水體）、`wutai_altar_bg.webp` & `wutai_altar_bg_night.webp`（高階／2P／連線：霧臺神聖祭壇日夜雙版，移除日出改星空彎月石燈）。
+       - 實作 `ArenaFxCanvas` 60fps 舞台氛圍特效（落葉／螢火蟲／峽谷雲霧／夜間火把火星），以及「選角旋轉台全體同高 `1.0x`、僅 `1P` 打中高階神獸等比放大且嚴格防超屏截斷」。
+     - **待續最後 2 位預告角（待 23:23 配額重置後補齊，共 4 張表）**：
+       - **飛鼠斥候（`squirrel_scout`，初階）** 與 **百步蛇祭司（`viper_priest`，中階）**。
 
 **📌 2026-12-01 第三批定案待辦規格（已拆分 Batch 3A / 3B / 3C，供分別開全新空白對話接力施工）**
 > 以下為 Mark 已定案之第三批規格。為節省每週額度，請分別於**全新空白對話**指定執行 `Batch 3A`、`Batch 3B` 或 `Batch 3C`（3A／3B 可用一般或中階模型，僅 3C 涉及資料庫與防作弊時建議切高階模型）；每批完成皆須通過 `npm run lint`、`npm run build`、`test_town_3d_contract.mjs` 與 `smoke_test.mjs` 後推送 `origin/main`。未來國際新城市（巴黎／雪梨／巴塞隆納）留待第四批之後再導入 `.glb`。

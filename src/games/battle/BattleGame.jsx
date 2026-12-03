@@ -2197,7 +2197,7 @@ export const BattleGame = ({
                       對手：{PLAYABLE_FIGHTERS.find(f => f.id === opponentArenaFighterId)?.nameZh || '雲豹戰神'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                     {PLAYABLE_FIGHTERS.map((f) => {
                       const active = myArenaFighterId === f.id;
                       return (
@@ -2211,7 +2211,7 @@ export const BattleGame = ({
                               : 'border-white/10 bg-slate-900/70 text-slate-300 hover:border-white/30'
                           }`}
                         >
-                          <img src={f.poses.idle} alt={f.nameZh} className="w-8 h-8 object-contain" />
+                          <img src={f.poses.idle} alt={f.nameZh} className="w-7 h-7 object-contain" />
                           <span className="text-[9px] font-black truncate w-full mt-0.5">{f.nameZh}</span>
                         </button>
                       );

@@ -7,6 +7,13 @@ const RAW_DIR = path.join(ROOT, 'tmp', 'word_arena_raw');
 const OUT_FIGHTERS_DIR = path.join(ROOT, 'public', 'assets', 'word-arena', 'fighters');
 const OUT_STAGES_DIR = path.join(ROOT, 'public', 'assets', 'word-arena', 'stages');
 
+const STAGE_FILES = [
+  { raw: 'wutai_altar_bg.jpg', out: 'wutai_altar_bg.webp' },
+  { raw: 'wutai_altar_bg_night.jpg', out: 'wutai_altar_bg_night.webp' },
+  { raw: 'stage_forest.jpg', out: 'stage_forest.webp' },
+  { raw: 'stage_canyon.jpg', out: 'stage_canyon.webp' },
+];
+
 const FIGHTER_SHEETS = [
   {
     id: 'rukai_warrior',
@@ -27,6 +34,43 @@ const FIGHTER_SHEETS = [
     id: 'leopard_god',
     combatFile: 'leopard_god_combat.jpg',
     reactFile: 'leopard_god_react.jpg',
+  },
+  {
+    id: 'rukai_maiden',
+    combatFile: 'rukai_maiden_combat.jpg',
+    reactFile: 'rukai_maiden_react.jpg',
+    flopPoses: ['defeat'],
+    poseCrop: {
+      hit_light: {
+        topRatio: 0.01,
+        bottomRatio: 0.495,
+        leftRatio: 0.01,
+        rightRatio: 0.49,
+        keepLargestComponent: true,
+      },
+      victory: {
+        topRatio: 0.425,
+        bottomRatio: 0.995,
+        leftRatio: 0.01,
+        rightRatio: 0.49,
+        keepBottomHalfAnchor: true,
+      },
+    },
+  },
+  {
+    id: 'bear_titan',
+    combatFile: 'bear_titan_combat.jpg',
+    reactFile: 'bear_titan_react.jpg',
+  },
+  {
+    id: 'squirrel_scout',
+    combatFile: 'squirrel_scout_combat.jpg',
+    reactFile: 'squirrel_scout_react.jpg',
+  },
+  {
+    id: 'viper_priest',
+    combatFile: 'viper_priest_combat.jpg',
+    reactFile: 'viper_priest_react.jpg',
   },
 ];
 
@@ -229,21 +273,120 @@ function findBoundingBox(rgbaBuffer, width, height) {
   };
 }
 
-async function processSheet(sheetPath, fighterOutDir, isCombatSheet) {
+function discardUpperEdgeFragments(rgbaBuffer, width, height) {
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const cutoffY = Math.round(height * 0.48);
+
+  for (let i = 0; i < total; i++) {
+    if (rgbaBuffer[i * 4 + 3] === 0 || visited[i]) continue;
+    const comp = [];
+    const q = [i];
+    visited[i] = 1;
+    let maxY = 0;
+    let qh = 0;
+    while (qh < q.length) {
+      const cur = q[qh++];
+      comp.push(cur);
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      if (cy > maxY) maxY = cy;
+      if (cx > 0 && !visited[cur - 1] && rgbaBuffer[(cur - 1) * 4 + 3] > 0) {
+        visited[cur - 1] = 1;
+        q.push(cur - 1);
+      }
+      if (cx + 1 < width && !visited[cur + 1] && rgbaBuffer[(cur + 1) * 4 + 3] > 0) {
+        visited[cur + 1] = 1;
+        q.push(cur + 1);
+      }
+      if (cy > 0 && !visited[cur - width] && rgbaBuffer[(cur - width) * 4 + 3] > 0) {
+        visited[cur - width] = 1;
+        q.push(cur - width);
+      }
+      if (cy + 1 < height && !visited[cur + width] && rgbaBuffer[(cur + width) * 4 + 3] > 0) {
+        visited[cur + width] = 1;
+        q.push(cur + width);
+      }
+    }
+    if (maxY < cutoffY) {
+      for (const idx of comp) {
+        rgbaBuffer[idx * 4 + 3] = 0;
+      }
+    }
+  }
+}
+
+function keepOnlyLargestComponent(rgbaBuffer, width, height) {
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const comps = [];
+
+  for (let i = 0; i < total; i++) {
+    if (rgbaBuffer[i * 4 + 3] === 0 || visited[i]) continue;
+    const comp = [];
+    const q = [i];
+    visited[i] = 1;
+    let qh = 0;
+    while (qh < q.length) {
+      const cur = q[qh++];
+      comp.push(cur);
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      if (cx > 0 && !visited[cur - 1] && rgbaBuffer[(cur - 1) * 4 + 3] > 0) {
+        visited[cur - 1] = 1;
+        q.push(cur - 1);
+      }
+      if (cx + 1 < width && !visited[cur + 1] && rgbaBuffer[(cur + 1) * 4 + 3] > 0) {
+        visited[cur + 1] = 1;
+        q.push(cur + 1);
+      }
+      if (cy > 0 && !visited[cur - width] && rgbaBuffer[(cur - width) * 4 + 3] > 0) {
+        visited[cur - width] = 1;
+        q.push(cur - width);
+      }
+      if (cy + 1 < height && !visited[cur + width] && rgbaBuffer[(cur + width) * 4 + 3] > 0) {
+        visited[cur + width] = 1;
+        q.push(cur + width);
+      }
+    }
+    comps.push(comp);
+  }
+
+  if (comps.length <= 1) return;
+  comps.sort((a, b) => b.length - a.length);
+  for (let c = 1; c < comps.length; c++) {
+    for (const idx of comps[c]) {
+      rgbaBuffer[idx * 4 + 3] = 0;
+    }
+  }
+}
+
+async function processSheet(sheetPath, fighterOutDir, isCombatSheet, options = {}) {
   const meta = await sharp(sheetPath).metadata();
   const halfW = Math.floor(meta.width / 2);
   const halfH = Math.floor(meta.height / 2);
   const insetX = Math.round(halfW * 0.015);
   const insetY = Math.round(halfH * 0.015);
+  const flopSet = new Set(options.flopPoses || []);
+  const poseCropMap = options.poseCrop || {};
 
   const outputs = [];
 
   for (const q of QUADRANTS) {
     const poseName = isCombatSheet ? q.combatPose : q.reactPose;
-    const extractLeft = q.col * halfW + insetX;
-    const extractTop = q.row * halfH + insetY;
-    const extractWidth = halfW - insetX * 2;
-    const extractHeight = halfH - insetY * 2;
+    const customCrop = poseCropMap[poseName];
+    const extractLeft = customCrop
+      ? Math.max(0, Math.round(customCrop.leftRatio * meta.width))
+      : q.col * halfW + insetX;
+    const extractTop = customCrop
+      ? Math.max(0, Math.round(customCrop.topRatio * meta.height))
+      : q.row * halfH + insetY;
+    const extractWidth = customCrop
+      ? Math.min(meta.width - extractLeft, Math.round((customCrop.rightRatio - customCrop.leftRatio) * meta.width))
+      : halfW - insetX * 2;
+    const extractHeight = customCrop
+      ? Math.min(meta.height - extractTop, Math.round((customCrop.bottomRatio - customCrop.topRatio) * meta.height))
+      : halfH - insetY * 2;
 
     const { data, info } = await sharp(sheetPath)
       .extract({
@@ -257,6 +400,12 @@ async function processSheet(sheetPath, fighterOutDir, isCombatSheet) {
       .toBuffer({ resolveWithObject: true });
 
     removeChromaGreenFlood(data, info.width, info.height);
+    if (customCrop?.keepBottomHalfAnchor) {
+      discardUpperEdgeFragments(data, info.width, info.height);
+    }
+    if (customCrop?.keepLargestComponent) {
+      keepOnlyLargestComponent(data, info.width, info.height);
+    }
     const bbox = findBoundingBox(data, info.width, info.height);
     if (!bbox) {
       throw new Error(`Empty bounding box for ${sheetPath} (${poseName})`);
@@ -275,10 +424,11 @@ async function processSheet(sheetPath, fighterOutDir, isCombatSheet) {
     const resizedW = Math.max(1, Math.round(bbox.width * scale));
     const resizedH = Math.max(1, Math.round(bbox.height * scale));
 
-    const resizedBuf = await sharp(croppedBuf)
-      .resize(resizedW, resizedH, { fit: 'fill' })
-      .png()
-      .toBuffer();
+    let posePipeline = sharp(croppedBuf).resize(resizedW, resizedH, { fit: 'fill' });
+    if (flopSet.has(poseName)) {
+      posePipeline = posePipeline.flop();
+    }
+    const resizedBuf = await posePipeline.png().toBuffer();
 
     const compositeLeft = Math.round((CELL_CANVAS_SIZE - resizedW) / 2);
     const compositeTop = Math.max(8, CELL_CANVAS_SIZE - resizedH - 10);
@@ -303,11 +453,11 @@ async function processSheet(sheetPath, fighterOutDir, isCombatSheet) {
 }
 
 async function buildContactSheet(allPoses) {
-  // 4 fighters x 8 poses = 32 cells on dark checkerboard-like slate background
+  // All processed fighters x 8 poses on dark checkerboard-like slate background
   const thumbW = 160;
   const thumbH = 160;
   const cols = 8;
-  const rows = 4;
+  const rows = Math.max(1, allPoses.length);
   const composites = [];
 
   for (let r = 0; r < allPoses.length; r++) {
@@ -345,26 +495,42 @@ async function main() {
   await fs.mkdir(OUT_FIGHTERS_DIR, { recursive: true });
   await fs.mkdir(OUT_STAGES_DIR, { recursive: true });
 
-  // Process stage background
-  const bgInput = path.join(RAW_DIR, 'wutai_altar_bg.jpg');
-  const bgOut = path.join(OUT_STAGES_DIR, 'wutai_altar_bg.webp');
-  await sharp(bgInput)
-    .resize(1280, 720, { fit: 'cover' })
-    .webp({ quality: 90 })
-    .toFile(bgOut);
-  console.log(`Stage saved: ${bgOut}`);
+  // Process available stage backgrounds
+  for (const stage of STAGE_FILES) {
+    const bgInput = path.join(RAW_DIR, stage.raw);
+    try {
+      await fs.access(bgInput);
+    } catch {
+      console.log(`Stage skipped (not present yet): ${stage.raw}`);
+      continue;
+    }
+    const bgOut = path.join(OUT_STAGES_DIR, stage.out);
+    await sharp(bgInput)
+      .resize(1280, 720, { fit: 'cover' })
+      .webp({ quality: 90 })
+      .toFile(bgOut);
+    console.log(`Stage saved: ${bgOut}`);
+  }
 
   const allFighterPoses = [];
   for (const fighter of FIGHTER_SHEETS) {
+    const combatPath = path.join(RAW_DIR, fighter.combatFile);
+    try {
+      await fs.access(combatPath);
+    } catch {
+      console.log(`Fighter skipped (combat sheet not present yet): ${fighter.id}`);
+      continue;
+    }
+
     const outDir = path.join(OUT_FIGHTERS_DIR, fighter.id);
     await fs.mkdir(outDir, { recursive: true });
 
-    const combatPoses = await processSheet(path.join(RAW_DIR, fighter.combatFile), outDir, true);
+    const combatPoses = await processSheet(combatPath, outDir, true, fighter);
     const reactPath = path.join(RAW_DIR, fighter.reactFile);
     let reactPoses = [];
     try {
       await fs.access(reactPath);
-      reactPoses = await processSheet(reactPath, outDir, false);
+      reactPoses = await processSheet(reactPath, outDir, false, fighter);
     } catch {
       const idleSrc = path.join(outDir, 'idle.webp');
       const superSrc = path.join(outDir, 'atk_super.webp');

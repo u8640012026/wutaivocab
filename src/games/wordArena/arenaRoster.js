@@ -15,8 +15,43 @@ export const ARENA_DAMAGE = {
 export const ARENA_WRONG_STUN_MS = 800;
 
 export const ARENA_STAGE_BG = '/assets/word-arena/stages/wutai_altar_bg.webp';
-// Reserved for dedicated Nano Banana night stage asset (generated post-18:22 quota reset)
 export const ARENA_STAGE_BG_NIGHT = '/assets/word-arena/stages/wutai_altar_bg_night.webp';
+
+export const ARENA_STAGES = {
+  forest: {
+    id: 'forest',
+    nameZh: '霧臺林間草地',
+    nameEn: 'Wutai Forest Glade',
+    bgDay: '/assets/word-arena/stages/stage_forest.webp',
+    bgNight: '/assets/word-arena/stages/stage_forest.webp',
+    hasNativeNight: false,
+  },
+  canyon: {
+    id: 'canyon',
+    nameZh: '大武巨岩古道',
+    nameEn: 'Dawu Slate Canyon',
+    bgDay: '/assets/word-arena/stages/stage_canyon.webp',
+    bgNight: '/assets/word-arena/stages/stage_canyon.webp',
+    hasNativeNight: false,
+  },
+  altar: {
+    id: 'altar',
+    nameZh: '霧臺神聖祭壇',
+    nameEn: 'Wutai Sacred Altar',
+    bgDay: ARENA_STAGE_BG,
+    bgNight: ARENA_STAGE_BG_NIGHT,
+    hasNativeNight: true,
+  },
+};
+
+export const getArenaStageForMatch = ({ matchMode, isOnline, rightFighter }) => {
+  if (!isOnline && matchMode === '1p') {
+    if (rightFighter?.tier === 'easy') return ARENA_STAGES.forest;
+    if (rightFighter?.tier === 'medium') return ARENA_STAGES.canyon;
+    return ARENA_STAGES.altar;
+  }
+  return ARENA_STAGES.altar;
+};
 
 const buildPoseMap = (id) => ({
   idle: `/assets/word-arena/fighters/${id}/idle.webp`,
@@ -63,7 +98,7 @@ export const ARENA_ROSTER = [
     titleEn: 'Tier 1 Forest Guardian',
     tierLabelZh: '初階神獸',
     tierLabelEn: 'Easy · 50% / 5s',
-    scale: 0.96,
+    scale: 1.0,
     accentHex: '#10b981',
     glowHex: '#34d399',
     badgeClass: 'from-emerald-500 to-teal-500',
@@ -86,7 +121,7 @@ export const ARENA_ROSTER = [
     titleEn: 'Tier 2 Iron Tusk',
     tierLabelZh: '中階神獸',
     tierLabelEn: 'Normal · 20% / 3s',
-    scale: 1.15,
+    scale: 1.14,
     accentHex: '#f97316',
     glowHex: '#fbbf24',
     badgeClass: 'from-orange-500 to-amber-600',
@@ -109,7 +144,7 @@ export const ARENA_ROSTER = [
     titleEn: 'Tier 3 Apex Boss',
     tierLabelZh: '魔王神獸',
     tierLabelEn: 'Boss · 5% / 1s',
-    scale: 1.32,
+    scale: 1.22,
     accentHex: '#8b5cf6',
     glowHex: '#f59e0b',
     badgeClass: 'from-purple-600 to-amber-500',
@@ -126,12 +161,12 @@ export const ARENA_ROSTER = [
     id: 'rukai_maiden',
     role: 'hero',
     tier: 'hero',
-    nameZh: '魯凱女勇士（籌備中）',
-    nameEn: 'Rukai Maiden (Soon)',
-    titleZh: '預告角色',
-    titleEn: 'Coming Soon',
-    tierLabelZh: '即將登場',
-    tierLabelEn: 'Coming Soon',
+    nameZh: '魯凱女青年勇士',
+    nameEn: 'Rukai Lily Lancer',
+    titleZh: '百合琉璃女戰士',
+    titleEn: 'Lily & Bead Lancer',
+    tierLabelZh: '部落勇士',
+    tierLabelEn: 'Tribal Hero',
     scale: 1.0,
     accentHex: '#ec4899',
     glowHex: '#f472b6',
@@ -142,8 +177,8 @@ export const ARENA_ROSTER = [
       super: { zh: '聖山星火矢', en: 'Starfire Lance' },
     },
     ai: { errorRate: 0.25, reactionMs: 3200, jitterRatio: 0.18 },
-    poses: buildPoseMap('rukai_warrior'),
-    comingSoon: true,
+    poses: buildPoseMap('rukai_maiden'),
+    comingSoon: false,
   },
   {
     id: 'squirrel_scout',
@@ -195,13 +230,13 @@ export const ARENA_ROSTER = [
     id: 'bear_titan',
     role: 'beast',
     tier: 'hard',
-    nameZh: '台灣黑熊霸主（籌備中）',
-    nameEn: 'Formosan Bear (Soon)',
-    titleZh: '高階魔王神獸',
-    titleEn: 'Coming Soon',
-    tierLabelZh: '即將登場',
-    tierLabelEn: 'Coming Soon',
-    scale: 1.38,
+    nameZh: '台灣黑熊霸主',
+    nameEn: 'Formosan Bear Titan',
+    titleZh: '大武山月紋巨熊',
+    titleEn: 'Crescent Mountain Titan',
+    tierLabelZh: '魔王神獸',
+    tierLabelEn: 'Boss · 5% / 1s',
+    scale: 1.26,
     accentHex: '#eab308',
     glowHex: '#fde047',
     badgeClass: 'from-yellow-600 to-amber-500',
@@ -211,8 +246,8 @@ export const ARENA_ROSTER = [
       super: { zh: '金月轟天掌', en: 'Moonburst Slam' },
     },
     ai: { errorRate: 0.05, reactionMs: 1000, jitterRatio: 0.18 },
-    poses: buildPoseMap('leopard_god'),
-    comingSoon: true,
+    poses: buildPoseMap('bear_titan'),
+    comingSoon: false,
   },
 ];
 

@@ -33,11 +33,11 @@ import {
   ARENA_DAMAGE,
   ARENA_MAX_HP,
   ARENA_ROSTER,
-  ARENA_STAGE_BG,
   ARENA_WRONG_STUN_MS,
   COMBO_MILESTONES,
   PLAYABLE_BEASTS,
   PLAYABLE_FIGHTERS,
+  getArenaStageForMatch,
   getFighterById,
 } from './arenaRoster';
 import {
@@ -133,6 +133,14 @@ export function WordArenaGame({
 
   const leftFighter = useMemo(() => getFighterById(leftFighterId), [leftFighterId]);
   const rightFighter = useMemo(() => getFighterById(rightFighterId), [rightFighterId]);
+
+  const activeStage = useMemo(
+    () => getArenaStageForMatch({ matchMode, isOnline, rightFighter }),
+    [isOnline, matchMode, rightFighter]
+  );
+  const stageBgSrc = isDark && activeStage.hasNativeNight ? activeStage.bgNight : activeStage.bgDay;
+  const needsCssNightFilter = isDark && !activeStage.hasNativeNight;
+  const ambientTheme = `${activeStage.id}-${isDark ? 'night' : 'day'}`;
 
   // ── Battle State & Refs ──
   const [leftState, setLeftState] = useState(() => createSideState(null));
@@ -893,10 +901,18 @@ export function WordArenaGame({
     return { tx: 0, ty: 0, scaleMod: 1 };
   };
 
+  const getBattleFighterScale = (side, fighter) => {
+    if (matchMode === '1p' && !isOnline && side === 'right') {
+      return Math.min(fighter.scale || 1, 1.26);
+    }
+    return 1.0;
+  };
+
   const getFighterAnimStyle = (side, state, fighter) => {
     const isLeft = side === 'left';
     const { tx, ty, scaleMod } = getDashVector(side, state.dashPhase);
-    const baseScale = fighter.scale * scaleMod;
+    const battleScale = getBattleFighterScale(side, fighter);
+    const baseScale = Math.min(battleScale * scaleMod, 1.3);
     return {
       opacity: state.hitFlash ? 0.82 : 1,
       transform: `translate3d(${tx}px, ${ty}px, 0) scaleX(${isLeft ? baseScale : -baseScale}) scaleY(${baseScale})`,
@@ -914,7 +930,7 @@ export function WordArenaGame({
     }
     const isLeft = side === 'left';
     const { tx, scaleMod } = getDashVector(side, state.dashPhase);
-    const baseScale = fighter.scale * scaleMod;
+    const baseScale = Math.min(getBattleFighterScale(side, fighter) * scaleMod, 1.3);
     const poseSrc = fighter.poses[state.pose] || fighter.poses.idle;
     const trails = [
       { factor: 0.35, opacity: 0.24 },
@@ -1039,12 +1055,12 @@ export function WordArenaGame({
             <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
 
-          {/* Character Model on Pedestal (Grounded Breathing, Mirrored on Right) */}
+          {/* Character Model on Pedestal (Uniform Height 1.0x on Setup, Mirrored on Right) */}
           <div className="relative z-20 mb-5 sm:mb-7 w-40 h-[32vh] min-h-[175px] max-h-[280px] sm:w-60 sm:h-[40vh] sm:max-h-[340px] md:w-68 md:h-[43vh] md:max-h-[365px] flex items-end justify-center pointer-events-none">
             <div key={fighter.id} className="h-full w-auto flex items-end justify-center animate-arena-summon">
               <div
                 style={{
-                  transform: `scaleX(${isLeft ? fighter.scale : -fighter.scale}) scaleY(${fighter.scale})`,
+                  transform: `scaleX(${isLeft ? 1 : -1}) scaleY(1)`,
                   filter: `drop-shadow(0 0 18px ${fighter.glowHex}88) drop-shadow(0 12px 16px rgba(0,0,0,0.8))`,
                 }}
                 className="h-full w-auto flex items-end justify-center origin-bottom"
@@ -1103,21 +1119,25 @@ export function WordArenaGame({
 
     return (
       <div className="fixed inset-0 z-[50] h-[100dvh] w-screen bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
-        {/* Full-bleed Wutai Altar Arena Background */}
+        {/* Full-bleed Tier/Theme Stage Background */}
         <img
-          src={ARENA_STAGE_BG}
-          alt="Wutai Altar Arena"
+          src={stageBgSrc}
+          alt={isZh ? activeStage.nameZh : activeStage.nameEn}
           className={`absolute inset-0 w-full h-full object-cover object-bottom transition-all duration-500 ${
-            isDark ? 'brightness-[0.82] contrast-[1.08]' : 'brightness-[0.95]'
+            needsCssNightFilter
+              ? 'brightness-[0.65] contrast-[1.12] saturate-[0.88] hue-rotate-[-10deg]'
+              : 'brightness-[0.95]'
           }`}
         />
         <div
           className={`absolute inset-0 pointer-events-none ${
             isDark
-              ? 'bg-gradient-to-b from-slate-950/80 via-slate-950/20 to-slate-950/85'
-              : 'bg-gradient-to-b from-slate-950/65 via-transparent to-slate-950/80'
+              ? 'bg-gradient-to-b from-slate-950/70 via-slate-950/15 to-slate-950/85'
+              : 'bg-gradient-to-b from-slate-950/60 via-transparent to-slate-950/80'
           }`}
         />
+        {/* Live Ambient Stage Particles (Leaves / Fireflies / Mist / Embers) */}
+        <ArenaFxCanvas ambientTheme={ambientTheme} />
 
         {/* Compact Top Bar */}
         <header className="relative z-30 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-2 bg-slate-950/55 backdrop-blur-md border-b border-white/10 shrink-0">
@@ -1388,6 +1408,9 @@ export function WordArenaGame({
         {/* Bottom Fight Launch Bar */}
         <footer className="relative z-30 shrink-0 px-3 sm:px-6 py-2.5 sm:py-3 bg-slate-950/75 backdrop-blur-md border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="hidden md:flex items-center gap-2 text-xs font-bold text-slate-300">
+            <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200">
+              {isZh ? activeStage.nameZh : activeStage.nameEn}
+            </span>
             <span className="px-2 py-0.5 rounded-lg bg-white/10 text-amber-300">2 · 5 · 8 COMBO</span>
             <span>{isZh ? '輕刺 -160 · 衝刺斬 -340 · 全屏大招 -620' : 'Jab -160 · Slash -340 · Super -620'}</span>
           </div>
@@ -1618,19 +1641,21 @@ export function WordArenaGame({
       <div
         className={`relative flex-1 min-h-[280px] overflow-hidden transition-transform duration-100 ${shakeClass}`}
       >
-        {/* Stage Background (Day / Moonlit Night Atmosphere) */}
+        {/* Stage Background (Dynamic per Tier + Native Night Altar / Moonlit Grading) */}
         <img
-          src={ARENA_STAGE_BG}
-          alt="Wutai Altar Arena"
+          src={stageBgSrc}
+          alt={isZh ? activeStage.nameZh : activeStage.nameEn}
           className={`absolute inset-0 w-full h-full object-cover object-bottom transition-all duration-500 ${
-            isDark ? 'brightness-[0.62] contrast-[1.14] saturate-[0.88] hue-rotate-[-12deg]' : 'brightness-[0.98]'
+            needsCssNightFilter
+              ? 'brightness-[0.62] contrast-[1.14] saturate-[0.88] hue-rotate-[-12deg]'
+              : 'brightness-[0.98]'
           }`}
         />
         <div
           className={`absolute inset-0 pointer-events-none ${
             isDark
-              ? 'bg-gradient-to-b from-indigo-950/75 via-slate-950/25 to-slate-950/85'
-              : 'bg-gradient-to-b from-black/55 via-transparent to-black/70'
+              ? 'bg-gradient-to-b from-indigo-950/60 via-transparent to-slate-950/80'
+              : 'bg-gradient-to-b from-black/50 via-transparent to-black/70'
           }`}
         />
 
@@ -1701,8 +1726,8 @@ export function WordArenaGame({
                 {leftState.bannerText}
               </div>
             )}
-            <div className="w-44 h-[35vh] min-h-[195px] max-h-[300px] sm:w-64 sm:h-[42vh] sm:max-h-[360px] md:w-72 md:h-[45vh] md:max-h-[385px] flex items-end justify-center relative">
-              <div className="absolute bottom-1 w-36 sm:w-52 md:w-60 h-6 rounded-full bg-black/55 blur-sm" />
+            <div className="w-40 h-[28vh] min-h-[155px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+              <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('left', leftState, leftFighter)}
               <div
                 key={`left-${matchRoundKey}-${leftFighter.id}`}
@@ -1722,11 +1747,14 @@ export function WordArenaGame({
             </div>
           </div>
 
-          {/* Right Fighter (Mirrored to Face Left) */}
+          {/* Right Fighter (Mirrored to Face Left; Larger Boss Scale in 1P Within Safe Viewport Bounds) */}
           <div className="relative flex flex-col items-center">
             {rightState.bannerText && (
               <div
-                className={`mb-2 px-3 py-1 rounded-full text-xs sm:text-sm font-black italic shadow-lg whitespace-nowrap animate-bounce ${
+                style={{
+                  marginBottom: `${Math.round(Math.max(0, getBattleFighterScale('right', rightFighter) - 1) * 260) + 8}px`,
+                }}
+                className={`relative z-20 px-3 py-1 rounded-full text-xs sm:text-sm font-black italic shadow-lg whitespace-nowrap animate-bounce ${
                   rightState.bannerTone === 'miss'
                     ? 'bg-rose-600 text-white'
                     : rightState.bannerTone === 'super'
@@ -1737,8 +1765,8 @@ export function WordArenaGame({
                 {rightState.bannerText}
               </div>
             )}
-            <div className="w-44 h-[35vh] min-h-[195px] max-h-[300px] sm:w-64 sm:h-[42vh] sm:max-h-[360px] md:w-72 md:h-[45vh] md:max-h-[385px] flex items-end justify-center relative">
-              <div className="absolute bottom-1 w-36 sm:w-52 md:w-60 h-6 rounded-full bg-black/55 blur-sm" />
+            <div className="w-40 h-[28vh] min-h-[155px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+              <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('right', rightState, rightFighter)}
               <div
                 key={`right-${matchRoundKey}-${rightFighter.id}`}
@@ -1759,8 +1787,8 @@ export function WordArenaGame({
           </div>
         </div>
 
-        {/* 2D Canvas FX Overlay */}
-        <ArenaFxCanvas ref={fxRef} />
+        {/* 2D Canvas FX Overlay (Combat Impacts + Live Ambient Atmosphere) */}
+        <ArenaFxCanvas ref={fxRef} ambientTheme={ambientTheme} />
 
         {/* Round 1 / FIGHT! / K.O.! Overlay */}
         {(roundBanner || phase === 'ko') && (

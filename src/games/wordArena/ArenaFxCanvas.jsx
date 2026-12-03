@@ -10,10 +10,137 @@ const SIDE_X = {
 
 const FIGHTER_Y = 440;
 
-export const ArenaFxCanvas = forwardRef(function ArenaFxCanvas(_, ref) {
+const buildAmbientParticles = (theme) => {
+  const particles = [];
+  if (theme === 'forest-day') {
+    for (let i = 0; i < 16; i += 1) {
+      particles.push({
+        kind: 'leaf',
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * LOGICAL_H * 0.85,
+        vx: 0.45 + Math.random() * 0.65,
+        vy: 0.35 + Math.random() * 0.45,
+        size: 5 + Math.random() * 5,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.04,
+        phase: Math.random() * Math.PI * 2,
+        color: i % 3 === 0 ? '#bef264' : '#4ade80',
+        alpha: 0.38 + Math.random() * 0.25,
+      });
+    }
+    for (let i = 0; i < 14; i += 1) {
+      particles.push({
+        kind: 'mote',
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * LOGICAL_H * 0.8,
+        vx: 0.15 + Math.random() * 0.25,
+        vy: -0.15 - Math.random() * 0.2,
+        size: 2.2 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        color: '#fef08a',
+        alpha: 0.28 + Math.random() * 0.28,
+      });
+    }
+    return particles;
+  }
+
+  if (theme === 'forest-night') {
+    for (let i = 0; i < 24; i += 1) {
+      particles.push({
+        kind: 'firefly',
+        x: Math.random() * LOGICAL_W,
+        y: 120 + Math.random() * (LOGICAL_H - 180),
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: (Math.random() - 0.5) * 0.35,
+        size: 3 + Math.random() * 3,
+        phase: Math.random() * Math.PI * 2,
+        color: i % 2 === 0 ? '#bef264' : '#fde047',
+        alpha: 0.55 + Math.random() * 0.35,
+      });
+    }
+    return particles;
+  }
+
+  if (theme === 'canyon-day' || theme === 'canyon-night') {
+    const isNightCanyon = theme === 'canyon-night';
+    for (let i = 0; i < 7; i += 1) {
+      particles.push({
+        kind: 'mist',
+        x: Math.random() * LOGICAL_W,
+        y: 230 + Math.random() * 230,
+        vx: 0.22 + Math.random() * 0.28,
+        w: 220 + Math.random() * 240,
+        h: 28 + Math.random() * 34,
+        phase: Math.random() * Math.PI * 2,
+        color: isNightCanyon ? 'rgba(148, 163, 184, 0.14)' : 'rgba(255, 251, 235, 0.16)',
+      });
+    }
+    for (let i = 0; i < 16; i += 1) {
+      particles.push({
+        kind: 'mote',
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * LOGICAL_H * 0.85,
+        vx: 0.35 + Math.random() * 0.45,
+        vy: (Math.random() - 0.5) * 0.22,
+        size: 2 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
+        color: isNightCanyon ? '#cbd5e1' : '#fed7aa',
+        alpha: 0.24 + Math.random() * 0.22,
+      });
+    }
+    return particles;
+  }
+
+  if (theme === 'altar-night') {
+    for (let i = 0; i < 24; i += 1) {
+      particles.push({
+        kind: 'ember',
+        x: Math.random() * LOGICAL_W,
+        y: 120 + Math.random() * (LOGICAL_H - 120),
+        vx: (Math.random() - 0.5) * 0.35,
+        vy: -(0.45 + Math.random() * 0.75),
+        size: 2.2 + Math.random() * 3.2,
+        phase: Math.random() * Math.PI * 2,
+        color: i % 3 === 0 ? '#fde047' : i % 2 === 0 ? '#fb923c' : '#f97316',
+        alpha: 0.45 + Math.random() * 0.4,
+      });
+    }
+    return particles;
+  }
+
+  // Default: 'altar-day' drifting golden sunlight motes
+  for (let i = 0; i < 20; i += 1) {
+    particles.push({
+      kind: 'mote',
+      x: Math.random() * LOGICAL_W,
+      y: Math.random() * LOGICAL_H * 0.88,
+      vx: (Math.random() - 0.5) * 0.25,
+      vy: -(0.22 + Math.random() * 0.35),
+      size: 2.2 + Math.random() * 2.8,
+      phase: Math.random() * Math.PI * 2,
+      color: '#fde68a',
+      alpha: 0.26 + Math.random() * 0.28,
+    });
+  }
+  return particles;
+};
+
+export const ArenaFxCanvas = forwardRef(function ArenaFxCanvas(
+  { ambientTheme = 'altar-day' },
+  ref
+) {
   const canvasRef = useRef(null);
   const effectsRef = useRef([]);
+  const ambientRef = useRef(buildAmbientParticles(ambientTheme));
+  const ambientThemeRef = useRef(ambientTheme);
   const rafRef = useRef(null);
+
+  useEffect(() => {
+    if (ambientThemeRef.current !== ambientTheme) {
+      ambientThemeRef.current = ambientTheme;
+      ambientRef.current = buildAmbientParticles(ambientTheme);
+    }
+  }, [ambientTheme]);
 
   const pushEffect = (fx) => {
     effectsRef.current.push(fx);
@@ -309,6 +436,101 @@ export const ArenaFxCanvas = forwardRef(function ArenaFxCanvas(_, ref) {
     const render = () => {
       if (!active) return;
       ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // Background ambient atmosphere (leaves / fireflies / canyon mist / embers)
+      const ambList = ambientRef.current;
+      for (let i = 0; i < ambList.length; i += 1) {
+        const p = ambList[i];
+        p.phase += 0.04;
+        if (p.kind === 'leaf') {
+          p.x += p.vx + Math.sin(p.phase) * 0.45;
+          p.y += p.vy;
+          p.rot += p.vRot;
+          if (p.x > LOGICAL_W + 20) p.x = -20;
+          if (p.y > LOGICAL_H + 20) {
+            p.y = -20;
+            p.x = Math.random() * LOGICAL_W;
+          }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.45, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === 'firefly') {
+          p.x += p.vx + Math.sin(p.phase * 0.8) * 0.3;
+          p.y += p.vy + Math.cos(p.phase * 0.6) * 0.25;
+          if (p.x < 10 || p.x > LOGICAL_W - 10) p.vx *= -1;
+          if (p.y < 80 || p.y > LOGICAL_H - 40) p.vy *= -1;
+          const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(p.phase * 1.4));
+          ctx.save();
+          ctx.globalAlpha = p.alpha * glow * 0.35;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = p.alpha * glow;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === 'mist') {
+          p.x += p.vx;
+          if (p.x - p.w / 2 > LOGICAL_W + 40) {
+            p.x = -p.w / 2 - 40;
+          }
+          ctx.save();
+          const grad = ctx.createRadialGradient(p.x, p.y, p.h * 0.2, p.x, p.y, p.w * 0.55);
+          grad.addColorStop(0, p.color);
+          grad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, p.w / 2, p.h, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (p.kind === 'ember') {
+          p.x += p.vx + Math.sin(p.phase) * 0.45;
+          p.y += p.vy;
+          if (p.y < -15) {
+            p.y = LOGICAL_H + 10;
+            p.x = Math.random() * LOGICAL_W;
+          }
+          const flicker = 0.5 + 0.5 * Math.sin(p.phase * 2.2);
+          ctx.save();
+          ctx.globalAlpha = p.alpha * flicker * 0.35;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = p.alpha * flicker;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          // Floating sunlit/moonlit dust mote
+          p.x += p.vx + Math.sin(p.phase) * 0.18;
+          p.y += p.vy;
+          if (p.y < -10) {
+            p.y = LOGICAL_H + 10;
+            p.x = Math.random() * LOGICAL_W;
+          }
+          if (p.x > LOGICAL_W + 10) p.x = -10;
+          if (p.x < -10) p.x = LOGICAL_W + 10;
+          const pulse = 0.55 + 0.45 * Math.sin(p.phase);
+          ctx.save();
+          ctx.globalAlpha = p.alpha * pulse;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
 
       const list = effectsRef.current;
       const next = [];
