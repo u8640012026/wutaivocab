@@ -140,7 +140,6 @@ export function WordArenaGame({
   );
   const stageBgSrc = isDark && activeStage.hasNativeNight ? activeStage.bgNight : activeStage.bgDay;
   const needsCssNightFilter = isDark && !activeStage.hasNativeNight;
-  const ambientTheme = `${activeStage.id}-${isDark ? 'night' : 'day'}`;
 
   // ── Battle State & Refs ──
   const [leftState, setLeftState] = useState(() => createSideState(null));
@@ -1184,8 +1183,6 @@ export function WordArenaGame({
               : 'bg-gradient-to-b from-slate-950/60 via-transparent to-slate-950/80'
           }`}
         />
-        {/* Live Ambient Stage Particles (Leaves / Fireflies / Mist / Embers) */}
-        <ArenaFxCanvas ambientTheme={ambientTheme} />
 
         {/* Compact Top Bar */}
         <header className="relative z-30 px-2.5 sm:px-5 py-2 flex items-center justify-between gap-2 bg-slate-950/55 backdrop-blur-md border-b border-white/10 shrink-0">
@@ -1835,8 +1832,8 @@ export function WordArenaGame({
           </div>
         </div>
 
-        {/* 2D Canvas FX Overlay (Combat Impacts + Live Ambient Atmosphere) */}
-        <ArenaFxCanvas ref={fxRef} ambientTheme={ambientTheme} />
+        {/* 2D Canvas FX Overlay (Combat Impacts Only) */}
+        <ArenaFxCanvas ref={fxRef} />
 
         {/* Round 1 / FIGHT! / K.O.! Overlay */}
         {(roundBanner || phase === 'ko') && (
