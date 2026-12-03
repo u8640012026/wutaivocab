@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { speakEnglish, soundEngine } from '../../services/audio';
 import { groupInventoryItems } from '../../utils/inventoryHelper';
+import { isTagPropItem, getTagPropById } from '../world3d/tagPropsCatalog';
 import { isTeacherRoleStudent } from '../../utils/studentIdHelper';
 import { isTeacherSessionVerified } from '../../services/teacherAuthService';
 import {
@@ -25,9 +26,16 @@ export const BackpackModal = ({ onClose }) => {
   const { isDark } = useTheme();
   const { lang } = useI18n();
   const isZh = lang === 'zh-TW';
-  const { currentStudent, inventory, updateInventory } = useStudent();
+  const {
+    currentStudent,
+    inventory,
+    updateInventory,
+    activeTagPropBuff,
+    activateTagProp
+  } = useStudent();
   const [activeCategory, setActiveCategory] = useState('all');
   const [useToast, setUseToast] = useState(null);
+  const [pendingOverwriteProp, setPendingOverwriteProp] = useState(null);
 
   const canTeacherDiscard = Boolean(isTeacherRoleStudent(currentStudent) || isTeacherSessionVerified());
 
@@ -42,7 +50,36 @@ export const BackpackModal = ({ onClose }) => {
       : groupedItems.filter(it => it.category === activeCategory);
   }, [groupedItems, activeCategory]);
 
+  const handleActivateTagPropConfirmed = async (item) => {
+    const res = await activateTagProp?.(item.id);
+    setPendingOverwriteProp(null);
+    if (!res?.ok) {
+      soundEngine.wrong();
+      setUseToast(isZh ? '無法啟用鬼抓人道具，請稍後再試！' : 'Failed to activate Tag prop.');
+      setTimeout(() => setUseToast(null), 3000);
+      return;
+    }
+    soundEngine.win();
+    if (item.nameEn) speakEnglish(item.nameEn);
+    setUseToast(
+      isZh
+        ? `👻 已啟用「${item.icon} ${item.nameZh}」（24 小時有效）！進入 3D 小鎮玩鬼抓人即可生效！`
+        : `👻 Activated "${item.icon} ${item.nameEn}" for 24 hours in 3D Tag!`
+    );
+    setTimeout(() => setUseToast(null), 3800);
+  };
+
   const handleUseItem = async (item) => {
+    if (isTagPropItem(item)) {
+      soundEngine.click();
+      if (activeTagPropBuff && activeTagPropBuff.itemId !== item.id) {
+        setPendingOverwriteProp(item);
+        return;
+      }
+      await handleActivateTagPropConfirmed(item);
+      return;
+    }
+
     soundEngine.correct();
     if (item.nameEn) speakEnglish(item.nameEn);
 
@@ -117,6 +154,21 @@ export const BackpackModal = ({ onClose }) => {
             <span>{useToast}</span>
           </div>
         )}
+
+        {activeTagPropBuff && (() => {
+          const activeMeta = getTagPropById(activeTagPropBuff.itemId);
+          const hoursLeft = Math.max(1, Math.ceil((activeTagPropBuff.expiresAt - Date.now()) / 3600000));
+          return activeMeta ? (
+            <div className="mx-4 mt-2 p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black text-xs flex items-center justify-between gap-2">
+              <span>
+                {activeMeta.icon} {isZh ? `目前作用中鬼抓人道具：${activeMeta.nameZh}` : `Active Tag Prop: ${activeMeta.nameEn}`}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-500 text-white text-[10px]">
+                {isZh ? `剩約 ${hoursLeft} 小時` : `${hoursLeft}h left`}
+              </span>
+            </div>
+          ) : null;
+        })()}
 
         {/* 分類標籤切換 */}
         <div className="p-3 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700 flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0">
@@ -203,11 +255,15 @@ export const BackpackModal = ({ onClose }) => {
                         </button>
                       )}
                       <Button3D
-                        variant="emerald"
+                        variant={isTagPropItem(item) ? 'indigo' : 'emerald'}
                         size="sm"
                         onClick={() => handleUseItem(item, idx)}
                       >
-                        {item.category === 'food' ? (isZh ? '享用美味 🍴' : 'Enjoy 🍴') : (isZh ? '佩戴 / 使用 ✨' : 'Use ✨')}
+                        {isTagPropItem(item)
+                          ? (isZh ? '啟用 24h 👻' : 'Activate 24h')
+                          : item.category === 'food'
+                          ? (isZh ? '享用美味 🍴' : 'Enjoy 🍴')
+                          : (isZh ? '佩戴 / 使用 ✨' : 'Use ✨')}
                       </Button3D>
                     </div>
                   </div>
@@ -216,6 +272,41 @@ export const BackpackModal = ({ onClose }) => {
             </div>
           )}
         </div>
+
+        {/* 覆蓋舊鬼抓人道具二次確認 */}
+        {pendingOverwriteProp && (() => {
+          const oldMeta = getTagPropById(activeTagPropBuff?.itemId);
+          return (
+            <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border-2 border-amber-400 p-4 space-y-3 shadow-2xl">
+                <h4 className="text-sm font-black text-slate-800 dark:text-white">
+                  {isZh ? '⚠️ 確定要覆蓋目前作用中的道具嗎？' : '⚠️ Replace current active Tag prop?'}
+                </h4>
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {isZh
+                    ? `一次只能有一個鬼抓人道具有效。啟用「${pendingOverwriteProp.icon} ${pendingOverwriteProp.nameZh}」後，原本的「${oldMeta?.icon || ''} ${oldMeta?.nameZh || '舊道具'}」將會立即失效。`
+                    : `Only one Tag prop can be active at a time. Activating "${pendingOverwriteProp.nameEn}" will deactivate "${oldMeta?.nameEn || 'previous prop'}".`}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingOverwriteProp(null)}
+                    className="flex-1 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black cursor-pointer"
+                  >
+                    {isZh ? '取消' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleActivateTagPropConfirmed(pendingOverwriteProp)}
+                    className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                  >
+                    {isZh ? '確定覆蓋並啟用' : 'Replace & Activate'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 底部按鈕 */}
         <div className="p-3 sm:p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 text-center shrink-0">

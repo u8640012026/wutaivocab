@@ -20,7 +20,8 @@ export const ShopModal = ({
   myQuestStatus = 'none',
   questAllowance = 0,
   serverCoinsQuestMode = false,
-  coinsOverride = null
+  coinsOverride = null,
+  visitingTeacher = null
 }) => {
   const { lang } = useI18n();
   const isZh = lang === 'zh-TW';
@@ -30,7 +31,21 @@ export const ShopModal = ({
   const [purchaseToast, setPurchaseToast] = useState(null);
   const [errorToast, setErrorToast] = useState(null);
 
-  const location = TOWN_LOCATIONS.find(loc => loc.id === locationId) || TOWN_LOCATIONS[1];
+  const isVisitingTeacherShop = locationId === 'visiting_teacher';
+  const schoolLoc = TOWN_LOCATIONS[0];
+  const location = isVisitingTeacherShop
+    ? {
+        id: 'visiting_teacher',
+        nameZh: isZh ? `${visitingTeacher?.nameZh || '客座外師'} • 鬼抓人小舖` : `${visitingTeacher?.nameEn || 'Visiting Teacher'} • Tag Shop`,
+        nameEn: `${visitingTeacher?.nameEn || 'Visiting Teacher'} Tag Prop Shop`,
+        npcName: visitingTeacher?.nameZh || 'Mario / Ibu',
+        npcAvatar: visitingTeacher?.avatar || '👨‍🏫',
+        npcPortrait: visitingTeacher?.portrait || null,
+        bgImage: schoolLoc?.bgImage,
+        bgImageNight: schoolLoc?.bgImageNight,
+        bgGradient: visitingTeacher?.bgGradient || 'from-amber-500/30 via-rose-500/20 to-indigo-500/30'
+      }
+    : (TOWN_LOCATIONS.find(loc => loc.id === locationId) || TOWN_LOCATIONS[1]);
   const items = TOWN_ITEMS.filter(it => it.shopId === locationId);
 
   const isQuestTargetItem = (item) => Boolean(

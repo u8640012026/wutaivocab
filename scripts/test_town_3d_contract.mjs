@@ -274,4 +274,71 @@ assert.ok(shopSrc.includes('isServerQuestCoinsEligible') && shopSrc.includes('pu
 assert.ok(workerSrc.includes('daily_outfit_commits') && workerSrc.includes('commit_outfit') && workerSrc.includes('must_be_at_home') && workerSrc.includes('outfit_already_committed_today'), 'Worker DO must enforce home-only commit_outfit and daily Taipei lock');
 assert.ok(sqlSrc.includes('wutai_unlock_avatar_part') && sqlSrc.includes('wutai_commit_daily_outfit') && sqlSrc.includes('wutai_get_student_committed_outfit') && sqlSrc.includes("'_avatar_wardrobe'"), 'SQL must enforce atomic wardrobe unlock, daily commit lock, and protect _avatar_wardrobe');
 
-console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B/3C 3D visuals, Avatar, Shared Backpack, Home Wardrobe & Daily Commit contract passed!');
+// 10. Tag Game (鬼抓人), Visiting Teacher School Shop, Paid/Class Quest Random Drop, & Quit Board Verification
+const tagPropsMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/tagPropsCatalog.js')).href);
+assert.equal(tagPropsMod.TAG_SHOP_ITEMS.length, 4, 'Tag shop must have exactly 4 props');
+tagPropsMod.TAG_SHOP_ITEMS.forEach((it) => {
+  assert.equal(it.price, 20, `Tag prop ${it.id} must cost 20 coins`);
+  assert.equal(it.shopId, 'visiting_teacher', `Tag prop ${it.id} must belong to visiting_teacher shop`);
+  assert.ok(townItemById.has(it.id), `TOWN_ITEMS must include Tag prop ${it.id}`);
+});
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: false, isGhost: false }), 1.0);
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: false, isGhost: true, ghostActiveSec: 0 }), 1.08);
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: false, isGhost: true, ghostActiveSec: 60 }), 1.5);
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: true, isGhost: false }), 1.2);
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: true, isGhost: true, ghostActiveSec: 0 }), 1.5);
+assert.equal(tagPropsMod.computeTagSpeedMultiplier({ isTeacher: true, isGhost: true, ghostActiveSec: 60 }), 2.0);
+assert.ok(
+  tagPropsMod.computeTagSpeedMultiplier({ isTeacher: false, isGhost: true, ghostActiveSec: 60, hasSpeedBoost: true }) > 1.5,
+  'Swift Boots Potion must proportionally boost ghost speed above 1.5'
+);
+assert.equal(
+  tagPropsMod.formatTagAnnouncementName('030105', '小豹'),
+  '小豹(3年1班5號)',
+  'formatTagAnnouncementName must format 6-digit student ID cleanly'
+);
+
+const tagQuizMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/tagVocabQuiz.js')).href);
+const octG3 = tagQuizMod.resolveTagQuizScope({ studentId: '030105', date: new Date('2026-10-15T04:00:00Z') });
+assert.deepEqual(octG3.books, ['1']);
+assert.deepEqual(octG3.lessons, ['1', '2']);
+const decG4 = tagQuizMod.resolveTagQuizScope({ studentId: '040105', date: new Date('2026-12-03T04:00:00Z') });
+assert.deepEqual(decG4.books, ['3']);
+assert.deepEqual(decG4.lessons, ['3', '4']);
+const marG5 = tagQuizMod.resolveTagQuizScope({ studentId: '050105', date: new Date('2026-03-15T04:00:00Z') });
+assert.deepEqual(marG5.books, ['6']);
+assert.deepEqual(marG5.lessons, ['1', '2']);
+const junG6 = tagQuizMod.resolveTagQuizScope({ studentId: '060105', date: new Date('2026-06-15T04:00:00Z') });
+assert.deepEqual(junG6.books, ['8']);
+assert.deepEqual(junG6.lessons, ['3', '4']);
+const teacherScope = tagQuizMod.resolveTagQuizScope({ studentId: '980001', isTeacher: true });
+assert.equal(teacherScope.isAllBooks, true);
+
+const q0 = tagQuizMod.buildTagQuizQuestion({ studentId: '030105', attemptIndex: 0 });
+const q1 = tagQuizMod.buildTagQuizQuestion({ studentId: '030105', attemptIndex: 1 });
+const q2 = tagQuizMod.buildTagQuizQuestion({ studentId: '030105', attemptIndex: 2 });
+assert.equal(q0.options.length, 4, 'Attempt 0 must have 4 options');
+assert.equal(q1.options.length, 3, 'Attempt 1 must have 3 options');
+assert.equal(q2.options.length, 2, 'Attempt 2+ must have 2 options');
+
+const transferHelperSrc = fs.readFileSync(path.join(root, 'src/services/accountTransferHelper.js'), 'utf8');
+assert.ok(transferHelperSrc.includes("'_tag_prop_buff'"), 'INTERNAL_DQ_META_KEYS must preserve _tag_prop_buff');
+assert.ok(
+  workerSrc.includes('tag_ghost_quits') &&
+    workerSrc.includes('tag_join') &&
+    workerSrc.includes('tag_leave') &&
+    workerSrc.includes('tag_quiz_done') &&
+    workerSrc.includes('tag_disguise') &&
+    workerSrc.includes('admin_reset_tag_quit') &&
+    workerSrc.includes('ORDER BY quit_count DESC, student_id DESC'),
+  'Worker DO must implement Tag game protocol and sorted ghost quit leaderboard'
+);
+assert.ok(
+  town3dSrc.includes('TagQuizModal') &&
+    town3dSrc.includes('grantRandomTagProp') &&
+    town3dSrc.includes('tag_quits') &&
+    town3dSrc.includes('isExecutingClassQuest'),
+  'WutaiTown3DGame must integrate TagQuizModal, prop drops, quit board tab, and 3-mode HUD'
+);
+
+console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B/3C 3D visuals, Avatar, Shared Backpack, Home Wardrobe, Daily Commit, & Tag Game contracts passed!');

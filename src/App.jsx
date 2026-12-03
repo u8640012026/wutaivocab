@@ -870,6 +870,7 @@ export function App() {
           {currentView === 'town-3d' && (
             <WutaiTown3DGame
               initialSceneId={town3dInitialScene}
+              words={words}
               onBack={() => handleNavigate('portal')}
               onSwitchTo2D={() => handleNavigate('town')}
               onOpenTeacherHub={() => handleOpenTeacherHub('town-3d', { allowActiveSuperuser: true })}

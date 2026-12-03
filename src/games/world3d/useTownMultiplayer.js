@@ -22,6 +22,7 @@ const SIM_BOT_NAMES = [
 export function useTownMultiplayer({
   studentId,
   displayName,
+  nickname = '',
   isTeacherVerified,
   townTicket = '',
   outfitCode = '',
@@ -38,6 +39,7 @@ export function useTownMultiplayer({
   const [wsStatus, setWsStatus] = useState(wsUrl ? 'connecting' : 'offline_ready');
   const [rejectionReason, setRejectionReason] = useState(null);
   const [queueInfo, setQueueInfo] = useState(null); // { ticket, position, queueLength, studentCount, maxStudents }
+  const [selfPlayerId, setSelfPlayerId] = useState('');
   const [livePlayers, setLivePlayers] = useState([]);
   const [simPlayers, setSimPlayers] = useState([]);
   const [furniture, setFurniture] = useState([]);
@@ -49,8 +51,29 @@ export function useTownMultiplayer({
   const [seatDeniedSignal, setSeatDeniedSignal] = useState(0);
   const [isSim30Active, setIsSim30Active] = useState(false);
 
+  // Tag (鬼抓人) multiplayer states
+  const [inTagMode, setInTagMode] = useState(false);
+  const [tagState, setTagState] = useState({
+    phase: 'idle',
+    countdownEndsAt: 0,
+    pendingGhostId: '',
+    ghostId: '',
+    ghostFreezeEndsAt: 0,
+    ghostQuizEndsAt: 0,
+    ghostActiveSince: 0
+  });
+  const [localTagProtectedUntil, setLocalTagProtectedUntil] = useState(0);
+  const [localTagDisguise, setLocalTagDisguise] = useState(null);
+  const [tagQuitBoard, setTagQuitBoard] = useState([]);
+  const [myTagQuitCount, setMyTagQuitCount] = useState(0);
+  const [tagMarquee, setTagMarquee] = useState(null);
+  const [tagCaughtEvent, setTagCaughtEvent] = useState(null);
+
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
+  const inTagModeRef = useRef(false);
+  inTagModeRef.current = inTagMode;
+  const marqueeTimerRef = useRef(null);
   const lastMoveSentRef = useRef({ ts: 0, x: null, z: null, sceneId: null });
   const simBotsRef = useRef([]);
   const queueTicketRef = useRef('');
@@ -59,6 +82,8 @@ export function useTownMultiplayer({
 
   const displayNameRef = useRef(displayName);
   displayNameRef.current = displayName;
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
   const outfitCodeRef = useRef(outfitCode);
   outfitCodeRef.current = outfitCode;
   const activeQuestRef = useRef(activeQuest);
@@ -66,7 +91,30 @@ export function useTownMultiplayer({
   const callbacksRef = useRef({ onQuestBonusPoints, onRoomWalletSync, onKickedOut, onSeatDenied, onActionRejected });
   callbacksRef.current = { onQuestBonusPoints, onRoomWalletSync, onKickedOut, onSeatDenied, onActionRejected };
 
-  const remotePlayers = isSim30Active ? simPlayers : livePlayers;
+  const pushTagMarquee = useCallback((text, kind = 'info') => {
+    if (!text) return;
+    if (marqueeTimerRef.current) clearTimeout(marqueeTimerRef.current);
+    setTagMarquee({ text, kind, ts: Date.now() });
+    marqueeTimerRef.current = setTimeout(() => {
+      setTagMarquee(null);
+    }, 4500);
+  }, []);
+
+  const tagPlayersOnly = livePlayers.filter((p) => Boolean(p.inTag));
+  const tagPlayerCount = tagPlayersOnly.length + (inTagMode ? 1 : 0);
+  const remotePlayers = isSim30Active
+    ? simPlayers
+    : livePlayers.filter((p) => Boolean(p.inTag) === inTagMode);
+  const runnerSceneCounts = (() => {
+    const counts = { outdoor: 0, school: 0, home: 0 };
+    tagPlayersOnly.forEach((p) => {
+      if (tagState?.phase === 'playing' && p.id === tagState.ghostId) return;
+      if (p.sceneId === 'wutai_school_indoor') counts.school += 1;
+      else if (p.sceneId === 'wutai_home_indoor') counts.home += 1;
+      else counts.outdoor += 1;
+    });
+    return counts;
+  })();
   const questAllowance = activeQuest && myQuestStatus === 'accepted'
     ? (Number(activeQuest.allowanceCoins) || 0)
     : 0;
@@ -111,6 +159,7 @@ export function useTownMultiplayer({
       const params = new URLSearchParams({
         studentId: String(studentId || '999999'),
         name: String(displayNameRef.current || '探索者'),
+        ...(nicknameRef.current ? { nickname: String(nicknameRef.current) } : {}),
         ...(outfitCodeRef.current ? { outfit: String(outfitCodeRef.current) } : {}),
         ...(token ? { teacherToken: token } : {}),
         ...(townTicket ? { townTicket: String(townTicket) } : {}),
@@ -136,12 +185,19 @@ export function useTownMultiplayer({
         if (msg.type === 'room_snapshot') {
           const selfId = msg.self?.id || '';
           selfIdRef.current = selfId;
+          setSelfPlayerId(selfId);
           setLivePlayers((msg.players || []).filter((p) => p.id !== selfId));
           setFurniture(Array.isArray(msg.furniture) ? msg.furniture : []);
           setActiveQuest(msg.activeQuest || null);
           setMyQuestStatus(msg.self?.questStatus || 'none');
           setLockClass(msg.lockClass || null);
           setLectureMode(Boolean(msg.lectureMode));
+          setInTagMode(Boolean(msg.self?.inTag));
+          if (msg.tagState) setTagState(msg.tagState);
+          setTagQuitBoard(Array.isArray(msg.tagQuitBoard) ? msg.tagQuitBoard : []);
+          setMyTagQuitCount(Number(msg.myTagQuitCount) || 0);
+          setLocalTagDisguise(msg.self?.tagDisguise || null);
+          setLocalTagProtectedUntil(Number(msg.self?.tagProtectedUntil) || 0);
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
@@ -160,17 +216,67 @@ export function useTownMultiplayer({
         } else if (msg.type === 'player_moved') {
           setLivePlayers((prev) =>
             prev.map((p) =>
-              p.id === msg.id ? { ...p, x: msg.x, z: msg.z, yaw: msg.yaw, sceneId: msg.sceneId, seatId: null } : p
+              p.id === msg.id
+                ? {
+                    ...p,
+                    x: msg.x,
+                    z: msg.z,
+                    yaw: msg.yaw,
+                    sceneId: msg.sceneId,
+                    seatId: null,
+                    ...(msg.tagDisguise === null ? { tagDisguise: null } : {})
+                  }
+                : p
             )
           );
         } else if (msg.type === 'player_updated') {
           if (msg.player?.id && msg.player.id === selfIdRef.current) {
             setMyQuestStatus(msg.player.questStatus || 'none');
+            setLocalTagDisguise(msg.player.tagDisguise || null);
+            setLocalTagProtectedUntil(Number(msg.player.tagProtectedUntil) || 0);
           } else if (msg.player?.id) {
-            setLivePlayers((prev) => prev.map((p) => (p.id === msg.player.id ? msg.player : p)));
+            setLivePlayers((prev) => {
+              const exists = prev.some((p) => p.id === msg.player.id);
+              return exists
+                ? prev.map((p) => (p.id === msg.player.id ? msg.player : p))
+                : [...prev, msg.player];
+            });
           }
         } else if (msg.type === 'player_left') {
           setLivePlayers((prev) => prev.filter((p) => p.id !== msg.id));
+        } else if (msg.type === 'tag_joined') {
+          setInTagMode(true);
+          if (msg.tagState) setTagState(msg.tagState);
+          setLocalTagDisguise(null);
+          setLocalTagProtectedUntil(Number(msg.self?.tagProtectedUntil) || 0);
+        } else if (msg.type === 'tag_left') {
+          setInTagMode(false);
+          if (msg.tagState) setTagState(msg.tagState);
+          setLocalTagDisguise(null);
+          setLocalTagProtectedUntil(0);
+          if (typeof msg.myTagQuitCount === 'number') setMyTagQuitCount(msg.myTagQuitCount);
+        } else if (msg.type === 'tag_state') {
+          if (msg.tagState) setTagState(msg.tagState);
+        } else if (msg.type === 'tag_caught') {
+          if (msg.tagState) setTagState(msg.tagState);
+          setLocalTagDisguise(null);
+          setTagCaughtEvent({
+            oldGhostId: msg.oldGhostId,
+            newGhostId: msg.newGhostId,
+            newGhostName: msg.newGhostName,
+            ts: Date.now()
+          });
+        } else if (msg.type === 'tag_marquee') {
+          pushTagMarquee(msg.text, msg.kind);
+        } else if (msg.type === 'tag_quits_updated') {
+          if (Array.isArray(msg.tagQuitBoard)) {
+            setTagQuitBoard(msg.tagQuitBoard);
+          }
+          if (typeof msg.myTagQuitCount === 'number') {
+            setMyTagQuitCount(msg.myTagQuitCount);
+          } else if (msg.targetStudentId && String(msg.targetStudentId) === String(studentId)) {
+            setMyTagQuitCount(Number(msg.quitCount) || 0);
+          }
         } else if (msg.type === 'seat_denied') {
           setSeatDeniedSignal((s) => s + 1);
           callbacksRef.current.onSeatDenied?.(msg.seatId);
@@ -425,12 +531,57 @@ export function useTownMultiplayer({
   const sendMove = useCallback((x, z, yaw, sceneId) => {
     const now = performance.now();
     const prev = lastMoveSentRef.current;
-    if (now - prev.ts < 330) return;
-    if (prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.1) {
+    const minIntervalMs = inTagModeRef.current ? 200 : 330;
+    if (now - prev.ts < minIntervalMs) return;
+    if (prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.08) {
       return;
     }
     lastMoveSentRef.current = { ts: now, x, z, sceneId };
     sendPacket({ type: 'move', x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), yaw: Number(yaw.toFixed(2)) });
+  }, [sendPacket]);
+
+  const joinTagGame = useCallback((hasSpeedBoost = false) => {
+    const sent = sendPacket({ type: 'tag_join', hasSpeedBoost: Boolean(hasSpeedBoost) });
+    if (!sent && wsUrl) {
+      callbacksRef.current.onActionRejected?.('reconnecting');
+    }
+    return sent;
+  }, [sendPacket, wsUrl]);
+
+  const leaveTagGame = useCallback(() => {
+    const sent = sendPacket({ type: 'tag_leave' });
+    if (!sent) {
+      setInTagMode(false);
+      setLocalTagDisguise(null);
+    }
+    return sent;
+  }, [sendPacket]);
+
+  const sendTagDisguise = useCallback((propType) => {
+    setLocalTagDisguise(propType || null);
+    return sendPacket({ type: 'tag_disguise', propType: propType || null });
+  }, [sendPacket]);
+
+  const sendTagQuizDone = useCallback(() => {
+    return sendPacket({ type: 'tag_quiz_done' });
+  }, [sendPacket]);
+
+  const sendTagSyncProp = useCallback((hasSpeedBoost, clearDisguise = false) => {
+    if (clearDisguise) setLocalTagDisguise(null);
+    return sendPacket({ type: 'tag_sync_prop', hasSpeedBoost: Boolean(hasSpeedBoost), clearDisguise: Boolean(clearDisguise) });
+  }, [sendPacket]);
+
+  const sendTagPing = useCallback(() => {
+    return sendPacket({ type: 'tag_ping' });
+  }, [sendPacket]);
+
+  const refreshTagQuits = useCallback(() => {
+    return sendPacket({ type: 'tag_get_quits' });
+  }, [sendPacket]);
+
+  const resetTagQuitCount = useCallback((targetStudentId) => {
+    if (!targetStudentId) return false;
+    return sendPacket({ type: 'admin_reset_tag_quit', studentId: String(targetStudentId) });
   }, [sendPacket]);
 
   const sendSceneChange = useCallback((sceneId, x, z, yaw) => {
@@ -643,6 +794,7 @@ export function useTownMultiplayer({
     wsStatus,
     rejectionReason,
     queueInfo,
+    selfPlayerId,
     remotePlayers,
     furniture,
     activeQuest,
@@ -654,11 +806,29 @@ export function useTownMultiplayer({
     seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
+    inTagMode,
+    tagState,
+    tagPlayerCount,
+    runnerSceneCounts,
+    localTagProtectedUntil,
+    localTagDisguise,
+    tagQuitBoard,
+    myTagQuitCount,
+    tagMarquee,
+    tagCaughtEvent,
     sendMove,
     sendSceneChange,
     sendSeatClaim,
     sendSeatRelease,
     sendCommitOutfit,
+    joinTagGame,
+    leaveTagGame,
+    sendTagDisguise,
+    sendTagQuizDone,
+    sendTagSyncProp,
+    sendTagPing,
+    refreshTagQuits,
+    resetTagQuitCount,
     issueClassQuest,
     endClassQuest,
     notifyBoughtItem,

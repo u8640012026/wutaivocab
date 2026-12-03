@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { getDialogueTreeForLocation } from './townData';
+import { getDialogueTreeForLocation, getSchoolVisitingTeacherDialogueTree } from './townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import {
   Volume2, X, MessageSquare, Sparkles, ShoppingBag,
@@ -17,16 +17,23 @@ export const DialogueEngine = ({
   onQuestProgress,
   isVisitingTeacher = false,
   visitingTeacher = null,
+  hasMetTeacherToday = false,
+  isSchoolVisitingTeacher = false,
+  onSwitchToSchoolTeacher,
   onTeacherBonusClaimed,
   onDialogueComplete
 }) => {
+  const isSchoolTeacherMode = Boolean(location?.id === 'school' && isSchoolVisitingTeacher && visitingTeacher);
   // 智慧決定當前對話樹
   const tree = useMemo(() => {
+    if (isSchoolTeacherMode) {
+      return getSchoolVisitingTeacherDialogueTree(visitingTeacher);
+    }
     return getDialogueTreeForLocation(location?.id, {
       isTeacherActive: isVisitingTeacher,
       teacher: visitingTeacher
     });
-  }, [location?.id, isVisitingTeacher, visitingTeacher]);
+  }, [location?.id, isVisitingTeacher, visitingTeacher, isSchoolTeacherMode]);
 
   const [currentNodeId, setCurrentNodeId] = useState(tree?.startNode || 'welcome');
   const [nodeHistory, setNodeHistory] = useState([]); // 樹狀對話歷史堆疊，支援回上一層
@@ -44,11 +51,11 @@ export const DialogueEngine = ({
 
   // 決定當前發言人物的專屬語音指紋 (Persona Key: mario, ibu, school, supermarket, etc.)
   const activeVoicePersonaKey = useMemo(() => {
-    if (isVisitingTeacher && visitingTeacher?.id) {
+    if ((isVisitingTeacher || isSchoolTeacherMode) && visitingTeacher?.id) {
       return visitingTeacher.id;
     }
     return location?.id || 'mario';
-  }, [isVisitingTeacher, visitingTeacher, location]);
+  }, [isVisitingTeacher, isSchoolTeacherMode, visitingTeacher, location]);
 
   const [isBgmPlaying, setIsBgmPlaying] = useState(true);
 
@@ -125,6 +132,12 @@ export const DialogueEngine = ({
       return;
     }
 
+    if (opt.action === 'OPEN_VISITING_TEACHER_SHOP') {
+      stopSpeech();
+      if (onOpenShop) onOpenShop('visiting_teacher');
+      return;
+    }
+
     // 開啟任務公佈欄：同樣保持場景不中斷
     if (opt.action === 'OPEN_QUESTS') {
       stopSpeech();
@@ -176,13 +189,14 @@ export const DialogueEngine = ({
     }
   };
 
-  const displayAvatar = isVisitingTeacher ? visitingTeacher.avatar : location.npcAvatar;
-  const displayPortrait = isVisitingTeacher ? visitingTeacher.portrait : location.npcPortrait;
-  const displayRole = isVisitingTeacher ? visitingTeacher.roleZh : location.npcRole;
+  const showTeacherPortrait = Boolean((isVisitingTeacher || isSchoolTeacherMode) && visitingTeacher);
+  const displayAvatar = showTeacherPortrait ? visitingTeacher.avatar : location.npcAvatar;
+  const displayPortrait = showTeacherPortrait ? visitingTeacher.portrait : location.npcPortrait;
+  const displayRole = showTeacherPortrait ? visitingTeacher.roleZh : location.npcRole;
   const displayBg = (isDark && location.bgImageNight) ? location.bgImageNight : location.bgImage;
 
-  const standeeSide = isVisitingTeacher 
-    ? (visitingTeacher.standeeSide || 'right') 
+  const standeeSide = showTeacherPortrait
+    ? (visitingTeacher.standeeSide || 'right')
     : (location.standeeSide || 'left');
   const isLeft = standeeSide === 'left';
 
@@ -251,6 +265,35 @@ export const DialogueEngine = ({
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>商店目錄</span>
+            </button>
+          )}
+
+          {isSchoolTeacherMode && (
+            <button
+              onClick={() => {
+                stopSpeech();
+                if (onOpenShop) onOpenShop('visiting_teacher');
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-md transition-all cursor-pointer animate-pulse"
+              title="開啟外師鬼抓人道具小舖"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>鬼抓人小舖</span>
+            </button>
+          )}
+
+          {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
+            <button
+              onClick={() => {
+                stopSpeech();
+                soundEngine.click();
+                onSwitchToSchoolTeacher();
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white font-black text-xs shadow-md transition-all cursor-pointer"
+              title={`尋找回到學校的 ${visitingTeacher.nameZh}`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>我要找 {visitingTeacher.id === 'ibu' ? 'Ibu' : 'Mario'}</span>
             </button>
           )}
 
@@ -439,6 +482,30 @@ export const DialogueEngine = ({
 
               {/* 樹狀對話選項列表 */}
               <div className="grid grid-cols-1 gap-2 max-h-[28vh] overflow-y-auto pr-0.5 scrollbar-thin">
+                {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
+                  <button
+                    onClick={() => {
+                      stopSpeech();
+                      soundEngine.click();
+                      onSwitchToSchoolTeacher();
+                    }}
+                    className="w-full text-left p-2.5 sm:p-3 rounded-2xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 border-2 border-amber-300 dark:border-amber-600 transition-all shadow-sm active:scale-98 group cursor-pointer flex items-center gap-2.5"
+                  >
+                    <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center text-xs font-black shrink-0">
+                      👻
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-amber-800 dark:text-amber-200 leading-snug">
+                        "I'm looking for Teacher {visitingTeacher.id === 'ibu' ? 'Ibu' : 'Mario'}!"
+                      </div>
+                      <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                        我要找 {visitingTeacher.nameZh}（購買鬼抓人道具）
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-amber-500 shrink-0" />
+                  </button>
+                )}
+
                 {currentNode.options?.map((opt, idx) => (
                   <button
                     key={idx}

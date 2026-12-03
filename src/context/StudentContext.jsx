@@ -27,6 +27,12 @@ import {
   resolveAvatarOutfit,
   DEFAULT_AVATAR_OUTFIT
 } from '../games/world3d/avatarCatalog';
+import {
+  TAG_PROP_DURATION_MS,
+  normalizeTagPropBuff,
+  getTagPropById,
+  pickRandomTagPropItem
+} from '../games/world3d/tagPropsCatalog';
 import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
 import {
@@ -1000,6 +1006,93 @@ export const StudentProvider = ({ children }) => {
   const committedOutfitCode = avatarWardrobe.committedCode;
   const hasCommittedOutfitToday = avatarWardrobe.lastCommitDate === getTaipeiDateStr();
 
+  const activeTagPropBuff = React.useMemo(
+    () => normalizeTagPropBuff(currentStudent?.daily_quest?._tag_prop_buff),
+    [currentStudent?.daily_quest]
+  );
+
+  /**
+   * 啟用背包中的鬼抓人道具 (有效 24 小時；同時僅限 1 個生效，使用新道具會覆蓋舊道具)
+   */
+  const activateTagProp = useCallback(async (itemId) => {
+    if (!currentStudent) return { ok: false, error: 'not_logged_in' };
+    const propMeta = getTagPropById(itemId);
+    if (!propMeta) return { ok: false, error: 'unknown_tag_prop' };
+
+    const inv = Array.isArray(currentStudent.inventory) ? [...currentStudent.inventory] : [];
+    const idx = inv.findIndex((it) => (typeof it === 'string' ? it : it?.id) === propMeta.id);
+    if (idx === -1) return { ok: false, error: 'not_in_inventory' };
+
+    const itemEntry = inv[idx];
+    if (itemEntry && typeof itemEntry === 'object' && (Number(itemEntry.count) || 1) > 1) {
+      inv[idx] = { ...itemEntry, count: Number(itemEntry.count) - 1 };
+    } else {
+      inv.splice(idx, 1);
+    }
+
+    const now = Date.now();
+    const prevBuff = normalizeTagPropBuff(currentStudent?.daily_quest?._tag_prop_buff, now);
+    const nextBuff = {
+      itemId: propMeta.id,
+      effectType: propMeta.effectType,
+      disguiseType: propMeta.disguiseType || null,
+      activatedAt: now,
+      expiresAt: now + TAG_PROP_DURATION_MS
+    };
+
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const nextDq = mergeDailyQuestPreservingMeta(currentStudent.daily_quest || {}, {
+      ...(currentStudent.daily_quest || {}),
+      _tag_prop_buff: nextBuff
+    });
+
+    setCurrentStudent((prev) => {
+      if (!prev) return null;
+      const updated = {
+        ...prev,
+        inventory: inv,
+        daily_quest: nextDq
+      };
+      if (isGuestPlain) {
+        try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      } else if (isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
+      return updated;
+    });
+
+    if (!isGuestPlain && !isIsolatedLocalAccount(currentStudent)) {
+      try {
+        await apiUpdateInventory(currentStudent.student_id, inv);
+        await apiUpdateDailyQuest(currentStudent.student_id, nextDq);
+      } catch (e) {
+        console.warn('鬼抓人道具啟用雲端同步異常:', e);
+      }
+    }
+
+    return {
+      ok: true,
+      buff: nextBuff,
+      prop: propMeta,
+      replacedItemId: prevBuff && prevBuff.itemId !== propMeta.id ? prevBuff.itemId : null
+    };
+  }, [currentStudent]);
+
+  /**
+   * 完成付費任務 / 課堂 5 分鐘任務時，隨機贈送 1 個鬼抓人道具進共用背包
+   */
+  const grantRandomTagProp = useCallback(async () => {
+    if (!currentStudent) return null;
+    const prop = pickRandomTagPropItem();
+    const prevInv = Array.isArray(currentStudent.inventory) ? currentStudent.inventory : [];
+    const nextInv = [
+      ...prevInv,
+      { ...prop, purchasedAt: new Date().toISOString(), giftedByQuest: true }
+    ];
+    await updateInventory(nextInv);
+    return prop;
+  }, [currentStudent, updateInventory]);
+
   const value = {
     currentStudent,
     isLoggedIn: Boolean(currentStudent),
@@ -1016,6 +1109,9 @@ export const StudentProvider = ({ children }) => {
     committedOutfit,
     committedOutfitCode,
     hasCommittedOutfitToday,
+    activeTagPropBuff,
+    activateTagProp,
+    grantRandomTagProp,
     unlockAvatarOption,
     commitDailyOutfit,
     addCoins,

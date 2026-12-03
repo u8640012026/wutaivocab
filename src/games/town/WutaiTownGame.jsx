@@ -53,6 +53,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
   // 畫面模態與地標狀態
   const [activeDialogueLocation, setActiveDialogueLocation] = useState(null);
   const [activeDialogueIsTeacher, setActiveDialogueIsTeacher] = useState(false);
+  const [isSchoolTeacherMode, setIsSchoolTeacherMode] = useState(false);
   const [activeShopLocationId, setActiveShopLocationId] = useState(null);
   const [isHomeOpen, setIsHomeOpen] = useState(false);
   const [isBackpackOpen, setIsBackpackOpen] = useState(false);
@@ -499,7 +500,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
               獲得 {teacherBonusToast.teacherName} 的每日驚喜獎勵！
             </h4>
             <p className="text-xs font-bold text-white/90">
-              探索積分 +{teacherBonusToast.points} 點！榮譽榜同步提升！
+              探索積分 +{teacherBonusToast.points} 點！外師已回到霧臺國小，可找他購買鬼抓人道具喔！
             </p>
           </div>
         </div>
@@ -522,12 +523,13 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
       {/* ── 全螢幕 2D 視覺小說冒險對話場景 (Visual Novel Scene Stage) ── */}
       {activeDialogueLocation && activeDialogueLocation.id !== 'home' && (
         <DialogueEngine
-          key={activeDialogueLocation.id + (activeDialogueIsTeacher ? '_teacher' : '')}
+          key={activeDialogueLocation.id + (activeDialogueIsTeacher ? '_teacher' : '') + (isSchoolTeacherMode ? '_school_teacher' : '')}
           location={activeDialogueLocation}
           onClose={() => {
             stopSpeech();
             setActiveDialogueLocation(null);
             setActiveDialogueIsTeacher(false);
+            setIsSchoolTeacherMode(false);
           }}
           onOpenShop={(shopId) => {
             stopSpeech();
@@ -540,10 +542,14 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
           onQuestProgress={handleQuestProgress}
           isVisitingTeacher={activeDialogueIsTeacher}
           visitingTeacher={teacherInfo.teacher}
+          hasMetTeacherToday={hasMetTeacherToday}
+          isSchoolVisitingTeacher={isSchoolTeacherMode}
+          onSwitchToSchoolTeacher={() => setIsSchoolTeacherMode(true)}
           onTeacherBonusClaimed={() =>
             handleTeacherBonusClaimed(() => {
               setActiveDialogueLocation(null);
               setActiveDialogueIsTeacher(false);
+              setIsSchoolTeacherMode(false);
             })
           }
           onDialogueComplete={handleDialogueComplete}
@@ -554,6 +560,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
       {activeShopLocationId && (
         <ShopModal
           locationId={activeShopLocationId}
+          visitingTeacher={activeShopLocationId === 'visiting_teacher' ? teacherInfo.teacher : null}
           onClose={() => setActiveShopLocationId(null)}
           onQuestProgress={handleQuestProgress}
         />

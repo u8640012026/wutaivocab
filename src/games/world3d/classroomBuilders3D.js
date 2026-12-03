@@ -37,7 +37,7 @@ function createBlackboardTexture() {
   return tex;
 }
 
-export function buildClassroomInterior(manifest, envRefs, isDark) {
+export function buildClassroomInterior(manifest, envRefs, isDark, { showVisitingTeacher = false, visitingTeacherId = 'mario' } = {}) {
   const group = new THREE.Group();
   const groundTargets = [];
   const boxColliders = [];
@@ -418,6 +418,47 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
   });
   group.add(principalGroup);
 
+  // 11. Visiting Teacher (Mario / Ibu) patrolling inside classroom after outdoor greeting
+  let visitingTeacherEntry = null;
+  if (showVisitingTeacher && manifest.visitingTeacherNpc) {
+    const vtCfg = manifest.visitingTeacherNpc;
+    const isIbu = visitingTeacherId === 'ibu';
+    const vtGroup = new THREE.Group();
+    vtGroup.position.set(vtCfg.startPosition[0], 0, vtCfg.startPosition[1]);
+
+    const vtRingGeo = new THREE.RingGeometry(vtCfg.triggerRadius - 0.24, vtCfg.triggerRadius, 32);
+    vtRingGeo.rotateX(-Math.PI / 2);
+    const vtRing = new THREE.Mesh(
+      vtRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+    );
+    vtRing.position.y = 0.06;
+    vtGroup.add(vtRing);
+
+    const vtMesh = createStylizedCharacter({
+      bodyColor: isIbu ? 0xdb2777 : 0xd97706,
+      headColor: 0xfde68a,
+      accentColor: isIbu ? 0xf9a8d4 : 0xfef08a,
+      hasHat: !isIbu,
+      hasBackpack: false,
+      locationId: 'visiting_teacher'
+    });
+    vtGroup.add(vtMesh);
+    vtMesh.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.userData = { actionType: 'visiting_teacher_indoor' };
+        interactiveMeshes.push(obj);
+      }
+    });
+    group.add(vtGroup);
+    visitingTeacherEntry = {
+      cfg: vtCfg,
+      group: vtGroup,
+      mesh: vtMesh,
+      ring: vtRing
+    };
+  }
+
   return {
     group,
     groundTargets,
@@ -430,6 +471,7 @@ export function buildClassroomInterior(manifest, envRefs, isDark) {
       group: principalGroup,
       mesh: principalMesh,
       ring: pRing
-    }
+    },
+    visitingTeacher: visitingTeacherEntry
   };
 }

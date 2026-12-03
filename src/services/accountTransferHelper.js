@@ -15,7 +15,8 @@ export const INTERNAL_DQ_META_KEYS = [
   '_transfer_meta',
   '_archived_status',
   '_claimed_quests',
-  '_avatar_wardrobe'
+  '_avatar_wardrobe',
+  '_tag_prop_buff'
 ];
 
 /**

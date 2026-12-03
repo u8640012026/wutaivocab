@@ -86,5 +86,22 @@ export const WUTAI_SCHOOL_INDOOR = {
       [0.0, -4.8],
       [6.8, -6.2]
     ]
+  },
+  // Visiting Teacher (Mario / Ibu) strolling inside classroom after daily outdoor meeting
+  visitingTeacherNpc: {
+    locationId: 'visiting_teacher',
+    startPosition: [-4.8, -6.0],
+    triggerRadius: 2.8,
+    walkSpeed: 1.65,
+    pauseSeconds: 2.4,
+    waypoints: [
+      [-4.8, -6.0],
+      [0.0, -4.5],
+      [0.0, 2.2],
+      [4.8, 6.4],
+      [-4.8, 6.4],
+      [-8.4, 2.2],
+      [-8.4, -5.0]
+    ]
   }
 };

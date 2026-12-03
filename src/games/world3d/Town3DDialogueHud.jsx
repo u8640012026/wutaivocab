@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useI18n } from '../../context/I18nContext';
-import { getDialogueTreeForLocation } from '../town/townData';
+import { getDialogueTreeForLocation, getSchoolVisitingTeacherDialogueTree } from '../town/townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import { CinemaTheaterModal } from '../town/CinemaTheaterModal';
 import {
@@ -21,17 +21,24 @@ export const Town3DDialogueHud = ({
   onQuestProgress,
   isVisitingTeacher = false,
   visitingTeacher = null,
+  hasMetTeacherToday = false,
+  isSchoolVisitingTeacher = false,
+  onSwitchToSchoolTeacher,
   onTeacherBonusClaimed,
   onDialogueComplete
 }) => {
   const { lang } = useI18n();
   const isZh = lang === 'zh-TW';
+  const isSchoolTeacherMode = Boolean(location?.id === 'school' && isSchoolVisitingTeacher && visitingTeacher);
   const tree = useMemo(() => {
+    if (isSchoolTeacherMode) {
+      return getSchoolVisitingTeacherDialogueTree(visitingTeacher);
+    }
     return getDialogueTreeForLocation(location?.id, {
       isTeacherActive: isVisitingTeacher,
       teacher: visitingTeacher
     });
-  }, [location?.id, isVisitingTeacher, visitingTeacher]);
+  }, [location?.id, isVisitingTeacher, visitingTeacher, isSchoolTeacherMode]);
 
   const [currentNodeId, setCurrentNodeId] = useState(tree?.startNode || 'welcome');
   const [nodeHistory, setNodeHistory] = useState([]);
@@ -44,11 +51,11 @@ export const Town3DDialogueHud = ({
   const currentNode = tree?.nodes?.[currentNodeId];
 
   const activeVoicePersonaKey = useMemo(() => {
-    if (isVisitingTeacher && visitingTeacher?.id) {
+    if ((isVisitingTeacher || isSchoolTeacherMode) && visitingTeacher?.id) {
       return visitingTeacher.id;
     }
     return location?.id || 'mario';
-  }, [isVisitingTeacher, visitingTeacher, location]);
+  }, [isVisitingTeacher, isSchoolTeacherMode, visitingTeacher, location]);
 
   useEffect(() => {
     if (currentNode?.en) {
@@ -92,6 +99,12 @@ export const Town3DDialogueHud = ({
       return;
     }
 
+    if (opt.action === 'OPEN_VISITING_TEACHER_SHOP') {
+      stopSpeech();
+      onOpenShop?.('visiting_teacher');
+      return;
+    }
+
     if (opt.action === 'OPEN_QUESTS') {
       stopSpeech();
       onOpenQuests?.();
@@ -132,9 +145,10 @@ export const Town3DDialogueHud = ({
     }
   };
 
-  const displayAvatar = isVisitingTeacher ? visitingTeacher.avatar : location.npcAvatar;
-  const displayPortrait = isVisitingTeacher ? visitingTeacher.portrait : location.npcPortrait;
-  const displayRole = isVisitingTeacher ? visitingTeacher.roleZh : location.npcRole;
+  const showTeacherPortrait = Boolean((isVisitingTeacher || isSchoolTeacherMode) && visitingTeacher);
+  const displayAvatar = showTeacherPortrait ? visitingTeacher.avatar : location.npcAvatar;
+  const displayPortrait = showTeacherPortrait ? visitingTeacher.portrait : location.npcPortrait;
+  const displayRole = showTeacherPortrait ? visitingTeacher.roleZh : location.npcRole;
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 p-2.5 sm:p-5 pointer-events-none flex flex-col items-center">
@@ -195,6 +209,24 @@ export const Town3DDialogueHud = ({
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
                   <span>{isZh ? '商店' : 'Shop'}</span>
+                </button>
+              )}
+              {isSchoolTeacherMode && (
+                <button
+                  onClick={() => { stopSpeech(); onOpenShop?.('visiting_teacher'); }}
+                  className="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 animate-pulse"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{isZh ? '鬼抓人小舖' : 'Tag Shop'}</span>
+                </button>
+              )}
+              {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
+                <button
+                  onClick={() => { stopSpeech(); soundEngine.click(); onSwitchToSchoolTeacher(); }}
+                  className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isZh ? `找 ${visitingTeacher.id === 'ibu' ? 'Ibu' : 'Mario'}` : `Find ${visitingTeacher.id === 'ibu' ? 'Ibu' : 'Mario'}`}</span>
                 </button>
               )}
               {location.id === 'cinema' && (
@@ -281,6 +313,22 @@ export const Town3DDialogueHud = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[24vh] overflow-y-auto pr-0.5">
+              {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
+                <button
+                  onClick={() => { stopSpeech(); soundEngine.click(); onSwitchToSchoolTeacher(); }}
+                  className="text-left p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 transition-all flex items-center gap-2 cursor-pointer active:scale-98"
+                >
+                  <span className="w-5 h-5 rounded-md bg-amber-500 text-white flex items-center justify-center text-[11px] font-black shrink-0">
+                    👻
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs sm:text-sm font-black text-amber-200 leading-snug">
+                      {isZh ? `我要找 ${visitingTeacher.nameZh}（鬼抓人道具）` : `Find ${visitingTeacher.nameEn} (Tag Props)`}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                </button>
+              )}
               {currentNode.options?.map((opt, idx) => (
                 <button
                   key={idx}

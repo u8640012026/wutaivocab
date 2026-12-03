@@ -7,13 +7,21 @@ import {
   decodeCompactOutfit,
   isValidCompactOutfitCode
 } from './avatarCatalog';
+import {
+  createTagDisguiseMesh,
+  createGhostOverheadMarker,
+  updateGhostOverheadMarker,
+  createTagCountdownSprite,
+  updateTagCountdownSprite,
+  applyAvatarProtectionOpacity
+} from './tagVisuals3D';
 
 /**
  * Lightweight 30-Player Remote Avatar Pool for Three.js (iPad Safari optimized).
  * - Uses shared Paper-Doll geometries & cached CanvasTextures via avatarBuilder3D
  * - Uses translucent ground shadow discs instead of dynamic castShadow
- * - Renders nametag via cached CanvasTexture + Sprite
- * - Renders spinning/bobbing shared 3D red (!) and gold (★) quest status markers overhead
+ * - Renders nametag via cached CanvasTexture + Sprite (hidden while disguised in Tag)
+ * - Renders overhead quest markers (! / ★), bouncing Tag Ghost icon, and 3/2/1 countdowns
  */
 
 function drawBadgeCanvas(labelText, badgeIcon, isTeacher) {
@@ -81,7 +89,7 @@ export class RemotePlayerPool {
     const outfitKey = JSON.stringify(outfit);
 
     const group = new THREE.Group();
-    let doll = createPaperDollAvatar(outfit, { useShadowDisc: true, castShadow: false });
+    const doll = createPaperDollAvatar(outfit, { useShadowDisc: true, castShadow: false });
     group.add(doll);
 
     const badgeIcon = this._resolveBadgeIcon(player);
@@ -94,25 +102,35 @@ export class RemotePlayerPool {
     sprite.scale.set(2.3, 0.52, 1);
 
     const questMarker = createOverheadQuestMarker();
-    group.add(sprite, questMarker.root);
+    const ghostMarker = createGhostOverheadMarker();
+    const countdownSprite = createTagCountdownSprite();
+
+    group.add(sprite, questMarker.root, ghostMarker.root, countdownSprite.sprite);
     group.position.set(player.x || 0, 0, player.z || 0);
     this.root.add(group);
 
     return {
       group,
       doll,
+      disguiseMesh: null,
+      disguiseType: null,
       outfitKey,
       sprite,
       spriteMat,
       tex,
       questMarker,
+      ghostMarker,
+      countdownSprite,
       questStatus: player.questStatus || 'none',
       badgeKey: `${player.displayName}|${badgeIcon}|${isTeacher}`,
       targetX: player.x || 0,
       targetZ: player.z || 0,
       targetYaw: player.yaw || 0,
       seatId: player.seatId || null,
-      walkPhase: 0
+      walkPhase: 0,
+      isTagGhost: false,
+      tagProtectedUntil: 0,
+      countdownText: ''
     };
   }
 
@@ -121,8 +139,14 @@ export class RemotePlayerPool {
     return '';
   }
 
-  sync(remotePlayers, currentSceneId) {
+  sync(remotePlayers, currentSceneId, { inTagMode = false, tagState = null } = {}) {
     const activeIds = new Set();
+    const now = Date.now();
+
+    const globalCountdownText =
+      inTagMode && tagState?.phase === 'countdown' && tagState.countdownEndsAt > now
+        ? String(Math.min(3, Math.max(1, Math.ceil((tagState.countdownEndsAt - now) / 1000))))
+        : '';
 
     remotePlayers.forEach((p) => {
       if (!p || !p.id || p.sceneId !== currentSceneId) return;
@@ -146,11 +170,40 @@ export class RemotePlayerPool {
         }
       }
 
+      const isGhost = Boolean(inTagMode && tagState?.phase === 'playing' && tagState.ghostId === id);
+      const nextDisguise = inTagMode && !isGhost && p.tagDisguise ? String(p.tagDisguise) : null;
+      if (nextDisguise !== entry.disguiseType) {
+        if (entry.disguiseMesh) {
+          entry.group.remove(entry.disguiseMesh);
+          entry.disguiseMesh = null;
+        }
+        entry.disguiseType = nextDisguise;
+        if (nextDisguise) {
+          entry.disguiseMesh = createTagDisguiseMesh(nextDisguise);
+          entry.group.add(entry.disguiseMesh);
+          entry.doll.visible = false;
+        } else {
+          entry.doll.visible = true;
+        }
+      }
+
+      entry.isTagGhost = isGhost;
+      entry.tagProtectedUntil = inTagMode ? (Number(p.tagProtectedUntil) || 0) : 0;
+
+      let cdText = globalCountdownText;
+      if (!cdText && inTagMode && isGhost && tagState?.ghostActiveSince === 0 && tagState?.ghostFreezeEndsAt > now) {
+        cdText = String(Math.min(3, Math.max(1, Math.ceil((tagState.ghostFreezeEndsAt - now) / 1000))));
+      }
+      if (!cdText && inTagMode && entry.tagProtectedUntil > now) {
+        cdText = String(Math.min(3, Math.max(1, Math.ceil((entry.tagProtectedUntil - now) / 1000))));
+      }
+      entry.countdownText = cdText;
+
       entry.targetX = p.x ?? entry.targetX;
       entry.targetZ = p.z ?? entry.targetZ;
       entry.targetYaw = p.yaw ?? entry.targetYaw;
       entry.seatId = p.seatId || null;
-      entry.questStatus = p.questStatus || 'none';
+      entry.questStatus = inTagMode ? 'none' : (p.questStatus || 'none');
 
       const badgeIcon = this._resolveBadgeIcon(p);
       const isTeacher = Boolean(p.isVerifiedTeacher);
@@ -166,12 +219,14 @@ export class RemotePlayerPool {
       }
     });
 
-    // Remove players who left or changed scenes (geometries/textures in avatarBuilder3D are shared & cached)
+    // Remove players who left or changed scenes
     for (const [id, entry] of this.avatars.entries()) {
       if (!activeIds.has(id)) {
         this.root.remove(entry.group);
         entry.tex.dispose();
         entry.spriteMat.dispose();
+        entry.countdownSprite.tex.dispose();
+        entry.countdownSprite.mat.dispose();
         this.avatars.delete(id);
       }
     }
@@ -180,13 +235,14 @@ export class RemotePlayerPool {
   update(dt, localX, localZ, isIndoor, timeSec = 0) {
     const maxBadgeDist = isIndoor ? 28 : 22;
     const lerpFactor = Math.min(1, dt * 10);
+    const now = Date.now();
 
     this.avatars.forEach((entry) => {
       const dx = entry.targetX - entry.group.position.x;
       const dz = entry.targetZ - entry.group.position.z;
       const moveDist = Math.hypot(dx, dz);
 
-      if (entry.seatId) {
+      if (entry.seatId && !entry.disguiseType) {
         entry.group.position.set(entry.targetX, -0.24, entry.targetZ);
         entry.group.rotation.y = entry.targetYaw;
         animatePaperDollLimbs(entry.doll, { isSeated: true });
@@ -200,18 +256,33 @@ export class RemotePlayerPool {
         while (diff < -Math.PI) diff += Math.PI * 2;
         entry.group.rotation.y += diff * lerpFactor;
 
-        const isMoving = moveDist > 0.08;
-        if (isMoving) {
-          entry.walkPhase += dt * 10;
-        } else {
-          entry.walkPhase = 0;
+        if (!entry.disguiseType) {
+          const isMoving = moveDist > 0.08;
+          if (isMoving) {
+            entry.walkPhase += dt * 10;
+          } else {
+            entry.walkPhase = 0;
+          }
+          animatePaperDollLimbs(entry.doll, { isMoving, walkPhase: entry.walkPhase, isSeated: false });
         }
-        animatePaperDollLimbs(entry.doll, { isMoving, walkPhase: entry.walkPhase, isSeated: false });
+      }
+
+      const isProtected = entry.tagProtectedUntil > now;
+      if (!entry.disguiseType) {
+        applyAvatarProtectionOpacity(entry.doll, isProtected, timeSec);
       }
 
       const distToLocal = Math.hypot(entry.group.position.x - localX, entry.group.position.z - localZ);
-      entry.sprite.visible = distToLocal <= maxBadgeDist;
+      entry.sprite.visible = !entry.disguiseType && distToLocal <= maxBadgeDist;
       updateOverheadQuestMarker(entry.questMarker, entry.questStatus, timeSec);
+
+      const topH = entry.doll.userData?.limbs?.topHeight || 2.05;
+      updateGhostOverheadMarker(entry.ghostMarker, entry.isTagGhost, timeSec, topH + 0.72);
+      updateTagCountdownSprite(
+        entry.countdownSprite,
+        entry.countdownText,
+        entry.isTagGhost ? topH + 1.35 : topH + 0.85
+      );
     });
   }
 
@@ -220,6 +291,8 @@ export class RemotePlayerPool {
       this.root.remove(entry.group);
       entry.tex.dispose();
       entry.spriteMat.dispose();
+      entry.countdownSprite.tex.dispose();
+      entry.countdownSprite.mat.dispose();
     }
     this.avatars.clear();
     this.scene.remove(this.root);

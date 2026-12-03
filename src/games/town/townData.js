@@ -48,6 +48,7 @@ export const VISITING_LOCATION_CYCLE = [
 
 // ── 0.5 霧臺小鎮全景地圖常數與 50 套對話樹匯入 ──
 import { DIALOGUE_VARIANTS, VISITING_TEACHER_VARIANTS } from './townDialogueData.js';
+import { TAG_SHOP_ITEMS } from '../world3d/tagPropsCatalog.js';
 export { DIALOGUE_VARIANTS, VISITING_TEACHER_VARIANTS };
 
 export const TOWN_MAP_PANORAMA_IMG = '/assets/town/town_map_panorama.webp';
@@ -1005,7 +1006,9 @@ export const TOWN_ITEMS = [
     category: 'special',
     description: '週末放學來公園一起打籃球 (play basketball) 吧！',
     descriptionEn: 'A bouncy basketball for weekend games.'
-  }
+  },
+  // 👻 外師鬼抓人專屬道具小舖 (4 件，回校後可向 Mario / Ibu 購買)
+  ...TAG_SHOP_ITEMS
 ];
 
 // ── 4. 雙外師客座巡迴彩蛋系統 (Visiting Teachers: Mario & Ibu) ──
@@ -1208,6 +1211,55 @@ export const getDialogueTreeForLocation = (locationId, options = {}) => {
         zh: '歡迎來到霧臺小鎮！祝你有個充滿活力與收穫的英語學習日！',
         options: [
           { text_en: 'Thank you! Goodbye!', text_zh: '謝謝！再見！', target_id: 'END' }
+        ]
+      }
+    }
+  };
+};
+
+// ── 7.5 外師巡迴完回校駐點對話樹 (不含於 50 套輪替中，獨立供學校內外師與鬼抓人道具小舖使用) ──
+export const getSchoolVisitingTeacherDialogueTree = (teacher) => {
+  const isMario = !teacher || teacher.id !== 'ibu';
+  const nameZh = teacher?.nameZh || (isMario ? '客座外師 Mario' : '客座外師 Ibu');
+  const speaker = isMario ? '外師 Mario (Teacher Mario)' : '外師 Ibu (Teacher Ibu)';
+  return {
+    variantId: `school_visiting_${isMario ? 'mario' : 'ibu'}`,
+    title: `${nameZh} 學校小舖`,
+    startNode: 'school_teacher_welcome',
+    nodes: {
+      school_teacher_welcome: {
+        id: 'school_teacher_welcome',
+        speaker,
+        en: isMario
+          ? "Hey, champion! I finished my walk around Wutai Town and came back to school! Ready for some Tag props?"
+          : "Welcome back to school, superstar! I returned to the classroom after exploring Wutai. Looking for Tag props?",
+        zh: isMario
+          ? "嗨，小冠軍！我巡迴完霧臺小鎮回到學校囉！準備好挑幾個鬼抓人道具了嗎？"
+          : "歡迎回到學校，小明星！我逛完霧臺小鎮回來教室了。想來看看鬼抓人道具嗎？",
+        options: [
+          {
+            text_en: "Yes! Open the Tag Prop Shop, please!",
+            text_zh: "要！請幫我打開鬼抓人道具小舖！",
+            action: 'OPEN_VISITING_TEACHER_SHOP'
+          },
+          {
+            text_en: "How do disguise props work in Tag?",
+            text_zh: "偽裝道具在鬼抓人裡怎麼使用呢？",
+            target_id: 'school_teacher_tip'
+          }
+        ]
+      },
+      school_teacher_tip: {
+        id: 'school_teacher_tip',
+        speaker,
+        en: "Activate one prop in your backpack for 24 hours! Stand still for 2 seconds as a runner to disguise, and move to cancel!",
+        zh: "在背包啟用道具可持續 24 小時！當逃跑者時站定 2 秒就會自動偽裝，一移動就會解除喔！",
+        options: [
+          {
+            text_en: "Awesome! Let's browse your Tag Prop Shop!",
+            text_zh: "太棒了！我要去看看道具小舖！",
+            action: 'OPEN_VISITING_TEACHER_SHOP'
+          }
         ]
       }
     }

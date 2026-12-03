@@ -25,6 +25,7 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
     questPoints,
     addQuestPoints,
     updateDailyQuest,
+    grantRandomTagProp,
     isLoggedIn
   } = useStudent();
 
@@ -133,6 +134,12 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
     } catch (e) {}
 
     await addQuestPoints(activeTemplate.rewardPoints);
+    const isPaidTask = Boolean(
+      activeTemplate.cost > 0 ||
+      activeTemplate.type === 'buy_item' ||
+      activeTemplate.type === 'buy_and_visit'
+    );
+    const giftedProp = isPaidTask && grantRandomTagProp ? await grantRandomTagProp() : null;
     const newClaimed = [...claimedList, activeTemplate.id];
 
     const updated = {
@@ -149,9 +156,15 @@ export const QuestBoardModal = ({ onClose, onNavigateLocation }) => {
 
     setToastMessage({
       type: 'success',
-      text: `🎉 恭喜完成任務！獲得 +${activeTemplate.rewardPoints} 探索積分！今日探索進度 (${newClaimed.length}/${MAX_DAILY_QUESTS})`
+      text: giftedProp
+        ? (isZh
+            ? `🎉 恭喜完成任務！獲得 +${activeTemplate.rewardPoints} 探索積分，並隨機獲贈鬼抓人道具「${giftedProp.icon} ${giftedProp.nameZh}」！(${newClaimed.length}/${MAX_DAILY_QUESTS})`
+            : `🎉 Quest complete! +${activeTemplate.rewardPoints} pts & bonus Tag prop "${giftedProp.icon} ${giftedProp.nameEn}"! (${newClaimed.length}/${MAX_DAILY_QUESTS})`)
+        : (isZh
+            ? `🎉 恭喜完成任務！獲得 +${activeTemplate.rewardPoints} 探索積分！今日探索進度 (${newClaimed.length}/${MAX_DAILY_QUESTS})`
+            : `🎉 Quest complete! +${activeTemplate.rewardPoints} pts! (${newClaimed.length}/${MAX_DAILY_QUESTS})`)
     });
-    setTimeout(() => setToastMessage(null), 4000);
+    setTimeout(() => setToastMessage(null), 4500);
   };
 
   // 放棄當前任務 (重新選擇)

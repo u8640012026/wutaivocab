@@ -17,6 +17,14 @@ import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
+import {
+  createTagDisguiseMesh,
+  createGhostOverheadMarker,
+  updateGhostOverheadMarker,
+  createTagCountdownSprite,
+  updateTagCountdownSprite,
+  applyAvatarProtectionOpacity
+} from './tagVisuals3D';
 
 const toExitSpawn = (b) => ({
   x: b.exitSpawnPoint[0],
@@ -39,6 +47,7 @@ export const World3DCanvas = ({
   spawnOverride = null,
   locationsById,
   visitingTeacherLocationId,
+  visitingTeacherId = 'mario',
   hasMetTeacherToday,
   isDark,
   cameraMode = 'third',
@@ -54,6 +63,16 @@ export const World3DCanvas = ({
   isZh = true,
   placedFurniture = [],
   teacherBuildProp = null,
+  inTagMode = false,
+  tagState = null,
+  tagSpeedMult = 1,
+  isTagFrozen = false,
+  isLocalGhost = false,
+  localTagProtectedUntil = 0,
+  activeDisguiseProp = null,
+  localTagDisguise = null,
+  onTagDisguiseChange,
+  onInteractVisitingTeacher,
   onPlaceFurniture,
   onRemoveFurniture,
   onNearestLocationChange,
@@ -92,6 +111,16 @@ export const World3DCanvas = ({
     myQuestStatus,
     avatarOutfit,
     isZh,
+    inTagMode,
+    tagState,
+    tagSpeedMult,
+    isTagFrozen,
+    isLocalGhost,
+    localTagProtectedUntil,
+    activeDisguiseProp,
+    localTagDisguise,
+    onTagDisguiseChange,
+    onInteractVisitingTeacher,
     onPlaceFurniture,
     onRemoveFurniture,
     onNearestLocationChange,
@@ -179,9 +208,28 @@ export const World3DCanvas = ({
       castShadow: !isTouchDevice,
       useShadowDisc: isTouchDevice
     });
+    nextDoll.visible = !propsRef.current.localTagDisguise;
     pMesh.add(nextDoll);
     pMesh.userData.doll = nextDoll;
   }, [avatarOutfit]);
+
+  // Swap local disguise 3D prop mesh when localTagDisguise toggles
+  useEffect(() => {
+    const pMesh = playerMeshRef.current;
+    if (!pMesh) return;
+    if (pMesh.userData.disguiseMesh) {
+      pMesh.remove(pMesh.userData.disguiseMesh);
+      pMesh.userData.disguiseMesh = null;
+    }
+    if (localTagDisguise) {
+      const dMesh = createTagDisguiseMesh(localTagDisguise);
+      pMesh.add(dMesh);
+      pMesh.userData.disguiseMesh = dMesh;
+      if (pMesh.userData.doll) pMesh.userData.doll.visible = false;
+    } else if (pMesh.userData.doll) {
+      pMesh.userData.doll.visible = true;
+    }
+  }, [localTagDisguise]);
 
   // Sync 30-player remote avatar pool & seat occupancy without recreating WebGL context
   useEffect(() => {
@@ -193,9 +241,9 @@ export const World3DCanvas = ({
     });
     occupiedSeatsRef.current = occ;
     if (remotePoolRef.current) {
-      remotePoolRef.current.sync(remotePlayers, worldManifest.worldId);
+      remotePoolRef.current.sync(remotePlayers, worldManifest.worldId, { inTagMode, tagState });
     }
-  }, [remotePlayers, worldManifest.worldId]);
+  }, [remotePlayers, worldManifest.worldId, inTagMode, tagState]);
 
   // Sync teacher-placed white-listed furniture props
   useEffect(() => {
@@ -255,8 +303,18 @@ export const World3DCanvas = ({
     st.seatedSeat = null;
     propsRef.current.onSeatChange?.(null);
 
+    const tagOnly = Boolean(propsRef.current.inTagMode);
+    if (tagOnly && lbl.actionType !== 'exit_indoor' && lbl.actionType !== 'enter_indoor') {
+      return;
+    }
+
     if (lbl.actionType === 'quest_wall') {
       propsRef.current.onOpenQuestWall?.();
+      return;
+    }
+
+    if (lbl.actionType === 'visiting_teacher_indoor') {
+      propsRef.current.onInteractVisitingTeacher?.();
       return;
     }
 
@@ -362,7 +420,10 @@ export const World3DCanvas = ({
     if (worldManifest.sceneType === 'indoor') {
       indoorCtx = worldManifest.indoorKind === 'home'
         ? buildHomeInterior(worldManifest, envRefs, isDarkRef.current)
-        : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current);
+        : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
+            showVisitingTeacher: Boolean(hasMetTeacherToday),
+            visitingTeacherId
+          });
       scene.add(indoorCtx.group);
       clickableMeshes = [...indoorCtx.groundTargets, ...indoorCtx.interactiveMeshes];
       boxColliders.push(...indoorCtx.boxColliders);
@@ -408,15 +469,23 @@ export const World3DCanvas = ({
       scene.add(ambientCtx.group);
     }
 
-    // Player Avatar (Paper-Doll 3D Engine) + Overhead 3D Quest Status Marker (! / ★)
+    // Player Avatar (Paper-Doll 3D Engine) + Overhead Markers
     const playerMesh = new THREE.Group();
     const playerDoll = createPaperDollAvatar(propsRef.current.avatarOutfit, {
       castShadow: !isTouchDevice,
       useShadowDisc: isTouchDevice
     });
     const localQuestMarker = createOverheadQuestMarker();
-    playerMesh.add(playerDoll, localQuestMarker.root);
+    const localGhostMarker = createGhostOverheadMarker();
+    const localCountdownSprite = createTagCountdownSprite();
+    playerMesh.add(playerDoll, localQuestMarker.root, localGhostMarker.root, localCountdownSprite.sprite);
     playerMesh.userData.doll = playerDoll;
+    if (propsRef.current.localTagDisguise) {
+      const initDisguise = createTagDisguiseMesh(propsRef.current.localTagDisguise);
+      playerMesh.add(initDisguise);
+      playerMesh.userData.disguiseMesh = initDisguise;
+      playerDoll.visible = false;
+    }
     playerMeshRef.current = playerMesh;
     scene.add(playerMesh);
 
@@ -441,12 +510,19 @@ export const World3DCanvas = ({
     destRing.position.y = 0.08;
     scene.add(destRing);
 
-    // Patrol state for indoor Principal
+    // Patrol state for indoor Principal & Visiting Teacher
     const patrolState = {
       wpIndex: 1,
       pauseLeft: 1.5,
       walkPhase: 0
     };
+    const vtPatrolState = {
+      wpIndex: 1,
+      pauseLeft: 1.2,
+      walkPhase: 0
+    };
+    let tagIdleSeconds = 0;
+    let lastDisguiseSent = null;
 
     // Input state
     const keys = {};
@@ -460,14 +536,20 @@ export const World3DCanvas = ({
 
     const triggerContextualAction = () => {
       const st = playerStateRef.current;
+      const tagOnly = Boolean(propsRef.current.inTagMode);
       if (worldManifest.sceneType === 'indoor') {
         const ex = worldManifest.exitDoor;
         if (Math.hypot(st.x - ex.position[0], st.z - ex.position[1]) <= ex.triggerRadius) {
           propsRef.current.onExitIndoor?.();
           return;
         }
+        if (tagOnly) return;
         if (worldManifest.indoorKind === 'home' && nearestHomeProp) {
           propsRef.current.onHomePropInteract?.(nearestHomeProp);
+          return;
+        }
+        if (st.nearestId === 'visiting_teacher') {
+          propsRef.current.onInteractVisitingTeacher?.();
           return;
         }
         if (st.nearestId) {
@@ -494,7 +576,7 @@ export const World3DCanvas = ({
         const b = worldManifest.buildings.find((item) => item.locationId === st.nearestId);
         if (b?.indoorWorldId) {
           propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
-        } else {
+        } else if (!tagOnly) {
           propsRef.current.onInteractLocation?.(st.nearestId);
         }
       }
@@ -558,24 +640,30 @@ export const World3DCanvas = ({
         if (hits.length > 0) {
           const hit = hits[0];
           const ud = hit.object.userData || {};
+          const tagOnly = Boolean(propsRef.current.inTagMode);
 
-          if (ud.placedFurnitureId && propsRef.current.teacherBuildProp) {
+          if (ud.placedFurnitureId && propsRef.current.teacherBuildProp && !tagOnly) {
             propsRef.current.onRemoveFurniture?.(ud.placedFurnitureId);
             return;
           }
 
           if (ud.actionType === 'blackboard') {
-            propsRef.current.onBlackboardSpeak?.(ud.textEn);
+            if (!tagOnly) propsRef.current.onBlackboardSpeak?.(ud.textEn);
             return;
           }
 
           if (ud.actionType === 'quest_wall') {
-            propsRef.current.onOpenQuestWall?.();
+            if (!tagOnly) propsRef.current.onOpenQuestWall?.();
+            return;
+          }
+
+          if (ud.actionType === 'visiting_teacher_indoor') {
+            if (!tagOnly) propsRef.current.onInteractVisitingTeacher?.();
             return;
           }
 
           if (ud.actionType === 'home_prop' && ud.propData) {
-            propsRef.current.onHomePropInteract?.(ud.propData);
+            if (!tagOnly) propsRef.current.onHomePropInteract?.(ud.propData);
             return;
           }
 
@@ -599,7 +687,7 @@ export const World3DCanvas = ({
             ? ud.instancedSeatMap[hit.instanceId]
             : (ud.seatId && indoorCtx ? indoorCtx.seats.find((s) => s.id === ud.seatId) : null);
 
-          if (resolvedSeat) {
+          if (resolvedSeat && !tagOnly) {
             if (occupiedSeatsRef.current.has(resolvedSeat.id)) {
               return;
             }
@@ -620,7 +708,7 @@ export const World3DCanvas = ({
             return;
           }
 
-          if (ud.locationId) {
+          if (ud.locationId && !tagOnly) {
             if (worldManifest.sceneType === 'indoor') {
               propsRef.current.onInteractLocation?.(ud.locationId);
               return;
@@ -644,6 +732,27 @@ export const World3DCanvas = ({
                   z: b.npcPosition[1] - (b.npcPosition[1] / dirLen) * 1.8,
                   autoEnterBuilding: b.indoorWorldId ? b : null,
                   autoInteractLocationId: b.indoorWorldId ? null : ud.locationId
+                };
+              }
+              return;
+            }
+          }
+
+          if (ud.locationId && tagOnly && worldManifest.sceneType !== 'indoor') {
+            const b = worldManifest.buildings.find((item) => item.locationId === ud.locationId);
+            if (b?.indoorWorldId) {
+              const dist = Math.hypot(
+                playerStateRef.current.x - b.npcPosition[0],
+                playerStateRef.current.z - b.npcPosition[1]
+              );
+              if (dist <= b.triggerRadius + 0.6) {
+                propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
+              } else {
+                const dirLen = Math.hypot(b.npcPosition[0], b.npcPosition[1]) || 1;
+                playerStateRef.current.targetPoint = {
+                  x: b.npcPosition[0] - (b.npcPosition[0] / dirLen) * 1.8,
+                  z: b.npcPosition[1] - (b.npcPosition[1] / dirLen) * 1.8,
+                  autoEnterBuilding: b
                 };
               }
               return;
@@ -788,15 +897,24 @@ export const World3DCanvas = ({
       const {
         cameraMode: mode,
         isDialogueOpen: inDialogue,
-        activeLocationId: activeLoc
+        activeLocationId: activeLoc,
+        inTagMode: isTagActive,
+        tagState: liveTagState,
+        tagSpeedMult: liveTagSpeedMult,
+        isTagFrozen: tagFrozen,
+        isLocalGhost: localGhost,
+        localTagProtectedUntil: localProtUntil,
+        activeDisguiseProp: disguisePropCfg,
+        localTagDisguise: curLocalDisguise
       } = propsRef.current;
+      const wallNow = Date.now();
 
       // 1. Movement input
       let moveX = 0;
       let moveZ = 0;
       let isMoving = false;
 
-      if (!inDialogue) {
+      if (!inDialogue && !(isTagActive && tagFrozen)) {
         let forward = 0;
         let strafe = 0;
         if (keys['w'] || keys['arrowup']) forward += 1;
@@ -822,7 +940,9 @@ export const World3DCanvas = ({
           moveZ = (-cosY * forward) + (-sinY * strafe);
           const mag = Math.hypot(moveX, moveZ) || 1;
           const baseSpeed = worldManifest.sceneType === 'indoor' ? 5.0 : 7.0;
-          const speed = (keys['shift'] ? baseSpeed * 1.45 : baseSpeed) * Math.min(mag, 1);
+          const speed = isTagActive
+            ? baseSpeed * (liveTagSpeedMult || 1) * Math.min(mag, 1)
+            : (keys['shift'] ? baseSpeed * 1.45 : baseSpeed) * Math.min(mag, 1);
           moveX = (moveX / mag) * speed;
           moveZ = (moveZ / mag) * speed;
           isMoving = true;
@@ -838,21 +958,24 @@ export const World3DCanvas = ({
             } else if (tp.autoEnterBuilding) {
               const b = tp.autoEnterBuilding;
               propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
-            } else if (tp.autoSeat) {
+            } else if (!isTagActive && tp.autoSeat) {
               if (!occupiedSeatsRef.current.has(tp.autoSeat.id)) {
                 st.seatedSeat = tp.autoSeat;
                 propsRef.current.onSeatChange?.(tp.autoSeat);
               }
-            } else if (tp.autoInteractLocationId) {
+            } else if (!isTagActive && tp.autoInteractLocationId) {
               propsRef.current.onInteractLocation?.(tp.autoInteractLocationId);
             }
           } else {
-            const speed = worldManifest.sceneType === 'indoor' ? 5.2 : 7.2;
+            const baseClickSpeed = worldManifest.sceneType === 'indoor' ? 5.2 : 7.2;
+            const speed = isTagActive ? baseClickSpeed * (liveTagSpeedMult || 1) : baseClickSpeed;
             moveX = (dx / dist) * speed;
             moveZ = (dz / dist) * speed;
             isMoving = true;
           }
         }
+      } else if (isTagActive && tagFrozen) {
+        st.targetPoint = null;
       }
 
       if (isMoving) {
@@ -869,8 +992,28 @@ export const World3DCanvas = ({
         st.walkPhase = 0;
       }
 
+      // Auto-disguise after standing still 2s as a Tag runner; cancel immediately on move
+      if (isTagActive && !localGhost && !tagFrozen && disguisePropCfg) {
+        if (isMoving) {
+          tagIdleSeconds = 0;
+          if (curLocalDisguise || lastDisguiseSent) {
+            lastDisguiseSent = null;
+            propsRef.current.onTagDisguiseChange?.(null);
+          }
+        } else {
+          tagIdleSeconds += dt;
+          if (tagIdleSeconds >= 2.0 && curLocalDisguise !== disguisePropCfg && lastDisguiseSent !== disguisePropCfg) {
+            lastDisguiseSent = disguisePropCfg;
+            propsRef.current.onTagDisguiseChange?.(disguisePropCfg);
+          }
+        }
+      } else {
+        tagIdleSeconds = 0;
+        if (lastDisguiseSent) lastDisguiseSent = null;
+      }
+
       // Destination ring
-      if (st.targetPoint && !inDialogue) {
+      if (st.targetPoint && !inDialogue && !(isTagActive && tagFrozen)) {
         destRing.visible = true;
         destRing.position.set(st.targetPoint.x, 0.08, st.targetPoint.z);
         const pulse = 0.85 + Math.sin(tSec * 6) * 0.2;
@@ -879,18 +1022,34 @@ export const World3DCanvas = ({
         destRing.visible = false;
       }
 
-      // Update player mesh (standing/walking vs seated at desk) & overhead 3D ! / ★ marker
+      // Update player mesh (standing/walking vs seated at desk) & overhead markers
       playerMesh.visible = mode !== 'first';
-      updateOverheadQuestMarker(localQuestMarker, propsRef.current.myQuestStatus, tSec);
+      updateOverheadQuestMarker(localQuestMarker, isTagActive ? 'none' : propsRef.current.myQuestStatus, tSec);
       const activeDoll = playerMesh.userData.doll || playerMesh;
-      if (st.seatedSeat) {
+      const topH = activeDoll.userData?.limbs?.topHeight || 2.05;
+      updateGhostOverheadMarker(localGhostMarker, Boolean(isTagActive && localGhost), tSec, topH + 0.72);
+
+      let localCdText = '';
+      if (isTagActive && liveTagState?.phase === 'countdown' && liveTagState.countdownEndsAt > wallNow) {
+        localCdText = String(Math.min(3, Math.max(1, Math.ceil((liveTagState.countdownEndsAt - wallNow) / 1000))));
+      } else if (isTagActive && localGhost && liveTagState?.ghostActiveSince === 0 && liveTagState?.ghostFreezeEndsAt > wallNow) {
+        localCdText = String(Math.min(3, Math.max(1, Math.ceil((liveTagState.ghostFreezeEndsAt - wallNow) / 1000))));
+      } else if (isTagActive && localProtUntil > wallNow) {
+        localCdText = String(Math.min(3, Math.max(1, Math.ceil((localProtUntil - wallNow) / 1000))));
+      }
+      updateTagCountdownSprite(localCountdownSprite, localCdText, localGhost ? topH + 1.35 : topH + 0.85);
+      applyAvatarProtectionOpacity(activeDoll, Boolean(isTagActive && localProtUntil > wallNow), tSec);
+
+      if (st.seatedSeat && !curLocalDisguise) {
         playerMesh.position.set(st.seatedSeat.position[0], -0.24, st.seatedSeat.position[1]);
         playerMesh.rotation.y = st.seatedSeat.yaw;
         animatePaperDollLimbs(activeDoll, { isSeated: true });
       } else {
         playerMesh.position.set(st.x, 0, st.z);
         playerMesh.rotation.y = st.yaw;
-        animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
+        if (!curLocalDisguise) {
+          animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
+        }
       }
 
       // 2. Scene-specific updates (Indoor Principal Patrol & Seats vs Outdoor NPCs)
@@ -961,6 +1120,68 @@ export const World3DCanvas = ({
           p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
         }
 
+        // Classroom Visiting Teacher patrolling (visible when not in Tag mode)
+        let insideVisitingTeacher = false;
+        let vt = null;
+        if (indoorCtx.visitingTeacher) {
+          vt = indoorCtx.visitingTeacher;
+          vt.group.visible = !isTagActive;
+          if (!isTagActive) {
+            const vtPos = vt.group.position;
+            const distToVt = Math.hypot(st.x - vtPos.x, st.z - vtPos.z);
+            insideVisitingTeacher = distToVt <= vt.cfg.triggerRadius;
+            if (insideVisitingTeacher && !insidePrincipal) {
+              nearestId = 'visiting_teacher';
+            }
+
+            const vtLimbs = vt.mesh.userData.limbs;
+            if (inDialogue || distToVt <= 2.3) {
+              vt.mesh.rotation.y = Math.atan2(st.x - vtPos.x, st.z - vtPos.z);
+              if (vtLimbs) {
+                vtLimbs.leftLeg.rotation.x = 0;
+                vtLimbs.rightLeg.rotation.x = 0;
+                vtLimbs.leftArm.rotation.x = 0;
+                vtLimbs.rightArm.rotation.x = 0;
+              }
+            } else if (vtPatrolState.pauseLeft > 0) {
+              vtPatrolState.pauseLeft -= dt;
+              if (vtLimbs) {
+                vtLimbs.leftLeg.rotation.x = 0;
+                vtLimbs.rightLeg.rotation.x = 0;
+                vtLimbs.leftArm.rotation.x = 0;
+                vtLimbs.rightArm.rotation.x = 0;
+              }
+            } else {
+              const wp = vt.cfg.waypoints[vtPatrolState.wpIndex];
+              const dx = wp[0] - vtPos.x;
+              const dz = wp[1] - vtPos.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist < 0.2) {
+                vtPatrolState.pauseLeft = vt.cfg.pauseSeconds;
+                vtPatrolState.wpIndex = (vtPatrolState.wpIndex + 1) % vt.cfg.waypoints.length;
+              } else {
+                const step = Math.min(dist, vt.cfg.walkSpeed * dt);
+                vtPos.x += (dx / dist) * step;
+                vtPos.z += (dz / dist) * step;
+                const targetYaw = Math.atan2(dx, dz);
+                let diff = targetYaw - vt.mesh.rotation.y;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                vt.mesh.rotation.y += diff * Math.min(1, dt * 8);
+                vtPatrolState.walkPhase += dt * 7.2;
+                if (vtLimbs) {
+                  const sw = Math.sin(vtPatrolState.walkPhase) * 0.45;
+                  vtLimbs.leftLeg.rotation.x = sw;
+                  vtLimbs.rightLeg.rotation.x = -sw;
+                  vtLimbs.leftArm.rotation.x = -sw * 0.7;
+                  vtLimbs.rightArm.rotation.x = sw * 0.7;
+                }
+              }
+            }
+            vt.ring.material.opacity = insideVisitingTeacher ? 0.9 : 0.48 + Math.sin(tSec * 3.4) * 0.12;
+          }
+        }
+
         // Home interactive props proximity check
         nearestHomeProp = null;
         if (worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.interactiveProps)) {
@@ -997,15 +1218,18 @@ export const World3DCanvas = ({
             type: 'exit',
             label: zhUi ? (ex.labelZh || '走出室內回到小鎮') : (ex.labelEn || 'Exit to Town')
           };
-        } else if (insidePrincipal && p) {
+        } else if (!isTagActive && insideVisitingTeacher && vt) {
+          const vtLabel = visitingTeacherId === 'ibu' ? (zhUi ? '和外師 Ibu 買道具' : 'Talk to Teacher Ibu') : (zhUi ? '和外師 Mario 買道具' : 'Talk to Teacher Mario');
+          nextNearestAction = { type: 'visiting_teacher', label: vtLabel };
+        } else if (!isTagActive && insidePrincipal && p) {
           nextNearestAction = { type: 'npc', id: p.cfg.locationId, label: zhUi ? '和 校長 對話' : 'Talk to Principal' };
-        } else if (nearestHomeProp) {
+        } else if (!isTagActive && nearestHomeProp) {
           nextNearestAction = {
             type: 'home_prop',
             propData: nearestHomeProp,
             label: zhUi ? `${nearestHomeProp.icon} 互動：${nearestHomeProp.nameZh}` : `${nearestHomeProp.icon} ${nearestHomeProp.nameEn}`
           };
-        } else if (closestSeat) {
+        } else if (!isTagActive && closestSeat) {
           nextNearestAction = {
             type: 'seat',
             seat: closestSeat,
@@ -1060,7 +1284,7 @@ export const World3DCanvas = ({
           const locTitle = zhUi ? (locMeta?.nameZh || nearestId) : (locMeta?.nameEn || nearestId);
           if (b?.indoorWorldId) {
             nextNearestAction = { type: 'enter', building: b, label: zhUi ? `走進 ${locTitle}` : `Enter ${locTitle}` };
-          } else {
+          } else if (!isTagActive) {
             nextNearestAction = { type: 'npc', id: nearestId, label: zhUi ? `和 ${locTitle} 對話` : `Talk: ${locTitle}` };
           }
         }
@@ -1228,7 +1452,7 @@ export const World3DCanvas = ({
 
         const zhUi = propsRef.current.isZh !== false;
         if (worldManifest.sceneType === 'indoor' && indoorCtx) {
-          if (indoorCtx.principal) {
+          if (!isTagActive && indoorCtx.principal) {
             const pPos = indoorCtx.principal.group.position;
             const pDist = Math.hypot(st.x - pPos.x, st.z - pPos.z);
             pushLabel(pPos.x, 2.55, pPos.z, {
@@ -1241,7 +1465,21 @@ export const World3DCanvas = ({
             });
           }
 
-          if (worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.rooms)) {
+          if (!isTagActive && indoorCtx.visitingTeacher) {
+            const vPos = indoorCtx.visitingTeacher.group.position;
+            const vDist = Math.hypot(st.x - vPos.x, st.z - vPos.z);
+            pushLabel(vPos.x, 2.55, vPos.z, {
+              id: 'visiting_teacher_indoor',
+              actionType: 'visiting_teacher_indoor',
+              nameZh: visitingTeacherId === 'ibu' ? (zhUi ? '外師 Ibu (鬼抓人小舖)' : 'Teacher Ibu') : (zhUi ? '外師 Mario (鬼抓人小舖)' : 'Teacher Mario'),
+              avatar: visitingTeacherId === 'ibu' ? '👩‍🏫' : '👨‍🏫',
+              isNearby: vDist <= indoorCtx.visitingTeacher.cfg.triggerRadius,
+              isTeacherHere: true,
+              actionHint: zhUi ? 'E 買道具' : 'E Shop'
+            });
+          }
+
+          if (!isTagActive && worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.rooms)) {
             worldManifest.rooms.forEach((rm) => {
               pushLabel(rm.center[0], 2.35, rm.center[1], {
                 id: `room_${rm.id}`,
@@ -1266,7 +1504,7 @@ export const World3DCanvas = ({
           });
 
           const qw = worldManifest.bulletinBoard;
-          if (qw) {
+          if (!isTagActive && qw) {
             pushLabel(qw.position[0] - 0.3, qw.position[1] + 1.15, qw.position[2], {
               id: 'quest_wall',
               actionType: 'quest_wall',
@@ -1290,6 +1528,7 @@ export const World3DCanvas = ({
           }
         } else {
           npcEntries.forEach((entry) => {
+            if (isTagActive && !entry.cfg.indoorWorldId) return;
             const [nx, nz] = entry.cfg.npcPosition;
             const dist = Math.hypot(st.x - nx, st.z - nz);
             if (dist > 34 && !entry.isTeacherHere) return;
@@ -1300,7 +1539,7 @@ export const World3DCanvas = ({
               nameZh: zhUi ? (locMeta?.nameZh || entry.cfg.locationId) : (locMeta?.nameEn || entry.cfg.locationId),
               avatar: locMeta?.npcAvatar || '📍',
               isNearby: dist <= entry.cfg.triggerRadius,
-              isTeacherHere: entry.isTeacherHere,
+              isTeacherHere: !isTagActive && entry.isTeacherHere,
               actionHint: entry.cfg.indoorWorldId ? (zhUi ? 'E 進入教室' : 'E Enter') : (zhUi ? 'E 對話' : 'E Talk')
             });
           });
@@ -1356,6 +1595,8 @@ export const World3DCanvas = ({
       remotePoolRef.current = null;
       furnitureGroupRef.current = null;
       furnitureMeshesRef.current = [];
+      localCountdownSprite.tex.dispose();
+      localCountdownSprite.mat.dispose();
       sydneyCtx?.dispose?.();
       disposeObject3D(scene);
       renderer.dispose();
@@ -1363,7 +1604,7 @@ export const World3DCanvas = ({
         container.removeChild(domEl);
       }
     };
-  }, [worldManifest, visitingTeacherLocationId, hasMetTeacherToday, locationsById, joystickRef]);
+  }, [worldManifest, visitingTeacherLocationId, visitingTeacherId, hasMetTeacherToday, locationsById, joystickRef]);
 
   const handleActionButtonClick = () => {
     if (!nearestAction) return;
@@ -1372,6 +1613,8 @@ export const World3DCanvas = ({
     } else if (nearestAction.type === 'enter') {
       const b = nearestAction.building;
       propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
+    } else if (nearestAction.type === 'visiting_teacher') {
+      propsRef.current.onInteractVisitingTeacher?.();
     } else if (nearestAction.type === 'home_prop') {
       propsRef.current.onHomePropInteract?.(nearestAction.propData);
     } else if (nearestAction.type === 'npc') {

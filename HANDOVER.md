@@ -120,6 +120,22 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-03 3D 霧臺小鎮「鬼抓人 (Tag) ＋ 外師回校道具小舖 ＋ 教室離線公布欄」上線**：
+  1. **雙向分群鬼抓人（`workers/wutai-town-do/src/index.js` ＋ `useTownMultiplayer.js` ＋ `WutaiTown3DGame.jsx`）**：
+     - 上方極簡三態 HUD（`inTagMode` 鬼抓人模式 / `isExecutingClassQuest` 課堂任務中 / 一般模式），加入或執行課堂任務時自動隱藏跨鎮、地點、金幣與商店輔助介面。
+     - 雙向隔離 `tagFilter`：一般玩家與鬼抓人玩家彼此互不可見（路人與貓狗照常顯示）；未滿 3 人為等待狀態，滿 3 人時全員頭頂倒數 `3, 2, 1` 隨機選出首位鬼（鬼頭上顯示上下跳動鬼魂圖示）；新加入者享 3 秒半透明呼吸保護＋頭頂倒數 `3, 2, 1`。
+     - 伺服器端權威抓人判定（距離 `<= 1.85m`）與跑馬燈播報（含年級班級座號）；新鬼強制 3 秒定身倒數 `3, 2, 1`，接續 10 秒限時單字選中文（依月份×年級抽取 Here We Go U1～U4，老師／訪客全冊隨機；答錯時逐題縮減選項 `4 → 3 → 2`，滿 10 秒自動解鎖開抓）；室內／室外切換設 4 秒門檻冷卻；4 人以上當鬼離線計入當日離線次數（累計 3 次當日禁玩，3 人以下或逃跑者離線不罰）。
+     - 速度曲線：`src/games/world3d/tagPropsCatalog.js` 統一計算（學生 `1.0`／學生鬼 `1.08→1.50` 60 秒達上限；老師 `1.2`／老師鬼 `1.50→2.00` 60 秒達上限；飛毛腿藥水全狀態等比例 `×1.06`）。
+  2. **外師回校商店街 ＋ 4 款鬼抓人道具（`tagPropsCatalog.js` / `townData.js` / `wutaiSchoolIndoor.js` / `tagVisuals3D.js`）**：
+     - Mario／Ibu 完成每日戶外隨機招呼後回到學校教室與校長同行（2D 可由校長對話切換「找 Mario / Ibu」，3D 教室內可走近對話開啟外師商店）。
+     - 上架 4 款道具（各 20 金幣、啟用後 24 小時有效、同時限 1 個覆蓋提醒）：飛毛腿藥水（`tag_speed_potion`）、偽裝樹披風（`tag_disguise_tree`，粗矮破綻）、偽裝路燈圍巾（`tag_disguise_lamp`，矮燈暖色破綻）、偽裝小狗項圈（`tag_disguise_dog`，胖身紅領巾破綻）。逃跑者靜止 2 秒進入偽裝、移動即解除、被碰仍會被抓；鬼不可使用偽裝。
+     - 付費每日任務（`cost > 0`、`buy_item`、`buy_and_visit`）與課堂 5 分鐘任務完成後皆可隨機掉落 1 件鬼抓人道具。
+  3. **教室公布欄與教師重製（`ClassroomBulletinModal` / `wutai-town-do`）**：
+     - 教室公布欄新增「鬼抓人當鬼離線次數」分頁，依 `quitCount DESC, studentId DESC` 排序，認證教師可直接重製單一學生當日離線次數。
+  4. **自動化驗證與 Worker DO 部署**：
+     - 通過 `npm run lint`（0 errors）、`npm run build`、`node scripts/test_town_3d_contract.mjs`、`node scripts/smoke_test.mjs`（6 階段 14 款遊戲×4 身分全數通過）及 4 人 Worker DO E2E 腳本 `node scripts/test_tag_game_e2e.mjs`。
+     - Cloudflare Worker `wutai-town-do` 已部署上線（Version ID：`27b30ee7-2571-4c56-b735-5fe558d777a6`）。
+
 - **2026-12-03 霧臺單字快打擂台（Word Arena — 日系街機 2D 格鬥 ＋ 1P/2P/跨機連線）上線**：
   1. **雙入口實裝**：
      - **單字冒險館「極速反應」第 5 款（`src/components/Lobby.jsx`）**：可選 **1P 挑戰三階神獸** 或 **2P 同屏快打對戰**，直接繼承大廳所選冊別／單元（含低年級 `abc` 字母支援）。

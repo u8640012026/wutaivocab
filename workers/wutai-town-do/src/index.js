@@ -20,6 +20,13 @@ const IDLE_ALARM_INTERVAL_MS = 5 * 60 * 1000;
 const QUEUE_TTL_MS = 45 * 1000;
 const QUEUE_RESERVE_MS = 30 * 1000;
 const QUEST_DURATION_MS = 5 * 60 * 1000;
+const TAG_COUNTDOWN_MS = 3000;
+const TAG_GHOST_FREEZE_MS = 3000;
+const TAG_GHOST_QUIZ_MAX_MS = 10000;
+const TAG_JOIN_PROTECT_MS = 3000;
+const TAG_CATCH_RADIUS = 1.85;
+const TAG_MAX_GHOST_QUITS = 3;
+const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
 const ALLOWED_FURNITURE = new Set(['plant', 'lantern', 'trophy', 'easel', 'bench', 'apple_crate']);
 const DEFAULT_SUPABASE_URL = 'https://fqkdkmcqjswufzbvkram.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_M9phUn6LH1yeVA9NbIXesg_tVABCW5z';
@@ -674,6 +681,14 @@ export class WutaiTownRoom extends DurableObject {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (student_id, taipei_date)
       );
+      CREATE TABLE IF NOT EXISTS tag_ghost_quits (
+        student_id TEXT NOT NULL,
+        taipei_date TEXT NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '',
+        quit_count INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (student_id, taipei_date)
+      );
     `);
     // Ensure newer columns exist if upgrading an existing SQLite DO
     try {
@@ -802,7 +817,9 @@ export class WutaiTownRoom extends DurableObject {
     return {
       id: att.id,
       studentId: att.studentId,
+      tagSeatId: att.tagSeatId || '',
       displayName: att.displayName,
+      rawNickname: att.rawNickname || '',
       isVerifiedTeacher: Boolean(att.isVerifiedTeacher),
       isSuperuser: Boolean(att.isSuperuser),
       sceneId: att.sceneId,
@@ -812,8 +829,209 @@ export class WutaiTownRoom extends DurableObject {
       seatId: att.seatId || null,
       questStatus: att.questStatus || 'none',
       hasApple: Boolean(att.hasApple),
-      outfitCode: att.outfitCode || ''
+      outfitCode: att.outfitCode || '',
+      inTag: Boolean(att.inTag),
+      tagDisguise: att.tagDisguise || null,
+      tagSpeedBoost: Boolean(att.tagSpeedBoost),
+      tagProtectedUntil: Number(att.tagProtectedUntil) || 0
     };
+  }
+
+  _defaultTagState() {
+    return {
+      phase: 'idle',
+      countdownEndsAt: 0,
+      pendingGhostId: '',
+      ghostId: '',
+      ghostFreezeEndsAt: 0,
+      ghostQuizEndsAt: 0,
+      ghostActiveSince: 0
+    };
+  }
+
+  _getTagState() {
+    if (this._tagState) return this._tagState;
+    const raw = this._getConfig('tag_state_v1');
+    if (raw) {
+      try {
+        this._tagState = { ...this._defaultTagState(), ...JSON.parse(raw) };
+        return this._tagState;
+      } catch {}
+    }
+    this._tagState = this._defaultTagState();
+    return this._tagState;
+  }
+
+  _saveTagState(nextState) {
+    this._tagState = { ...this._defaultTagState(), ...nextState };
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO room_config (key, value) VALUES ('tag_state_v1', ?)",
+      JSON.stringify(this._tagState)
+    );
+    return this._tagState;
+  }
+
+  _formatTagName(att) {
+    if (!att) return '探索者';
+    const seat = String(att.tagSeatId || att.studentId || '').trim();
+    const rawNick = String(att.rawNickname || att.displayName || '').trim();
+    if (/^\d{6}$/.test(seat) && !seat.startsWith('98') && !seat.startsWith('00') && seat !== '999999') {
+      const g = Number(seat.slice(0, 2));
+      const c = Number(seat.slice(2, 4));
+      const s = Number(seat.slice(4, 6));
+      if (g >= 1 && g <= 6 && c >= 1 && s >= 1) {
+        const cleanNick = rawNick.replace(/^\d+年\d+班\d+號\s*/, '').trim() || `${g}年${c}班${s}號`;
+        return `${cleanNick}(${g}年${c}班${s}號)`;
+      }
+    }
+    return att.displayName || rawNick || '探索者';
+  }
+
+  _getTagSockets() {
+    const out = [];
+    for (const sock of this.ctx.getWebSockets()) {
+      const att = sock.deserializeAttachment();
+      if (att && att.id && !att.evicted && att.inTag) {
+        out.push({ sock, att });
+      }
+    }
+    return out;
+  }
+
+  _getTagQuitBoard(taipeiDate = this._getTaipeiDateStr()) {
+    return this.ctx.storage.sql.exec(
+      'SELECT student_id AS studentId, display_name AS displayName, quit_count AS quitCount FROM tag_ghost_quits WHERE taipei_date = ? AND quit_count > 0 ORDER BY quit_count DESC, student_id DESC',
+      taipeiDate
+    ).toArray();
+  }
+
+  _getMyTagQuitCount(tagSeatId, taipeiDate = this._getTaipeiDateStr()) {
+    if (!tagSeatId) return 0;
+    const row = this.ctx.storage.sql.exec(
+      'SELECT quit_count AS quitCount FROM tag_ghost_quits WHERE student_id = ? AND taipei_date = ?',
+      tagSeatId,
+      taipeiDate
+    ).toArray()[0];
+    return Number(row?.quitCount) || 0;
+  }
+
+  _advanceTagTimers(now = Date.now()) {
+    const state = this._getTagState();
+    const tagSockets = this._getTagSockets();
+
+    if (state.phase !== 'idle' && tagSockets.length < 3) {
+      const idleState = this._saveTagState(this._defaultTagState());
+      this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
+      return idleState;
+    }
+
+    if (state.phase === 'countdown' && state.countdownEndsAt > 0 && now >= state.countdownEndsAt) {
+      let chosen = tagSockets.find((item) => item.att.id === state.pendingGhostId);
+      if (!chosen) {
+        chosen = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+      }
+      if (chosen.att.tagDisguise) {
+        chosen.att.tagDisguise = null;
+        chosen.sock.serializeAttachment(chosen.att);
+        this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(chosen.att) }, { tagFilter: 'tag' });
+      }
+      const nextState = this._saveTagState({
+        phase: 'playing',
+        countdownEndsAt: 0,
+        pendingGhostId: '',
+        ghostId: chosen.att.id,
+        ghostFreezeEndsAt: 0,
+        ghostQuizEndsAt: 0,
+        ghostActiveSince: state.countdownEndsAt
+      });
+      this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${this._formatTagName(chosen.att)} 成為新的鬼`, kind: 'new_ghost' },
+        { tagFilter: 'tag' }
+      );
+      return nextState;
+    }
+
+    if (state.phase === 'playing' && state.ghostActiveSince === 0 && state.ghostQuizEndsAt > 0 && now >= state.ghostQuizEndsAt) {
+      const nextState = this._saveTagState({
+        ...state,
+        ghostFreezeEndsAt: 0,
+        ghostQuizEndsAt: 0,
+        ghostActiveSince: now
+      });
+      this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
+      return nextState;
+    }
+
+    return state;
+  }
+
+  _handleTagPlayerLeave(att, now = Date.now()) {
+    if (!att || !att.inTag) return;
+    const state = this._advanceTagTimers(now);
+    const remainingBeforeUpdate = this._getTagSockets().filter((item) => item.att.id !== att.id);
+    const totalBefore = remainingBeforeUpdate.length + 1;
+    const wasGhost =
+      (state.phase === 'playing' && state.ghostId === att.id) ||
+      (state.phase === 'countdown' && state.pendingGhostId === att.id);
+
+    att.inTag = false;
+    att.tagDisguise = null;
+    att.tagProtectedUntil = 0;
+
+    if (wasGhost && totalBefore >= 4) {
+      const taipeiToday = this._getTaipeiDateStr();
+      const seatId = String(att.tagSeatId || '').trim();
+      if (!att.isVerifiedTeacher && seatId) {
+        const curCount = this._getMyTagQuitCount(seatId, taipeiToday);
+        const nextCount = curCount + 1;
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO tag_ghost_quits (student_id, taipei_date, display_name, quit_count, updated_at) VALUES (?, ?, ?, ?, ?)',
+          seatId,
+          taipeiToday,
+          this._formatTagName(att),
+          nextCount,
+          now
+        );
+        this._broadcast(
+          { type: 'tag_marquee', text: `${this._formatTagName(att)} 當鬼離線 ${nextCount} 次`, kind: 'ghost_quit' },
+          { tagFilter: 'tag' }
+        );
+        this._broadcast({
+          type: 'tag_quits_updated',
+          tagQuitBoard: this._getTagQuitBoard(taipeiToday),
+          targetStudentId: seatId,
+          quitCount: nextCount
+        });
+      } else {
+        this._broadcast(
+          { type: 'tag_marquee', text: `${this._formatTagName(att)} 當鬼離線`, kind: 'ghost_quit' },
+          { tagFilter: 'tag' }
+        );
+      }
+    }
+
+    if (remainingBeforeUpdate.length < 3) {
+      if (state.phase !== 'idle') {
+        const idleState = this._saveTagState(this._defaultTagState());
+        this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
+      }
+      return;
+    }
+
+    if (wasGhost) {
+      const nextGhost = remainingBeforeUpdate[Math.floor(Math.random() * remainingBeforeUpdate.length)];
+      const countdownState = this._saveTagState({
+        phase: 'countdown',
+        countdownEndsAt: now + TAG_COUNTDOWN_MS,
+        pendingGhostId: nextGhost.att.id,
+        ghostId: '',
+        ghostFreezeEndsAt: 0,
+        ghostQuizEndsAt: 0,
+        ghostActiveSince: 0
+      });
+      this._broadcast({ type: 'tag_state', tagState: countdownState }, { tagFilter: 'tag' });
+    }
   }
 
   _getPlayersSnapshot() {
@@ -944,9 +1162,10 @@ export class WutaiTownRoom extends DurableObject {
   async _scheduleNextAlarm() {
     const sockets = this.ctx.getWebSockets();
     const activeQuest = this._getActiveQuest();
+    const tagState = this._getTagState();
     const now = Date.now();
 
-    if (sockets.length === 0 && !activeQuest) {
+    if (sockets.length === 0 && !activeQuest && tagState.phase === 'idle') {
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -954,6 +1173,12 @@ export class WutaiTownRoom extends DurableObject {
     let nextAt = now + IDLE_ALARM_INTERVAL_MS;
     if (activeQuest && activeQuest.expiresAt > now) {
       nextAt = Math.min(nextAt, activeQuest.expiresAt + 200);
+    }
+    if (tagState.phase === 'countdown' && tagState.countdownEndsAt > now) {
+      nextAt = Math.min(nextAt, tagState.countdownEndsAt + 100);
+    }
+    if (tagState.phase === 'playing' && tagState.ghostActiveSince === 0 && tagState.ghostQuizEndsAt > now) {
+      nextAt = Math.min(nextAt, tagState.ghostQuizEndsAt + 100);
     }
     await this.ctx.storage.setAlarm(nextAt);
   }
@@ -963,6 +1188,8 @@ export class WutaiTownRoom extends DurableObject {
     this._pruneAndReadQueue(now);
     this.ctx.storage.sql.exec('DELETE FROM kicked_users WHERE banned_until <= ?', now);
     this.ctx.storage.sql.exec('DELETE FROM daily_outfit_commits WHERE updated_at < ?', now - 7 * 24 * 60 * 60 * 1000);
+    this.ctx.storage.sql.exec('DELETE FROM tag_ghost_quits WHERE updated_at < ?', now - 7 * 24 * 60 * 60 * 1000);
+    this._advanceTagTimers(now);
 
     // Expire timed 5-minute quests & clear player quest badges immediately
     const expiredQuests = this.ctx.storage.sql.exec(
@@ -995,6 +1222,7 @@ export class WutaiTownRoom extends DurableObject {
         if (!att || att.evicted || att.isSuperuser) continue;
         const lastActive = att.lastActiveAt || att.connVer || now;
         if (now - lastActive >= IDLE_TIMEOUT_MS) {
+          this._handleTagPlayerLeave(att, now);
           att.evicted = true;
           sock.serializeAttachment(att);
           try {
@@ -1009,13 +1237,15 @@ export class WutaiTownRoom extends DurableObject {
     await this._scheduleNextAlarm();
   }
 
-  _broadcast(payload, { excludeConnId = null, sceneId = null } = {}) {
+  _broadcast(payload, { excludeConnId = null, sceneId = null, tagFilter = null } = {}) {
     const raw = JSON.stringify(payload);
     for (const sock of this.ctx.getWebSockets()) {
       const att = sock.deserializeAttachment();
       if (!att || att.evicted) continue;
       if (excludeConnId && att.connId === excludeConnId) continue;
       if (sceneId && att.sceneId !== sceneId) continue;
+      if (tagFilter === 'tag' && !att.inTag) continue;
+      if (tagFilter === 'normal' && att.inTag) continue;
       try {
         sock.send(raw);
       } catch {}
@@ -1199,6 +1429,16 @@ export class WutaiTownRoom extends DurableObject {
       : (verifiedStudentId || '999999');
 
     const displayName = String(url.searchParams.get('name') || '探索者').slice(0, 24);
+    const rawNickname = String(url.searchParams.get('nickname') || '').slice(0, 20);
+    const tagSeatId = verifiedStudentId || (
+      !auth.isVerifiedTeacher &&
+      rawQueryStudentId !== '999999' &&
+      /^\d{6}$/.test(rawQueryStudentId) &&
+      !rawQueryStudentId.startsWith('98') &&
+      !rawQueryStudentId.startsWith('00')
+        ? rawQueryStudentId
+        : ''
+    );
     const queueTicket = url.searchParams.get('queueTicket') || '';
     const now = Date.now();
 
@@ -1283,6 +1523,7 @@ export class WutaiTownRoom extends DurableObject {
       for (const oldSock of this.ctx.getWebSockets()) {
         const oldAtt = oldSock.deserializeAttachment();
         if (oldAtt && oldAtt.studentId === studentId) {
+          this._handleTagPlayerLeave(oldAtt, now);
           oldAtt.evicted = true;
           oldSock.serializeAttachment(oldAtt);
           try {
@@ -1302,10 +1543,12 @@ export class WutaiTownRoom extends DurableObject {
       id: playerId,
       studentId,
       verifiedStudentId,
+      tagSeatId,
       connId,
       connVer,
       lastActiveAt: now,
       displayName,
+      rawNickname,
       isVerifiedTeacher: auth.isVerifiedTeacher,
       isSuperuser: auth.isSuperuser,
       teacherExp: auth.exp || 0,
@@ -1318,8 +1561,17 @@ export class WutaiTownRoom extends DurableObject {
       seatId: null,
       questStatus,
       hasApple: questStatus === 'bought_item' || questStatus === 'bought_apple',
-      outfitCode: initialOutfitCode
+      outfitCode: initialOutfitCode,
+      inTag: false,
+      tagDisguise: null,
+      tagSpeedBoost: false,
+      tagProtectedUntil: 0
     };
+
+    const taipeiToday = this._getTaipeiDateStr();
+    const tagState = this._advanceTagTimers(now);
+    const tagQuitBoard = this._getTagQuitBoard(taipeiToday);
+    const myTagQuitCount = this._getMyTagQuitCount(tagSeatId, taipeiToday);
 
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
@@ -1342,7 +1594,10 @@ export class WutaiTownRoom extends DurableObject {
           }
         : null,
       lockClass: this._getConfig('lock_class'),
-      lectureMode: this._getConfig('lecture_mode') === '1'
+      lectureMode: this._getConfig('lecture_mode') === '1',
+      tagState,
+      tagQuitBoard,
+      myTagQuitCount
     }));
 
     this._broadcast({ type: 'player_joined', player: this._toPublicPlayer(playerAtt) }, { excludeConnId: connId });
@@ -1495,16 +1750,246 @@ export class WutaiTownRoom extends DurableObject {
       const z = Number(msg.z);
       const yaw = Number(msg.yaw) || 0;
       if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const now = Date.now();
       att.x = Math.max(-46, Math.min(46, x));
       att.z = Math.max(-46, Math.min(46, z));
       att.yaw = yaw;
       if (att.seatId) att.seatId = null;
+      const disguiseCleared = Boolean(att.tagDisguise);
+      if (disguiseCleared) att.tagDisguise = null;
       ws.serializeAttachment(att);
 
       this._broadcast(
-        { type: 'player_moved', id: att.id, x: att.x, z: att.z, yaw: att.yaw, sceneId: att.sceneId },
-        { excludeConnId: att.connId, sceneId: att.sceneId }
+        {
+          type: 'player_moved',
+          id: att.id,
+          x: att.x,
+          z: att.z,
+          yaw: att.yaw,
+          sceneId: att.sceneId,
+          ...(disguiseCleared ? { tagDisguise: null } : {})
+        },
+        { excludeConnId: att.connId, sceneId: att.sceneId, tagFilter: att.inTag ? 'tag' : 'normal' }
       );
+
+      if (att.inTag) {
+        const tagState = this._advanceTagTimers(now);
+        if (tagState.phase === 'playing' && tagState.ghostActiveSince > 0) {
+          const ghostEntry = this._findActiveSocketByPlayerId(tagState.ghostId);
+          if (ghostEntry && ghostEntry.att.inTag) {
+            const gAtt = ghostEntry.att;
+            const tagSockets = this._getTagSockets();
+            let caughtEntry = null;
+            for (const cand of tagSockets) {
+              if (cand.att.id === gAtt.id) continue;
+              if (cand.att.sceneId !== gAtt.sceneId) continue;
+              if ((cand.att.tagProtectedUntil || 0) > now) continue;
+              if (Math.hypot(cand.att.x - gAtt.x, cand.att.z - gAtt.z) <= TAG_CATCH_RADIUS) {
+                caughtEntry = cand;
+                break;
+              }
+            }
+            if (caughtEntry) {
+              caughtEntry.att.tagDisguise = null;
+              caughtEntry.sock.serializeAttachment(caughtEntry.att);
+              const nextState = this._saveTagState({
+                phase: 'playing',
+                countdownEndsAt: 0,
+                pendingGhostId: '',
+                ghostId: caughtEntry.att.id,
+                ghostFreezeEndsAt: now + TAG_GHOST_FREEZE_MS,
+                ghostQuizEndsAt: now + TAG_GHOST_FREEZE_MS + TAG_GHOST_QUIZ_MAX_MS,
+                ghostActiveSince: 0
+              });
+              const newGhostName = this._formatTagName(caughtEntry.att);
+              this._broadcast(
+                { type: 'player_updated', player: this._toPublicPlayer(caughtEntry.att) },
+                { tagFilter: 'tag' }
+              );
+              this._broadcast(
+                {
+                  type: 'tag_caught',
+                  oldGhostId: gAtt.id,
+                  newGhostId: caughtEntry.att.id,
+                  newGhostName,
+                  tagState: nextState
+                },
+                { tagFilter: 'tag' }
+              );
+              this._broadcast(
+                { type: 'tag_marquee', text: `${newGhostName} 成為新的鬼`, kind: 'new_ghost' },
+                { tagFilter: 'tag' }
+              );
+              await this._scheduleNextAlarm();
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'tag_join') {
+      const now = Date.now();
+      const taipeiToday = this._getTaipeiDateStr();
+      const activeQuest = this._getActiveQuest();
+      if (
+        activeQuest &&
+        (att.questStatus === 'accepted' || att.questStatus === 'bought_item' || att.questStatus === 'bought_apple')
+      ) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_in_progress' }));
+        return;
+      }
+
+      if (!att.isVerifiedTeacher && att.tagSeatId) {
+        const qCount = this._getMyTagQuitCount(att.tagSeatId, taipeiToday);
+        if (qCount >= TAG_MAX_GHOST_QUITS) {
+          ws.serializeAttachment(att);
+          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'tag_banned_today', quitCount: qCount }));
+          return;
+        }
+      }
+
+      att.inTag = true;
+      att.seatId = null;
+      att.tagDisguise = null;
+      att.tagSpeedBoost = Boolean(msg.hasSpeedBoost);
+      att.tagProtectedUntil = now + TAG_JOIN_PROTECT_MS;
+      ws.serializeAttachment(att);
+
+      let tagState = this._advanceTagTimers(now);
+      const tagSockets = this._getTagSockets();
+      if (tagState.phase === 'idle' && tagSockets.length >= 3) {
+        const chosen = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+        tagState = this._saveTagState({
+          phase: 'countdown',
+          countdownEndsAt: now + TAG_COUNTDOWN_MS,
+          pendingGhostId: chosen.att.id,
+          ghostId: '',
+          ghostFreezeEndsAt: 0,
+          ghostQuizEndsAt: 0,
+          ghostActiveSince: 0
+        });
+      }
+
+      try {
+        ws.send(JSON.stringify({
+          type: 'tag_joined',
+          self: this._toPublicPlayer(att),
+          tagState
+        }));
+      } catch {}
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${this._formatTagName(att)} 加入了鬼抓人`, kind: 'join' },
+        { tagFilter: 'tag' }
+      );
+      if (tagState.phase === 'countdown') {
+        this._broadcast({ type: 'tag_state', tagState }, { tagFilter: 'tag' });
+      }
+      await this._scheduleNextAlarm();
+      return;
+    }
+
+    if (msg.type === 'tag_leave') {
+      const now = Date.now();
+      this._handleTagPlayerLeave(att, now);
+      ws.serializeAttachment(att);
+      const taipeiToday = this._getTaipeiDateStr();
+      const myTagQuitCount = this._getMyTagQuitCount(att.tagSeatId, taipeiToday);
+      try {
+        ws.send(JSON.stringify({
+          type: 'tag_left',
+          self: this._toPublicPlayer(att),
+          tagState: this._getTagState(),
+          myTagQuitCount
+        }));
+      } catch {}
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
+      await this._scheduleNextAlarm();
+      return;
+    }
+
+    if (msg.type === 'tag_ping') {
+      const now = Date.now();
+      this._advanceTagTimers(now);
+      ws.serializeAttachment(att);
+      await this._scheduleNextAlarm();
+      return;
+    }
+
+    if (msg.type === 'tag_quiz_done') {
+      const now = Date.now();
+      const state = this._advanceTagTimers(now);
+      if (att.inTag && state.phase === 'playing' && state.ghostId === att.id && state.ghostActiveSince === 0) {
+        const nextState = this._saveTagState({
+          ...state,
+          ghostFreezeEndsAt: 0,
+          ghostQuizEndsAt: 0,
+          ghostActiveSince: now
+        });
+        this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
+        await this._scheduleNextAlarm();
+      }
+      ws.serializeAttachment(att);
+      return;
+    }
+
+    if (msg.type === 'tag_disguise') {
+      const now = Date.now();
+      const state = this._advanceTagTimers(now);
+      if (!att.inTag) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const isCurrentGhost = state.phase === 'playing' && state.ghostId === att.id;
+      const reqType = msg.propType ? String(msg.propType) : null;
+      att.tagDisguise = (!isCurrentGhost && reqType && TAG_ALLOWED_DISGUISES.has(reqType)) ? reqType : null;
+      ws.serializeAttachment(att);
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) }, { tagFilter: 'tag' });
+      return;
+    }
+
+    if (msg.type === 'tag_sync_prop') {
+      att.tagSpeedBoost = Boolean(msg.hasSpeedBoost);
+      if (msg.clearDisguise) att.tagDisguise = null;
+      ws.serializeAttachment(att);
+      if (att.inTag) {
+        this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) }, { tagFilter: 'tag' });
+      }
+      return;
+    }
+
+    if (msg.type === 'tag_get_quits') {
+      ws.serializeAttachment(att);
+      const taipeiToday = this._getTaipeiDateStr();
+      try {
+        ws.send(JSON.stringify({
+          type: 'tag_quits_updated',
+          tagQuitBoard: this._getTagQuitBoard(taipeiToday),
+          myTagQuitCount: this._getMyTagQuitCount(att.tagSeatId, taipeiToday)
+        }));
+      } catch {}
+      return;
+    }
+
+    if (msg.type === 'admin_reset_tag_quit' && (await this._assertLiveAdmin(ws, att))) {
+      ws.serializeAttachment(att);
+      const targetSid = String(msg.studentId || '').trim();
+      const taipeiToday = this._getTaipeiDateStr();
+      if (targetSid) {
+        this.ctx.storage.sql.exec(
+          'DELETE FROM tag_ghost_quits WHERE student_id = ? AND taipei_date = ?',
+          targetSid,
+          taipeiToday
+        );
+        this._broadcast({
+          type: 'tag_quits_updated',
+          tagQuitBoard: this._getTagQuitBoard(taipeiToday),
+          targetStudentId: targetSid,
+          quitCount: 0
+        });
+      }
       return;
     }
 
@@ -1642,13 +2127,13 @@ export class WutaiTownRoom extends DurableObject {
       const quest = this._getActiveQuest();
       for (const s of this.ctx.getWebSockets()) {
         const sa = s.deserializeAttachment();
-        if (sa && !sa.evicted) {
+        if (sa && !sa.evicted && !sa.inTag) {
           sa.questStatus = 'accepted';
           sa.hasApple = false;
           s.serializeAttachment(sa);
         }
       }
-      this._broadcast({ type: 'quest_issued', quest, players: this._getPlayersSnapshot() });
+      this._broadcast({ type: 'quest_issued', quest, players: this._getPlayersSnapshot() }, { tagFilter: 'normal' });
       await this._scheduleNextAlarm();
       return;
     }
@@ -1985,6 +2470,7 @@ export class WutaiTownRoom extends DurableObject {
       for (const sock of this.ctx.getWebSockets()) {
         const sa = sock.deserializeAttachment();
         if (sa && sa.id === targetId && !sa.isSuperuser && (att.isSuperuser || !sa.isVerifiedTeacher)) {
+          this._handleTagPlayerLeave(sa, Date.now());
           this.ctx.storage.sql.exec(
             'INSERT OR REPLACE INTO kicked_users (student_id, banned_until) VALUES (?, ?)',
             sa.studentId,
@@ -2034,6 +2520,7 @@ export class WutaiTownRoom extends DurableObject {
   webSocketClose(ws, code, reason) {
     const att = ws.deserializeAttachment();
     if (!att || att.evicted) return;
+    this._handleTagPlayerLeave(att, Date.now());
     att.evicted = true;
     ws.serializeAttachment(att);
     try {
