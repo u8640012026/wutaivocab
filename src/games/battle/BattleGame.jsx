@@ -2503,7 +2503,7 @@ export const BattleGame = ({
   if (gameMode === 'word-arena') {
     const opponent = players.find(p => p.deviceId !== myDeviceIdRef.current);
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950">
+      <div className="fixed inset-0 z-[70] bg-slate-950">
         <WordArenaGame
           words={words}
           settings={{ ...settings, selectedUnits: battleUnitsRef.current }}

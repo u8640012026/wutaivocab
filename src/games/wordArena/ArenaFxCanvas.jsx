@@ -354,27 +354,31 @@ export const ArenaFxCanvas = forwardRef(function ArenaFxCanvas(_, ref) {
           ctx.stroke();
           ctx.restore();
         } else if (fx.type === 'dashTrail') {
-          const grad = ctx.createLinearGradient(fx.x1, fx.y, fx.x2, fx.y);
+          const sweep = Math.min(1, fx.life / 6);
+          const curX2 = fx.x1 + (fx.x2 - fx.x1) * sweep;
+          const grad = ctx.createLinearGradient(fx.x1, fx.y, curX2, fx.y);
           grad.addColorStop(0, 'rgba(255,255,255,0)');
           grad.addColorStop(0.65, fx.color);
           grad.addColorStop(1, '#ffffff');
           ctx.save();
           ctx.globalAlpha = inv * 0.85;
           ctx.fillStyle = grad;
-          const minX = Math.min(fx.x1, fx.x2);
-          const w = Math.abs(fx.x2 - fx.x1);
+          const minX = Math.min(fx.x1, curX2);
+          const w = Math.max(8, Math.abs(curX2 - fx.x1));
           const h = fx.height * inv;
           ctx.fillRect(minX, fx.y - h / 2, w, h);
           ctx.restore();
         } else if (fx.type === 'superBeam') {
-          const grad = ctx.createLinearGradient(fx.x1, fx.y, fx.x2, fx.y);
+          const sweep = Math.min(1, fx.life / 8);
+          const curX2 = fx.x1 + (fx.x2 - fx.x1) * sweep;
+          const grad = ctx.createLinearGradient(fx.x1, fx.y, curX2, fx.y);
           grad.addColorStop(0, 'rgba(255,255,255,0.15)');
           grad.addColorStop(0.5, fx.color);
           grad.addColorStop(1, '#ffffff');
           ctx.save();
           ctx.globalAlpha = inv;
-          const minX = Math.min(fx.x1, fx.x2);
-          const w = Math.abs(fx.x2 - fx.x1);
+          const minX = Math.min(fx.x1, curX2);
+          const w = Math.max(16, Math.abs(curX2 - fx.x1));
           const h = fx.height * (0.4 + 0.6 * inv);
           ctx.fillStyle = grad;
           ctx.fillRect(minX, fx.y - h / 2, w, h);

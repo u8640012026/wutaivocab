@@ -190,6 +190,14 @@ export function WordArenaGame({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   const toggleMute = () => {
     const next = soundEngine.toggleMute();
     setIsMuted(next);
@@ -1094,7 +1102,7 @@ export function WordArenaGame({
     const rightRosterList = matchMode === '1p' ? PLAYABLE_BEASTS : PLAYABLE_FIGHTERS;
 
     return (
-      <div className="h-[100dvh] w-full relative bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
+      <div className="fixed inset-0 z-[50] h-[100dvh] w-screen bg-slate-950 text-white flex flex-col justify-between overflow-hidden select-none">
         {/* Full-bleed Wutai Altar Arena Background */}
         <img
           src={ARENA_STAGE_BG}
@@ -1605,18 +1613,26 @@ export function WordArenaGame({
   const winnerFighter = winnerSide === 'left' ? leftFighter : rightFighter;
 
   return (
-    <div className="h-[100dvh] w-full bg-slate-950 text-white flex flex-col overflow-hidden select-none">
+    <div className="fixed inset-0 z-[70] h-[100dvh] w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none">
       {/* ── STAGE VIEWPORT (TOP ~58-64%) ── */}
       <div
         className={`relative flex-1 min-h-[280px] overflow-hidden transition-transform duration-100 ${shakeClass}`}
       >
-        {/* Stage Background */}
+        {/* Stage Background (Day / Moonlit Night Atmosphere) */}
         <img
           src={ARENA_STAGE_BG}
           alt="Wutai Altar Arena"
-          className="absolute inset-0 w-full h-full object-cover object-bottom"
+          className={`absolute inset-0 w-full h-full object-cover object-bottom transition-all duration-500 ${
+            isDark ? 'brightness-[0.62] contrast-[1.14] saturate-[0.88] hue-rotate-[-12deg]' : 'brightness-[0.98]'
+          }`}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/70 pointer-events-none" />
+        <div
+          className={`absolute inset-0 pointer-events-none ${
+            isDark
+              ? 'bg-gradient-to-b from-indigo-950/75 via-slate-950/25 to-slate-950/85'
+              : 'bg-gradient-to-b from-black/55 via-transparent to-black/70'
+          }`}
+        />
 
         {/* Hitstop Freeze Flash */}
         {hitstop && (phase === 'battle' || phase === 'ko') && (
@@ -1760,30 +1776,55 @@ export function WordArenaGame({
           </div>
         )}
 
-        {/* 8-Combo Dramatic Cut-In Banner (1.5x Scaled, Capped within Viewport) */}
-        {superCutIn && (
-          <div className="absolute inset-0 z-40 bg-black/80 flex items-center justify-center overflow-hidden pointer-events-none">
-            <div
-              className={`w-full py-4 sm:py-7 bg-gradient-to-r ${superCutIn.fighter.badgeClass} border-y-4 border-amber-200 shadow-[0_0_50px_rgba(251,191,36,0.65)] flex items-center justify-center gap-4 sm:gap-10 -skew-y-2 px-4`}
-            >
-              <img
-                src={superCutIn.fighter.poses.atk_super}
-                alt={superCutIn.fighter.nameZh}
-                className={`h-44 sm:h-64 md:h-72 max-h-[68vh] w-auto object-contain drop-shadow-[0_0_24px_rgba(0,0,0,0.85)] ${
-                  superCutIn.side === 'right' ? '-scale-x-100' : ''
+        {/* 8-Combo Dramatic Cut-In Banner (Left->Right for P1, Right->Left for P2/Boss; text never mirrored) */}
+        {superCutIn && (() => {
+          const isRightSuper = superCutIn.side === 'right';
+          return (
+            <div className="absolute inset-0 z-40 bg-black/80 flex items-center justify-center overflow-hidden pointer-events-none">
+              <div
+                className={`relative w-full py-4 sm:py-7 border-y-4 border-amber-200 shadow-[0_0_50px_rgba(251,191,36,0.65)] flex items-center justify-center gap-4 sm:gap-10 px-4 overflow-hidden ${
+                  isRightSuper
+                    ? `flex-row-reverse bg-gradient-to-l ${superCutIn.fighter.badgeClass} animate-arena-cutin-right`
+                    : `flex-row bg-gradient-to-r ${superCutIn.fighter.badgeClass} animate-arena-cutin-left`
                 }`}
-              />
-              <div className="text-left min-w-0">
-                <div className="text-xs sm:text-base font-black uppercase tracking-widest text-amber-200 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 sm:w-5 sm:h-5" /> 8 COMBO SUPER ART
-                </div>
-                <div className="text-3xl sm:text-5xl md:text-7xl font-black italic text-white drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)] leading-tight">
-                  {superCutIn.moveName}
+              >
+                {/* Directional Anime Speedlines */}
+                <div
+                  aria-hidden="true"
+                  className={`absolute inset-0 opacity-30 pointer-events-none ${
+                    isRightSuper ? 'animate-arena-speedlines-right' : 'animate-arena-speedlines-left'
+                  }`}
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(90deg, rgba(255,255,255,0.55) 0px 28px, transparent 28px 90px)',
+                  }}
+                />
+                {/* Fighter Portrait (Mirrored ONLY on Right so character charges Right -> Left) */}
+                <img
+                  src={superCutIn.fighter.poses.atk_super}
+                  alt={superCutIn.fighter.nameZh}
+                  className={`relative z-10 h-44 sm:h-64 md:h-72 max-h-[68vh] w-auto object-contain drop-shadow-[0_0_24px_rgba(0,0,0,0.85)] ${
+                    isRightSuper ? '-scale-x-100' : ''
+                  }`}
+                />
+                {/* Move Name Text (Strictly Un-Mirrored & Readable) */}
+                <div className={`relative z-10 min-w-0 ${isRightSuper ? 'text-right' : 'text-left'}`}>
+                  <div
+                    className={`text-xs sm:text-base font-black uppercase tracking-widest text-amber-200 flex items-center gap-1.5 ${
+                      isRightSuper ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    <Zap className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                    <span>8 COMBO SUPER ART</span>
+                  </div>
+                  <div className="text-3xl sm:text-5xl md:text-7xl font-black italic text-white drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)] leading-tight">
+                    {superCutIn.moveName}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Pause Modal */}
         {isPaused && phase === 'battle' && (

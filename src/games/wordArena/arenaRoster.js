@@ -15,6 +15,8 @@ export const ARENA_DAMAGE = {
 export const ARENA_WRONG_STUN_MS = 800;
 
 export const ARENA_STAGE_BG = '/assets/word-arena/stages/wutai_altar_bg.webp';
+// Reserved for dedicated Nano Banana night stage asset (generated post-18:22 quota reset)
+export const ARENA_STAGE_BG_NIGHT = '/assets/word-arena/stages/wutai_altar_bg_night.webp';
 
 const buildPoseMap = (id) => ({
   idle: `/assets/word-arena/fighters/${id}/idle.webp`,

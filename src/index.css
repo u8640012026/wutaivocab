@@ -406,3 +406,69 @@ vercel-live-feedback,
 .animate-arena-summon {
   animation: arenaSummonPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+@keyframes arenaSuperCutInLeft {
+  0% {
+    opacity: 0;
+    transform: translate3d(-26%, 0, 0) skewY(-2deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0) skewY(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(2%, 0, 0) skewY(-2deg);
+  }
+}
+
+@keyframes arenaSuperCutInRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(26%, 0, 0) skewY(2deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0) skewY(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-2%, 0, 0) skewY(2deg);
+  }
+}
+
+@keyframes arenaSpeedlinesLeft {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes arenaSpeedlinesRight {
+  0% {
+    background-position: 200% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animate-arena-cutin-left {
+  animation: arenaSuperCutInLeft 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-arena-cutin-right {
+  animation: arenaSuperCutInRight 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-arena-speedlines-left {
+  background-size: 200% 100%;
+  animation: arenaSpeedlinesLeft 0.38s linear infinite;
+}
+
+.animate-arena-speedlines-right {
+  background-size: 200% 100%;
+  animation: arenaSpeedlinesRight 0.38s linear infinite;
+}
