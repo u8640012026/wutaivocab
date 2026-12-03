@@ -262,6 +262,9 @@ export const deleteWordById = async (id, rpcToken = '') => {
   invalidateWordsCache();
 };
 
+const isWordArenaMode = (m) => m === 'word-arena' || m === 'word-arena-abc';
+const isTimeAscendingMode = (m) => m === 'spotter' || m === 'escape' || isWordArenaMode(m);
+
 // ── 上傳遊戲成績 (共用 iPad 防覆蓋：以 device_id + name 雙鍵隔離不同學生) ──
 export const uploadScore = async ({ mode, book, name, score, time }) => {
   const deviceId = getDeviceId();
@@ -288,16 +291,16 @@ export const uploadScore = async ({ mode, book, name, score, time }) => {
       .eq('book', actualBook)
       .maybeSingle();
 
-    const isTimeAscending = mode === 'spotter' || mode === 'escape';
-    // 嚴格防禦：找不同 (需 > 0 秒) 與密室逃脫 (需 > 1 秒，因三連關必大於 1 秒)，若時間過短視為異常資料，嚴禁上榜
-    const minValidTime = mode === 'escape' ? 1 : 0;
+    const isTimeAscending = isTimeAscendingMode(mode);
+    // 嚴格防禦：找不同 (> 0 秒)、密室逃脫與快打擂台 (> 1 秒)，若時間過短視為異常資料，嚴禁上榜
+    const minValidTime = (mode === 'escape' || isWordArenaMode(mode)) ? 1 : 0;
     if (isTimeAscending && (!time || Number(time) <= minValidTime)) {
       console.warn(`通關時間異常 (<= ${minValidTime} 秒)，已攔截上榜請求:`, time);
       return false;
     }
 
     if (existing) {
-      // 找不同與密室逃脫：以過關時間升冪排序 (time ASC)，同時間再比剩餘愛心/機關數 (score DESC)
+      // 找不同、密室逃脫與快打擂台：以過關時間升冪排序 (time ASC)，同時間再比剩餘愛心/機關數/剩餘血量 (score DESC)
       // 若歷史資料包含 0 秒或 1 秒異常紀錄 (existing.time <= minValidTime)，以本次合規正常成績覆蓋！
       // 其他模式：以得分降冪排序 (score DESC)，同分再比通關速度 (time ASC)
       const isExistingBugged = isTimeAscending && (existing.time <= minValidTime);
@@ -344,14 +347,16 @@ export const checkIfQualifiesForTop50 = async ({ mode, book, score, time }) => {
   const actualBook = (book && book !== 'null' && book !== 'undefined') ? String(book) : 'abc';
 
   try {
-    const isTimeAscending = mode === 'spotter' || mode === 'escape';
-    const minValidTime = mode === 'escape' ? 1 : 0;
+    const isTimeAscending = isTimeAscendingMode(mode);
+    const minValidTime = (mode === 'escape' || isWordArenaMode(mode)) ? 1 : 0;
     if (isTimeAscending && (!time || Number(time) <= minValidTime)) {
       return false; // 秒數無效 (<= minValidTime) 絕對不予留名
     }
 
     const isHandwritingAlphabet =
       mode === 'handwriting-abc' || (mode === 'handwriting' && actualBook === 'abc');
+    const isWordArenaAlphabet =
+      mode === 'word-arena-abc' || (mode === 'word-arena' && actualBook === 'abc');
 
     let query = supabase
       .from('leaderboard')
@@ -361,6 +366,8 @@ export const checkIfQualifiesForTop50 = async ({ mode, book, score, time }) => {
 
     if (isHandwritingAlphabet) {
       query = query.in('mode', ['handwriting', 'handwriting-abc']);
+    } else if (isWordArenaAlphabet) {
+      query = query.in('mode', ['word-arena', 'word-arena-abc']);
     } else {
       query = query.eq('mode', mode);
     }
@@ -592,14 +599,17 @@ export const fetchLeaderboard = async (week, mode, bookOrBooks, limit = 50) => {
       query = query.eq('book', String(bookOrBooks));
     }
 
-    const isTimeAscending = (Array.isArray(mode) ? mode.includes('spotter') : mode === 'spotter') ||
-                            (Array.isArray(mode) ? mode.includes('escape') : mode === 'escape');
+    const isTimeAscending = Array.isArray(mode)
+      ? mode.some(isTimeAscendingMode)
+      : isTimeAscendingMode(mode);
     const isTimeDescending = (Array.isArray(mode) ? mode.includes('mcq-accurate') : mode === 'mcq-accurate');
 
     if (isTimeAscending) {
-      // 密室逃脫三連關正常秒數必 > 1 秒，查詢時直接過濾歷史 0 秒與 1 秒異常髒資料
-      const isEscapeOnly = Array.isArray(mode) ? mode.every(m => m === 'escape') : mode === 'escape';
-      const minQueryTime = isEscapeOnly ? 1 : 0;
+      // 密室逃脫與快打擂台正常秒數必 > 1 秒，查詢時直接過濾異常髒資料
+      const requiresOver1s = Array.isArray(mode)
+        ? mode.every(m => m === 'escape' || isWordArenaMode(m))
+        : (mode === 'escape' || isWordArenaMode(mode));
+      const minQueryTime = requiresOver1s ? 1 : 0;
       query = query.gt('time', minQueryTime).order('time', { ascending: true }).order('score', { ascending: false });
     } else if (isTimeDescending) {
       // 精準王 (mcq-accurate)：先比總答對率 (score DESC)，同答對率時比累計總題數越多越前 (time DESC)
@@ -613,12 +623,12 @@ export const fetchLeaderboard = async (week, mode, bookOrBooks, limit = 50) => {
     if (error) throw error;
     if (!data || data.length === 0) return [];
 
-    // 每位學生僅保留其最佳單筆成績，且對秒數計時遊戲強制過濾 (escape: > 1, spotter: > 0)
+    // 每位學生僅保留其最佳單筆成績，且對秒數計時遊戲強制過濾 (escape / word-arena: > 1, spotter: > 0)
     const seenNames = new Set();
     const uniqueList = [];
     for (const entry of data) {
-      const isEntryEscape = entry.mode === 'escape';
-      const minValid = isEntryEscape ? 1 : 0;
+      const isEntryOver1s = entry.mode === 'escape' || isWordArenaMode(entry.mode);
+      const minValid = isEntryOver1s ? 1 : 0;
       if (isTimeAscending && (!entry.time || Number(entry.time) <= minValid)) {
         continue; // 徹底防禦與清洗歷史 0 秒與 1 秒髒資料
       }

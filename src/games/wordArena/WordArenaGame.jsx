@@ -143,11 +143,15 @@ export function WordArenaGame({
   const [hitstop, setHitstop] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [finalSeconds, setFinalSeconds] = useState(0);
   const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right'
   const [stunNow, setStunNow] = useState(Date.now());
 
   const fxRef = useRef(null);
   const aiProgressBarRef = useRef(null);
+  const matchStartMsRef = useRef(0);
+  const pausedAtMsRef = useRef(0);
+  const pausedAccumMsRef = useRef(0);
   const matchRef = useRef({
     phase: 'setup',
     isPaused: false,
@@ -255,6 +259,9 @@ export function WordArenaGame({
     matchRef.current.left = initLeft;
     matchRef.current.right = initRight;
     onlineRewardedRef.current = false;
+    matchStartMsRef.current = Date.now();
+    pausedAtMsRef.current = 0;
+    pausedAccumMsRef.current = 0;
 
     setLeftState(initLeft);
     setRightState(initRight);
@@ -262,6 +269,7 @@ export function WordArenaGame({
     setIsPaused(false);
     setWinnerSide(null);
     setElapsedSec(0);
+    setFinalSeconds(0);
     setSuperCutIn(null);
     setHitstop(false);
     setShakeLevel('none');
@@ -298,6 +306,11 @@ export function WordArenaGame({
       if (matchRef.current.phase !== 'battle') return;
       matchRef.current.phase = 'ko';
       const loseSide = winSide === 'left' ? 'right' : 'left';
+      const lockedSecs = Math.max(
+        2,
+        Math.round((Date.now() - matchStartMsRef.current - pausedAccumMsRef.current) / 1000)
+      );
+      setFinalSeconds(lockedSecs);
 
       if (isOnline && !skipBroadcast && onlineSession?.channel) {
         try {
@@ -1599,6 +1612,12 @@ export function WordArenaGame({
               <button
                 onClick={() => {
                   const next = !isPaused;
+                  if (next) {
+                    pausedAtMsRef.current = Date.now();
+                  } else if (pausedAtMsRef.current > 0) {
+                    pausedAccumMsRef.current += Date.now() - pausedAtMsRef.current;
+                    pausedAtMsRef.current = 0;
+                  }
                   matchRef.current.isPaused = next;
                   setIsPaused(next);
                 }}
@@ -1744,6 +1763,10 @@ export function WordArenaGame({
               </h3>
               <button
                 onClick={() => {
+                  if (pausedAtMsRef.current > 0) {
+                    pausedAccumMsRef.current += Date.now() - pausedAtMsRef.current;
+                    pausedAtMsRef.current = 0;
+                  }
                   matchRef.current.isPaused = false;
                   setIsPaused(false);
                 }}
@@ -1804,17 +1827,8 @@ export function WordArenaGame({
             ? 'abc'
             : qualifyingBook ||
               (selectedBook && selectedBook !== 'all' ? String(selectedBook) : null);
-          const tierClearBonus =
-            winnerSide === 'left'
-              ? (rightFighter.tier === 'hard' ? 300 : rightFighter.tier === 'medium' ? 180 : 100) +
-                Math.round(leftState.hp / 20)
-              : 0;
-          const arenaScore =
-            leftState.correctCount * 10 +
-            leftState.maxCombo * 15 +
-            leftState.supersUsed * 40 +
-            tierClearBonus;
-          const matchSeconds = Math.max(1, Math.floor(elapsedSec / 4));
+          const matchSeconds = Math.max(2, finalSeconds || Math.floor(elapsedSec / 4));
+          const is1PVictory = matchMode === '1p' && !isOnline && winnerSide === 'left' && leftState.hp > 0;
 
           return (
             <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md overflow-y-auto p-3 sm:p-6">
@@ -1861,6 +1875,22 @@ export function WordArenaGame({
 
                 {/* Match Stats */}
                 <div className="mt-3 grid grid-cols-4 gap-2 w-full max-w-md">
+                  <div className="rounded-2xl bg-white/10 border border-sky-300/35 px-2 py-2">
+                    <div className="text-[10px] text-sky-200 font-bold">
+                      {isZh ? '通關秒數' : 'Time'}
+                    </div>
+                    <div className="text-base sm:text-lg font-black text-sky-300">
+                      {matchSeconds}{isZh ? '秒' : 's'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white/10 border border-rose-300/35 px-2 py-2">
+                    <div className="text-[10px] text-rose-200 font-bold">
+                      {isZh ? '剩餘血量' : 'Left HP'}
+                    </div>
+                    <div className="text-base sm:text-lg font-black text-rose-300">
+                      {leftState.hp}
+                    </div>
+                  </div>
                   <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
                     <div className="text-[10px] text-slate-300 font-bold">
                       {isZh ? 'P1 答對' : 'Hits'}
@@ -1877,38 +1907,30 @@ export function WordArenaGame({
                       {leftState.maxCombo}
                     </div>
                   </div>
-                  <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
-                    <div className="text-[10px] text-slate-300 font-bold">
-                      {isZh ? '大招' : 'Supers'}
-                    </div>
-                    <div className="text-base sm:text-lg font-black text-rose-300">
-                      {leftState.supersUsed}
-                    </div>
-                  </div>
-                  <div className="rounded-2xl bg-white/10 border border-amber-300/35 px-2 py-2">
-                    <div className="text-[10px] text-amber-200 font-bold">
-                      {isZh ? '擂台積分' : 'Score'}
-                    </div>
-                    <div className="text-base sm:text-lg font-black text-yellow-300">
-                      {arenaScore}
-                    </div>
-                  </div>
                 </div>
 
                 {/* Mode-Specific Leaderboard & Coin Settlement */}
                 {matchMode === '1p' && !isOnline && (
-                  <div className="mt-3 w-full max-w-md text-left">
-                    <HonorSubmissionCard
-                      mode={isAlphabetMode ? 'word-arena-abc' : 'word-arena'}
-                      book={effectiveQualifyingBook}
-                      qualifyingBook={effectiveQualifyingBook}
-                      score={arenaScore}
-                      correctCount={leftState.correctCount}
-                      time={matchSeconds}
-                      totalCount={Math.max(leftState.correctCount + leftState.wrongCount, 1)}
-                      rangeText={scopeSummaryLabel}
-                    />
-                  </div>
+                  is1PVictory ? (
+                    <div className="mt-3 w-full max-w-md text-left">
+                      <HonorSubmissionCard
+                        mode={isAlphabetMode ? 'word-arena-abc' : 'word-arena'}
+                        book={effectiveQualifyingBook}
+                        qualifyingBook={effectiveQualifyingBook}
+                        score={leftState.hp}
+                        correctCount={leftState.correctCount}
+                        time={matchSeconds}
+                        totalCount={Math.max(leftState.correctCount + leftState.wrongCount, 1)}
+                        rangeText={`${scopeSummaryLabel} · ${isZh ? rightFighter.nameZh : rightFighter.nameEn} (${leftState.hp} HP)`}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-3 w-full max-w-md rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-2.5 text-xs font-bold text-rose-200">
+                      {isZh
+                        ? '⚔️ 擊敗神獸即可登錄「最快通關英雄榜」（秒數越快越前，同秒數比剩餘血量）並賺取宇宙金幣！'
+                        : '⚔️ Defeat the Guardian to rank on the Fastest Clear Leaderboard (Time ASC, ties broken by remaining HP) and earn coins!'}
+                    </div>
+                  )
                 )}
 
                 {matchMode === '2p' && !isOnline && (

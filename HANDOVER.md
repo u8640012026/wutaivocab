@@ -128,7 +128,7 @@
      - 選角舞台直接鋪設霧臺石板祭壇原背景與雙 3D 透視旋轉符文台座，支援 `◀/▶` 循環切換與 `A/D`、`J/L` 鍵盤旋轉；實戰角色與 8 連 Cut-in 大招同步放大 1.5 倍（`deer_walker 0.96x`、`rukai_warrior 1.0x`、`boar_warrior 1.15x`、`leopard_god 1.32x`），搭配腳底定錨呼吸（`.animate-arena-breathe`）與衝刺雙層殘影。
      - 規則：雙方獨立作答，**2 連輕刺（-160）→ 5 連衝刺斬（-340）→ 8 連全屏大招突刺（-620）**，結算觸發 2.5D 旋轉光束特寫 `YOU WIN!`。
   3. **積分與金幣分流**：
-     - **1P 挑戰神獸**：接通 `HonorSubmissionCard` 上榜（`LeaderboardView.jsx` 註冊 `word-arena`）並依年級門檻核發宇宙金幣。
+     - **1P 挑戰神獸**：採**最快通關秒數昇冪（`time ASC`、`> 1s`）、同秒數比剩餘血量降冪（`score DESC` 存 HP）**排名，僅勝出（`winnerSide === 'left'`）接通 `HonorSubmissionCard` 上榜（`LeaderboardView.jsx` 註冊 `word-arena` 顯示秒數與 `❤️ HP`）並依年級門檻核發宇宙金幣。
      - **2P 同屏對戰**：定位為純同樂友誼賽（無雙重登入，不計排行榜／不發金幣）。
      - **多人連線 1v1**：勝方寫入 `recordBattleWin` 並獲 `+15` 宇宙金幣（敗方 `+5` 鼓勵金幣）。
   4. **待續美術擴充（因 13:24 觸發生圖 API 429 配額上限，預計 18:22 重置）**：

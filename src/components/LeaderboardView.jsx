@@ -168,7 +168,7 @@ export const GAME_KING_CATEGORIES = [
       { id: 'swipe', name: '極速是非滑牌', icon: Flame, unit: '分', modeKeys: ['swipe-vocab', 'swipe-abc', 'swipe'] },
       { id: 'meteor', name: '3D 隕石防衛戰', icon: Rocket, unit: '分', modeKeys: ['meteor-words', 'meteor-zh-en', 'meteor-en-zh', 'meteor-abc', 'meteor-speed'] },
       { id: 'snake', name: '叢林神山貪蛇', icon: Zap, unit: '分', modeKeys: ['snake-normal', 'snake-survival', 'snake-easy', 'snake-casual', 'snake-hard'] },
-      { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '分', modeKeys: ['word-arena', 'word-arena-abc'] }
+      { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '秒', modeKeys: ['word-arena', 'word-arena-abc'] }
     ]
   },
   {
@@ -543,6 +543,8 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
                 fetchedList = fetchedList.filter(row => row.time && Number(row.time) > 1);
               } else if (m.id === 'spotter') {
                 fetchedList = fetchedList.filter(row => row.time && Number(row.time) > 0);
+              } else if (m.id === 'word-arena') {
+                fetchedList = fetchedList.filter(row => row.time && Number(row.time) > 1 && Number(row.score) > 0);
               }
               if (isPast) {
                 fetchedList = fetchedList.filter(row => !isNonRegularStudent(row));
@@ -1447,9 +1449,14 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
                                               </span>
                                             )}
                                           </div>
-                                          <div className="font-mono font-black text-right shrink-0 text-purple-300 flex items-center gap-1">
+                                          <div className="font-mono font-black text-right shrink-0 text-purple-300 flex items-center gap-1.5">
+                                            {curGame.id === 'word-arena' && Number(entry.score) > 0 && (
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/35 text-rose-200 font-bold">
+                                                ❤️ {entry.score} HP
+                                              </span>
+                                            )}
                                             <span className="text-sm sm:text-base font-extrabold">
-                                              {curGame.id === 'escape' || curGame.id === 'spotter'
+                                              {curGame.id === 'escape' || curGame.id === 'spotter' || curGame.id === 'word-arena'
                                                 ? (entry.time > 1000 ? (entry.time / 1000).toFixed(1) : (entry.time ?? entry.score))
                                                 : entry.score}
                                             </span>
