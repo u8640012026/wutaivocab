@@ -1381,8 +1381,6 @@ export const BattleGame = ({
     isDeadRef.current = false;
     setHideDeadModal(false);
     arenaSettledRef.current = false;
-    arenaMatchIdRef.current = '';
-    arenaOpponentDeviceIdRef.current = '';
     setActiveRaid(null);
     raidQueueRef.current = [];
     isProcessingRaidRef.current = false;

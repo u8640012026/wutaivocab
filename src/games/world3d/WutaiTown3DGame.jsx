@@ -909,106 +909,223 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       {/* ── Top Floating Glass HUD (Normal / Executing Class Quest / Tag Minimalist) ── */}
       <div className="absolute top-2 left-2 right-2 sm:top-3 sm:left-4 sm:right-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
         {inTagMode ? (
-          <>
-            {/* Tag Left: Leave + Status + Ghost Runner Counts */}
-            <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
-              <button
-                onClick={handleRequestLeaveTag}
-                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-black border border-rose-300/50 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>{isZh ? '離開鬼抓人' : 'Leave Tag'}</span>
-              </button>
+          <div className="w-full flex flex-col items-center gap-2 pointer-events-none">
+            {/* Row 1: Tag Top Bar (Left Status + Right Props Dropdown & View/Lang/Sound) */}
+            <div className="w-full flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap min-w-0">
+                <button
+                  onClick={handleRequestLeaveTag}
+                  className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-black border border-rose-300/50 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">{isZh ? '離開鬼抓人' : 'Leave Tag'}</span>
+                  <span className="sm:hidden">{isZh ? '離開' : 'Exit'}</span>
+                </button>
 
-              <div className={`px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 shadow-lg ${
-                isLocalGhost
-                  ? 'bg-rose-950/90 border-rose-400/70 text-rose-200'
-                  : 'bg-slate-900/85 border-emerald-400/40 text-emerald-200'
-              }`}>
-                <Ghost className="w-3.5 h-3.5" />
-                {tagPlayerCount < 3 || tagState?.phase === 'idle' ? (
-                  <span>
-                    {isZh ? `等待其他同學加入 (${tagPlayerCount}/3)` : `Waiting players (${tagPlayerCount}/3)`}
-                  </span>
-                ) : tagState?.phase === 'countdown' ? (
-                  <span>
-                    {isZh ? `倒數選鬼中 (${tagPlayerCount}人)` : `Starting (${tagPlayerCount})`}
-                  </span>
-                ) : isLocalGhost ? (
-                  <span>
-                    {isZh ? `你是鬼！${tagSpeedMult}x (${tagPlayerCount}人)` : `YOU ARE IT! ${tagSpeedMult}x`}
-                  </span>
-                ) : (
-                  <span>
-                    {isZh ? `逃跑中 ${tagSpeedMult}x (${tagPlayerCount}人)` : `Runner ${tagSpeedMult}x (${tagPlayerCount})`}
-                  </span>
+                <div className={`px-2 sm:px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 shadow-lg ${
+                  isLocalGhost
+                    ? 'bg-rose-950/90 dark:bg-rose-950/95 border-rose-400/70 text-rose-200'
+                    : 'bg-slate-900/85 dark:bg-slate-950/90 border-emerald-400/40 text-emerald-200'
+                }`}>
+                  <Ghost className="w-3.5 h-3.5 shrink-0" />
+                  {tagPlayerCount < 3 || tagState?.phase === 'idle' ? (
+                    <span>
+                      {isZh ? `等待加入 (${tagPlayerCount}/3)` : `Waiting (${tagPlayerCount}/3)`}
+                    </span>
+                  ) : tagState?.phase === 'countdown' ? (
+                    <span>
+                      {isZh ? `倒數選鬼 (${tagPlayerCount}人)` : `Starting (${tagPlayerCount})`}
+                    </span>
+                  ) : isLocalGhost ? (
+                    <span>
+                      {isZh ? `你是鬼！${tagSpeedMult}x (${tagPlayerCount}人)` : `IT! ${tagSpeedMult}x`}
+                    </span>
+                  ) : (
+                    <span>
+                      {isZh ? `逃跑中 ${tagSpeedMult}x (${tagPlayerCount}人)` : `Run ${tagSpeedMult}x (${tagPlayerCount})`}
+                    </span>
+                  )}
+                </div>
+
+                {isLocalGhost && tagState?.phase === 'playing' && (
+                  <div className="px-2 sm:px-2.5 py-1 rounded-xl bg-slate-900/85 dark:bg-slate-950/90 border border-amber-400/40 text-amber-200 text-[11px] font-black shadow-lg">
+                    {isZh
+                      ? `逃跑者：🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`
+                      : `Runners: 🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`}
+                  </div>
+                )}
+
+                {tagState?.disconnectedGhost && (
+                  <div className="px-2 sm:px-2.5 py-1 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-200 text-[11px] font-black shadow-lg animate-pulse">
+                    {(() => {
+                      const secLeft = Math.max(0, Math.ceil((tagState.disconnectedGhost.expiresAt - tagTickNow) / 1000));
+                      return isZh
+                        ? `⏳ 等待鬼重連 (${secLeft}s)`
+                        : `⏳ Ghost reconnecting (${secLeft}s)`;
+                    })()}
+                  </div>
+                )}
+
+                {localTagDisguise && !isLocalGhost && (
+                  <div className="px-2 sm:px-2.5 py-1 rounded-xl bg-emerald-600/90 border border-emerald-200/60 text-white text-[11px] font-black shadow-lg animate-pulse">
+                    {isZh ? '🎭 偽裝生效中（移動即解除）' : '🎭 Disguised (Move to cancel)'}
+                  </div>
+                )}
+
+                {isIndoor && (
+                  <button
+                    onClick={handleExitIndoor}
+                    className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-white text-xs font-black border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                  >
+                    <DoorOpen className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isZh ? '回街道' : 'Exit'}</span>
+                  </button>
                 )}
               </div>
 
-              {isLocalGhost && tagState?.phase === 'playing' && (
-                <div className="px-2.5 py-1 rounded-xl bg-slate-900/85 border border-amber-400/40 text-amber-200 text-[11px] font-black shadow-lg">
-                  {isZh
-                    ? `逃跑者：🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`
-                    : `Runners: 🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`}
-                </div>
-              )}
+              {/* Tag Top-Right: Locked Prop Pill + Downward Drawer + View/Lang/Sound */}
+              <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto shrink-0">
+                {!showTagQuizModal && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        setIsTagPropDrawerOpen((p) => !p);
+                      }}
+                      className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/90 dark:bg-slate-950/95 hover:bg-slate-800 border border-amber-400/70 text-white text-xs font-black shadow-lg flex items-center gap-1.5 cursor-pointer active:scale-95"
+                      title={isZh ? '鬼抓人道具' : 'Tag Props'}
+                    >
+                      {activeTagPropBuff ? (() => {
+                        const meta = getTagPropById(activeTagPropBuff.itemId);
+                        const hrs = Math.max(1, Math.ceil((activeTagPropBuff.expiresAt - Date.now()) / 3600000));
+                        return (
+                          <>
+                            <span>{meta?.icon || '✨'}</span>
+                            <span className="hidden sm:inline">{isZh ? (meta?.nameZh || '道具') : (meta?.nameEn || 'Prop')}</span>
+                            <span className="text-amber-300">({hrs}h)</span>
+                          </>
+                        );
+                      })() : (
+                        <>
+                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          <span className="hidden sm:inline">{isZh ? '道具' : 'Props'}</span>
+                          <span className="text-amber-300">({tagPropsInBackpack.length})</span>
+                        </>
+                      )}
+                    </button>
 
-              {tagState?.disconnectedGhost && (
-                <div className="px-2.5 py-1 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-200 text-[11px] font-black shadow-lg animate-pulse">
-                  {(() => {
-                    const secLeft = Math.max(0, Math.ceil((tagState.disconnectedGhost.expiresAt - tagTickNow) / 1000));
-                    return isZh
-                      ? `⏳ 等待鬼重連 (${secLeft}s)`
-                      : `⏳ Ghost reconnecting (${secLeft}s)`;
-                  })()}
-                </div>
-              )}
+                    {isTagPropDrawerOpen && (
+                      <div className="absolute top-full right-0 mt-2 z-50 w-72 max-w-[90vw] rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 border border-amber-400/60 p-3 text-white shadow-2xl space-y-2">
+                        <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
+                          <span className="text-xs font-black text-amber-300 flex items-center gap-1">
+                            <Zap className="w-3.5 h-3.5" />
+                            <span>{isZh ? '鬼抓人道具（有效 24 小時）' : 'Tag Props (24h)'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setIsTagPropDrawerOpen(false)}
+                            className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                        {tagPropsInBackpack.length === 0 ? (
+                          <div className="text-[11px] text-slate-400 font-bold py-2 text-center">
+                            {isZh ? '背包內暫無道具，找回學校的外師或完成任務可獲得！' : 'No Tag props in backpack yet.'}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                            {tagPropsInBackpack.map((item) => (
+                              <div
+                                key={item.id}
+                                className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-black truncate">
+                                    {item.icon} {isZh ? item.nameZh : item.nameEn}
+                                    {item.count > 1 && <span className="ml-1 text-amber-300">x{item.count}</span>}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {item.effectType === 'speed'
+                                      ? (isZh ? '全身分跑速 +6%' : '+6% Speed (all roles)')
+                                      : (isZh ? '逃跑者靜止 2 秒變身' : 'Stand still 2s to morph')}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleActivateTagPropInGame(item)}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                                >
+                                  {isZh ? '啟用' : 'Use'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-              {localTagDisguise && !isLocalGhost && (
-                <div className="px-2.5 py-1 rounded-xl bg-emerald-600/90 border border-emerald-200/60 text-white text-[11px] font-black shadow-lg animate-pulse">
-                  {isZh ? '🎭 偽裝生效中（移動即解除）' : '🎭 Disguised (Move to cancel)'}
-                </div>
-              )}
-
-              {isIndoor && (
                 <button
-                  onClick={handleExitIndoor}
-                  className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-white text-xs font-black border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                  onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
+                  className={`px-2 py-1.5 rounded-xl text-xs font-black border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
+                    cameraMode === 'first'
+                      ? 'bg-sky-500/90 border-sky-200 text-white'
+                      : 'bg-slate-900/80 dark:bg-slate-950/90 border-white/20 text-white hover:bg-slate-800'
+                  }`}
                 >
-                  <DoorOpen className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isZh ? '回街道' : 'Exit'}</span>
+                  <Eye className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{cameraMode === 'first' ? (isZh ? '第一視角' : '1st') : (isZh ? '第三視角' : '3rd')}</span>
                 </button>
-              )}
+                <button
+                  onClick={() => { soundEngine.click(); toggleLang(); }}
+                  className="p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-900/80 dark:bg-slate-950/90 hover:bg-slate-800 text-sky-300 text-xs font-black border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isZh ? 'EN' : '中'}</span>
+                </button>
+                <button
+                  onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); }}
+                  className="p-1.5 rounded-xl bg-slate-900/80 dark:bg-slate-950/90 hover:bg-slate-800 text-slate-200 border border-white/20 shadow-lg cursor-pointer"
+                >
+                  {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                </button>
+              </div>
             </div>
 
-            {/* Tag Right: Minimal View + Lang + Sound only */}
-            <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
-              <button
-                onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
-                className={`px-2 py-1.5 rounded-xl text-xs font-black border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
-                  cameraMode === 'first'
-                    ? 'bg-sky-500/90 border-sky-200 text-white'
-                    : 'bg-slate-900/80 border-white/20 text-white hover:bg-slate-800'
+            {/* Row 2: Steady Tag Broadcast Marquee directly under Top Bar (zero bounce, never clipped) */}
+            {tagMarquee && (
+              <div
+                className={`px-4 sm:px-5 py-1.5 sm:py-2 rounded-2xl border-2 text-xs sm:text-sm font-black shadow-2xl max-w-[94vw] text-center tracking-wide pointer-events-none ${
+                  tagMarquee.kind === 'new_ghost' || tagMarquee.kind === 'ghost_quit'
+                    ? 'bg-gradient-to-r from-rose-700/95 via-amber-600/95 to-rose-700/95 border-amber-200/85 text-white'
+                    : 'bg-slate-900/95 dark:bg-slate-950/95 border-amber-400/80 text-amber-100'
                 }`}
               >
-                <Eye className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{cameraMode === 'first' ? (isZh ? '第一視角' : '1st') : (isZh ? '第三視角' : '3rd')}</span>
-              </button>
-              <button
-                onClick={() => { soundEngine.click(); toggleLang(); }}
-                className="p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-sky-300 text-xs font-black border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isZh ? 'EN' : '中'}</span>
-              </button>
-              <button
-                onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); }}
-                className="p-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-white/20 shadow-lg cursor-pointer"
-              >
-                {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
-              </button>
-            </div>
-          </>
+                📣 {tagMarquee.text}
+              </div>
+            )}
+
+            {/* Row 3: Auto-stacked Tag Toast & Countdown beneath Marquee (zero overlap) */}
+            {chalkToast && (
+              <div className="px-4 py-2 rounded-2xl bg-emerald-900/95 border border-emerald-400/60 text-white text-xs sm:text-sm font-black shadow-xl max-w-[92vw] text-center pointer-events-none">
+                {chalkToast}
+              </div>
+            )}
+
+            {tagCenterCountdown && !showTagQuizModal && (
+              <div className="flex flex-col items-center gap-1 pt-1 pointer-events-none">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-rose-600/90 border-4 border-amber-300 text-white font-black text-2xl sm:text-3xl flex items-center justify-center shadow-2xl">
+                  {tagCenterCountdown.num}
+                </div>
+                <div className="px-3 py-1 rounded-full bg-slate-900/90 dark:bg-slate-950/95 border border-white/25 text-white text-xs font-black shadow-lg">
+                  {tagCenterCountdown.label}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           <>
             <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
@@ -1316,24 +1433,6 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           </>
         )}
       </div>
-
-      {/* ── Tag Marquee & Center Countdown Overlays ── */}
-      {inTagMode && tagMarquee && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-gradient-to-r from-rose-600/95 via-amber-600/95 to-rose-600/95 border border-amber-200/70 text-white text-xs sm:text-sm font-black shadow-2xl animate-bounce max-w-[92vw] text-center pointer-events-none">
-          📣 {tagMarquee.text}
-        </div>
-      )}
-
-      {inTagMode && tagCenterCountdown && !showTagQuizModal && (
-        <div className="fixed top-28 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1 pointer-events-none">
-          <div className="w-16 h-16 rounded-full bg-rose-600/90 border-4 border-amber-300 text-white font-black text-3xl flex items-center justify-center shadow-2xl animate-pulse">
-            {tagCenterCountdown.num}
-          </div>
-          <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-white/25 text-white text-xs font-black shadow-lg">
-            {tagCenterCountdown.label}
-          </div>
-        </div>
-      )}
 
       {/* ── Top-Center Stacked Banners (5-Min Quest Banner + 3D Home 5-Room Quick Bar, Zero Overlap) ── */}
       {!inTagMode && !activeDialogueLocation && ((activeQuest) || isHomeIndoor) && (
@@ -1932,87 +2031,6 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         </>
       )}
 
-      {/* ── Tag Mode Bottom-Right Prop Pill & Drawer ── */}
-      {inTagMode && !showTagQuizModal && (
-        <div className="absolute bottom-5 right-4 sm:right-6 z-30 flex flex-col items-end gap-2 pointer-events-auto">
-          {isTagPropDrawerOpen && (
-            <div className="w-72 max-w-[85vw] rounded-2xl bg-slate-900/95 border border-amber-400/50 p-3 text-white shadow-2xl space-y-2 animate-scaleUp">
-              <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-                <span className="text-xs font-black text-amber-300 flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>{isZh ? '鬼抓人道具（有效 24 小時）' : 'Tag Props (24h)'}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsTagPropDrawerOpen(false)}
-                  className="text-xs text-slate-400 hover:text-white cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-              {tagPropsInBackpack.length === 0 ? (
-                <div className="text-[11px] text-slate-400 font-bold py-2 text-center">
-                  {isZh ? '背包內暫無道具，找回學校的外師或完成任務可獲得！' : 'No Tag props in backpack yet.'}
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {tagPropsInBackpack.map((item) => (
-                    <div
-                      key={item.id}
-                      className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-black truncate">
-                          {item.icon} {isZh ? item.nameZh : item.nameEn}
-                          {item.count > 1 && <span className="ml-1 text-amber-300">x{item.count}</span>}
-                        </div>
-                        <div className="text-[10px] text-slate-400 truncate">
-                          {item.effectType === 'speed'
-                            ? (isZh ? '全身分跑速 +6%' : '+6% Speed (all roles)')
-                            : (isZh ? '逃跑者靜止 2 秒變身' : 'Stand still 2s to morph')}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleActivateTagPropInGame(item)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-[11px] font-black shrink-0 cursor-pointer"
-                      >
-                        {isZh ? '啟用' : 'Use'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.click();
-              setIsTagPropDrawerOpen((p) => !p);
-            }}
-            className="px-3.5 py-2 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-amber-400/60 text-white text-xs font-black shadow-xl flex items-center gap-2 cursor-pointer active:scale-95"
-          >
-            {activeTagPropBuff ? (() => {
-              const meta = getTagPropById(activeTagPropBuff.itemId);
-              const hrs = Math.max(1, Math.ceil((activeTagPropBuff.expiresAt - Date.now()) / 3600000));
-              return (
-                <>
-                  <span>{meta?.icon || '✨'}</span>
-                  <span>{isZh ? `${meta?.nameZh || '道具'} (${hrs}h)` : `${meta?.nameEn || 'Prop'} (${hrs}h)`}</span>
-                </>
-              );
-            })() : (
-              <>
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>{isZh ? `鬼抓人道具 (${tagPropsInBackpack.length})` : `Tag Props (${tagPropsInBackpack.length})`}</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
-
       {/* ── Live 3D RPG Dialogue HUD ── */}
       {!inTagMode && activeDialogueLocation && activeDialogueLocation.id !== 'home' && (
         <Town3DDialogueHud
@@ -2153,7 +2171,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         </div>
       )}
 
-      {chalkToast && (
+      {!inTagMode && chalkToast && (
         <div className="fixed top-28 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl bg-emerald-900/90 border border-emerald-400/50 text-white text-xs sm:text-sm font-black shadow-xl backdrop-blur-md">
           {chalkToast}
         </div>

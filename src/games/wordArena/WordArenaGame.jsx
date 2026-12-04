@@ -781,7 +781,7 @@ export function WordArenaGame({
       onlineSession.incomingRef.current = {
         onAction: (payload) => {
           if (!payload || payload.senderId === onlineSession.myDeviceId) return;
-          if (onlineSession.matchId && payload.matchId && payload.matchId !== onlineSession.matchId) return;
+          if (onlineSession.matchId && payload.matchId !== onlineSession.matchId) return;
           if (onlineSession.opponentDeviceId && payload.senderId && payload.senderId !== onlineSession.opponentDeviceId) return;
           if (matchRef.current.phase !== 'battle') return;
           const cur = matchRef.current.right;
@@ -830,7 +830,7 @@ export function WordArenaGame({
         },
         onKo: (payload) => {
           if (!payload || payload.senderId === onlineSession.myDeviceId) return;
-          if (onlineSession.matchId && payload.matchId && payload.matchId !== onlineSession.matchId) return;
+          if (onlineSession.matchId && payload.matchId !== onlineSession.matchId) return;
           if (onlineSession.opponentDeviceId && payload.senderId && payload.senderId !== onlineSession.opponentDeviceId) return;
           if (payload.syncSnapshot) {
             const snap = payload.syncSnapshot;
@@ -866,9 +866,8 @@ export function WordArenaGame({
           triggerKoSequence(resolvedSide, true, { reason: payload.reason || 'ko' });
         },
         onOpponentLeft: () => {
-          if (matchRef.current.phase === 'battle') {
-            triggerKoSequence('left', true, { reason: 'forfeit' });
-          }
+          if (timeUpLockedRef.current || matchRef.current.phase !== 'battle') return;
+          triggerKoSequence('left', true, { reason: 'forfeit' });
         },
       };
     }
@@ -2200,7 +2199,6 @@ export function WordArenaGame({
               </button>
               <button
                 onClick={() => {
-                  const hasMinAnswerForOpponent = (matchRef.current.right?.correctCount ?? 0) >= 1;
                   if (onlineSession?.channel) {
                     try {
                       onlineSession.channel.send({
@@ -2210,8 +2208,8 @@ export function WordArenaGame({
                           senderId: onlineSession.myDeviceId,
                           matchId: onlineSession.matchId || '',
                           winnerIsSender: false,
-                          winnerSide: hasMinAnswerForOpponent ? 'receiver' : 'void',
-                          reason: hasMinAnswerForOpponent ? 'forfeit' : 'void_forfeit',
+                          winnerSide: 'receiver',
+                          reason: 'forfeit',
                         },
                       });
                     } catch {
