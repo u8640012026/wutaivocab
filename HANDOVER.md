@@ -129,9 +129,9 @@
   2. **3D 霧臺小鎮鬼抓人（`workers/wutai-town-do/src/index.js` / `World3DCanvas.jsx` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`）**：
      - **斷線 15 秒重連寬限期 ＋ 休眠無縫交接**：區分「主動按退出（4 人以上當鬼立刻計次）」與「意外斷線／iPad 休眠（保留原鬼位置、場次與狀態 `15 秒`，15 秒內重連免計次繼續當鬼，逾時才計次並重新倒數抽新鬼）」；前端補上醒來／恢復連線秒連與 `⏳ 等待鬼重連` HUD 提示。
      - **2 秒防回抓保護 ＋ 移動基速統一**：新鬼完成單字解鎖後，自動給予剛卸任的上一任鬼 `2 秒` 防護避免原地互抓死循環；點地尋路與鍵盤／搖桿基速統一為室外 `7.0`／室內 `5.0`；依指示維持 60 秒加速原設計，不額外增加室內位置提示。
-  3. **驗證與待部署備註**：
+  3. **驗證與正式部署完成**：
      - 已通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`、6 階段 `node scripts/smoke_test.mjs`，以及本機實機瀏覽器驗證（`1280×800` 1P 大招第 9 題蓄氣與暫停護欄、`667×375` 2P 雙欄全選項可視＋雙端同時點擊）。
-     - **部署提醒**：`workers/wutai-town-do/src/index.js` 已更新，本機需於 `workers/wutai-town-do/` 目錄執行 `npx wrangler deploy` 讓 Cloudflare Worker DO 同步生效 15 秒斷線重連與 2 秒防回抓機制。
+     - Cloudflare Worker `wutai-town-do` 已於 2026-12-04 部署上線（Version ID：`bc632219-baf1-4637-9ef8-fa7ab9979396`），正式線上 3D 小鎮已生效 15 秒斷線重連與 2 秒防回抓機制。
 
 - **2026-12-03 3D 霧臺小鎮「鬼抓人 (Tag) ＋ 外師回校道具小舖 ＋ 教室離線公布欄」上線**：
   1. **雙向分群鬼抓人（`workers/wutai-town-do/src/index.js` ＋ `useTownMultiplayer.js` ＋ `WutaiTown3DGame.jsx`）**：
