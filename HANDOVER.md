@@ -120,6 +120,19 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-05 冬夜純雪景校正 ＋ iPad 首頁自動對齊版本 ＋ 3D 小鎮＆鬼抓人「快捷英語對話氣泡」（Worker `fccdb90f-7e9d-48a9-a4fd-07505706049a`）**：
+  1. **冬夜全景圖前景對齊冬日純雪（`public/assets/town/town_map_panorama_winter_night.webp`）**：
+     - 以 `town_winter_snow` 為前景參考經 Nano Banana 重繪並目視檢核，徹底移除前景百合花、粉花叢與蝴蝶，完全對齊冬日版常綠灌木積雪、枯枝與河岸雪堆，保留暖黃窗光與路燈雪反光。
+  2. **首頁／大廳靜默自動對齊最新版（`vite.config.js` / `public/sw.js` / `src/App.jsx`）**：
+     - 建置時於 `dist/version.json` 寫入唯一建置序號並透過 `define.__APP_BUILD_VERSION__` 注入前端；`public/sw.js` 對 `/version.json` 完全不快取（零 Worker／Supabase 額度消耗）。
+     - 學生停留或返回 `portal`／`lobby`，以及於首頁喚醒休眠 iPad 時自動背景檢查一次（30 秒節流＋`sessionStorage` 防死循環），偵測到雲端新版立即無痛重載，遊戲與檢定期間絕不打斷。
+  3. **3D 小鎮＆鬼抓人「快捷英語對話氣泡」（`quickChatCatalog.js` / `useTownMultiplayer.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx` / Worker）**：
+     - 採全體公開零私訊設計、免跳 iPad 虛擬鍵盤，左下搖桿上方新增 `💬` 圓鈕，收錄一般小鎮 8 句（`Hello!`、`Follow me!`、`Let's play Tag!` 等）與鬼抓人專用 8 句（`Run!`、`Help!`、`Behind you!` 等），一般與鬼抓人訊息雙向隔離。
+     - 發送後角色頭頂浮出 4 秒對話氣泡（2D 投影零 WebGL Draw Call 負擔），伺服器與前端雙重 3 秒防洗頻冷卻，且於教師「講授模式」自動靜音學生端對話。
+  4. **驗證與正式部署完成**：
+     - 通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（25.09s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+     - Cloudflare Worker `wutai-town-do` 已部署上線（Version ID：`fccdb90f-7e9d-48a9-a4fd-07505706049a`）。
+
 - **2026-12-04 鬼抓人「NPC 條件進室內」＋ 2D／3D 霧臺小鎮四季原畫／粒子與 `980000` 超級主控台開關（Worker `2363c33e-b43d-4a5f-86e7-479e0458bcdf`）**：
   1. **鬼抓人 NPC 鬼「條件式破門追捕」（`tagNpcEngine.js` / `workers/wutai-town-do/src/index.js`）**：
      - 修復學生全體躲進教室／家裡時 2 名 NPC 在室外永遠互抓之漏洞：當場上「**室外真人逃跑者為 0**」或「**兩位 NPC 連續互當鬼滿 60 秒（`npcGhostStreakStartAt`）**」且有人躲於室內時，現任 NPC 鬼自動走向對應門口（遵守 4 秒進出門冷卻）進入 `wutai_school_indoor` 或 `wutai_home_indoor` 抓人；抓到人或該屋清空即退回廣場。NPC 當逃跑者時仍維持室外限定，不躲室內。

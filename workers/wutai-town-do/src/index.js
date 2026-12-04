@@ -31,6 +31,12 @@ const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
 const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor']);
 const VALID_TOWN_SEASONS = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
+const QUICK_CHAT_WHITELIST = new Set([
+  'town_hello', 'town_follow', 'town_wait', 'town_where',
+  'town_classroom', 'town_play_tag', 'town_good_job', 'town_thanks',
+  'tag_run', 'tag_help', 'tag_catch', 'tag_hiding',
+  'tag_watch_out', 'tag_behind', 'tag_oh_no', 'tag_nice'
+]);
 const ALLOWED_FURNITURE = new Set(['plant', 'lantern', 'trophy', 'easel', 'bench', 'apple_crate']);
 const finiteCoord = (val, fallback) => {
   const n = Number(val);
@@ -3089,6 +3095,41 @@ export class WutaiTownRoom extends DurableObject {
       const safeSeason = VALID_TOWN_SEASONS.has(nextSeason) ? nextSeason : 'auto';
       this.ctx.storage.sql.exec("INSERT OR REPLACE INTO room_config (key, value) VALUES ('town_season', ?)", safeSeason);
       this._broadcast({ type: 'season_updated', seasonOverride: safeSeason });
+      return;
+    }
+
+    if (msg.type === 'quick_chat') {
+      const now = Date.now();
+      const phraseId = String(msg.phraseId || '').trim();
+      if (!QUICK_CHAT_WHITELIST.has(phraseId)) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      if (this._getConfig('lecture_mode') === '1' && !att.isVerifiedTeacher) {
+        ws.serializeAttachment(att);
+        try {
+          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'lecture_chat_muted' }));
+        } catch {}
+        return;
+      }
+      if (now - (Number(att.lastChatAt) || 0) < 2800) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      att.lastChatAt = now;
+      ws.serializeAttachment(att);
+      this._broadcast(
+        {
+          type: 'quick_chat_broadcast',
+          id: att.id,
+          displayName: att.inTag ? this._formatTagName(att) : att.displayName,
+          phraseId,
+          sceneId: att.sceneId,
+          inTag: Boolean(att.inTag),
+          ts: now
+        },
+        { tagFilter: att.inTag ? 'tag' : 'normal' }
+      );
       return;
     }
 

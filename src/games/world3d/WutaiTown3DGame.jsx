@@ -34,6 +34,10 @@ import { groupInventoryItems } from '../../utils/inventoryHelper';
 import { TagQuizModal } from './TagQuizModal';
 import { TagNpcController } from './tagNpcEngine';
 import {
+  TOWN_QUICK_CHAT_PHRASES,
+  TAG_QUICK_CHAT_PHRASES
+} from './quickChatCatalog';
+import {
   useTownSeason,
   SEASON_META,
   VALID_SEASON_OVERRIDES,
@@ -45,7 +49,7 @@ import {
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
   ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink, Shirt, Plane, Info,
-  Ghost, Zap, RotateCcw
+  Ghost, Zap, RotateCcw, MessageSquare
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -84,7 +88,8 @@ const ACTION_REJECT_MESSAGES = {
   outfit_not_committed_in_cloud: '雲端穿搭狀態尚未完成確定，請於更衣室再試一次！',
   quest_in_progress: '目前正在執行課堂任務中，完成後才能加入鬼抓人！',
   tag_banned_today: '你今日當鬼離線已達 3 次，今日禁止加入鬼抓人（請洽老師於教室公佈欄重置）！',
-  tag_npc_already_active: '場上已由其他同學啟用 AI 夥伴（+2 NPC）！'
+  tag_npc_already_active: '場上已由其他同學啟用 AI 夥伴（+2 NPC）！',
+  lecture_chat_muted: '老師講授模式開啟中，快捷對話暫時靜音！'
 };
 
 /**
@@ -209,6 +214,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const npcControllerRef = useRef(null);
   const npcLoopDataRef = useRef({});
   const [isCompassDrawerOpen, setIsCompassDrawerOpen] = useState(false);
+  const [isQuickChatOpen, setIsQuickChatOpen] = useState(false);
+  const [quickChatTickNow, setQuickChatTickNow] = useState(() => Date.now());
   const [isTownBgmActive, setIsTownBgmActive] = useState(true);
   const [teleportRequest, setTeleportRequest] = useState(null);
   const radarDotRef = useRef(null);
@@ -319,6 +326,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     lockClass,
     lectureMode,
     globalSeasonOverride,
+    quickChatFeed,
+    activeChatBubbles,
+    chatCooldownUntil,
     seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
@@ -362,7 +372,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     kickPlayer,
     toggleClassLock,
     toggleLectureMode,
-    setGlobalSeasonOverride
+    setGlobalSeasonOverride,
+    sendQuickChat
   } = useTownMultiplayer({
     studentId: currentStudent?.student_id || '999999',
     displayName,
@@ -385,6 +396,19 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     effectiveSeason: townEffectiveSeason,
     setLocalPreview: setTownLocalPreview
   } = useTownSeason(globalSeasonOverride);
+
+  useEffect(() => {
+    const now = Date.now();
+    const hasRecentFeed = quickChatFeed.some((m) => now - m.ts < 8000);
+    if (!hasRecentFeed && chatCooldownUntil <= now && !isQuickChatOpen) {
+      return undefined;
+    }
+    setQuickChatTickNow(now);
+    const timer = setInterval(() => {
+      setQuickChatTickNow(Date.now());
+    }, 500);
+    return () => clearInterval(timer);
+  }, [quickChatFeed, chatCooldownUntil, isQuickChatOpen]);
 
   // Ensure direct indoor entry (e.g. from 2D Home -> 3D Home) syncs server sceneId on WS connect
   useEffect(() => {
@@ -993,6 +1017,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         localTagProtectedUntil={localTagProtectedUntil}
         activeDisguiseProp={activeDisguiseProp}
         localTagDisguise={localTagDisguise}
+        activeChatBubbles={activeChatBubbles}
+        selfPlayerId={selfPlayerId}
         onTagDisguiseChange={sendTagDisguise}
         onInteractVisitingTeacher={handleOpenSchoolVisitingTeacher}
         onPlaceFurniture={placeFurniture}
@@ -2232,6 +2258,112 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           </div>
         </div>
       )}
+
+      {/* ── Quick English Chat Pill & Phrase Picker (Bottom-Left above Joystick, 0 Top-Bar Buttons, No P2P) ── */}
+      {!activeDialogueLocation && (() => {
+        const activePhrases = inTagMode ? TAG_QUICK_CHAT_PHRASES : TOWN_QUICK_CHAT_PHRASES;
+        const cdSec = Math.max(0, Math.ceil((chatCooldownUntil - quickChatTickNow) / 1000));
+        const isMutedByLecture = Boolean(lectureMode && !isTeacherVerified);
+        const recentVisibleFeed = quickChatFeed.filter((m) => quickChatTickNow - m.ts < 8000).slice(-3);
+
+        return (
+          <div className="absolute bottom-36 sm:bottom-40 left-4 sm:left-6 z-25 flex flex-col items-start gap-1.5 pointer-events-none max-w-[88vw] sm:max-w-xs">
+            {recentVisibleFeed.length > 0 && (
+              <div className="flex flex-col gap-1 pointer-events-none">
+                {recentVisibleFeed.map((m) => (
+                  <div
+                    key={m.key}
+                    className={`px-2.5 py-1 rounded-xl bg-slate-900/80 dark:bg-slate-950/90 ${hudBlur} border border-white/15 text-[11px] font-bold text-white shadow-md max-w-[230px] sm:max-w-[270px] truncate`}
+                  >
+                    <span className="text-sky-300 font-black">{m.displayName}: </span>
+                    <span>{m.en}</span>
+                    {!isZh && m.zh ? null : (
+                      <span className="hidden sm:inline text-slate-300/80 ml-1 text-[10px]">({m.zh})</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isQuickChatOpen && (
+              <div className={`pointer-events-auto w-[270px] sm:w-[310px] rounded-2xl bg-slate-900/92 dark:bg-slate-950/95 ${hudBlur} border border-sky-400/40 p-2.5 shadow-2xl text-white animate-fadeIn space-y-2`}>
+                <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                  <span className="text-[11px] font-black text-sky-300 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>
+                      {inTagMode
+                        ? (isZh ? '鬼抓人快捷英語' : 'Tag Quick Chat')
+                        : (isZh ? '小鎮快捷英語對話' : 'Quick English Chat')}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {cdSec > 0 && (
+                      <span className="text-[10px] font-mono font-black text-amber-300">
+                        {cdSec}s
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickChatOpen(false)}
+                      className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+
+                {isMutedByLecture ? (
+                  <div className="py-2 px-2 rounded-xl bg-amber-500/15 border border-amber-400/30 text-[11px] font-bold text-amber-200 text-center">
+                    {isZh ? '🏫 老師講授模式開啟中，快捷對話暫時靜音' : '🏫 Lecture Mode active: quick chat muted'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {activePhrases.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={cdSec > 0}
+                        onClick={() => {
+                          soundEngine.click();
+                          sendQuickChat(p.id, {
+                            sceneId: activeSceneId,
+                            senderName: displayName
+                          });
+                          setIsQuickChatOpen(false);
+                        }}
+                        className="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-sky-500/35 disabled:opacity-45 border border-white/15 hover:border-sky-300/60 text-left transition-all cursor-pointer active:scale-95 disabled:cursor-not-allowed"
+                      >
+                        <div className="text-[11px] font-black text-white leading-tight truncate">{p.en}</div>
+                        <div className="text-[10px] font-bold text-slate-300 leading-tight truncate mt-0.5">{p.zh}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.click();
+                setIsQuickChatOpen((prev) => !prev);
+              }}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-2 rounded-full border shadow-xl text-xs font-black transition-all cursor-pointer active:scale-95 ${
+                isQuickChatOpen
+                  ? 'bg-sky-500 border-sky-200 text-white'
+                  : `bg-slate-900/80 dark:bg-slate-950/90 ${hudBlur} hover:bg-sky-600/90 border-sky-400/45 text-sky-200`
+              }`}
+              title={isZh ? '發送快捷英語對話氣泡' : 'Quick English Chat'}
+            >
+              <MessageSquare className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">
+                {cdSec > 0 ? `${isZh ? '冷卻' : 'Wait'} ${cdSec}s` : (isZh ? '快捷英語' : 'Chat')}
+              </span>
+              {cdSec > 0 && <span className="sm:hidden font-mono text-[10px]">{cdSec}</span>}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* ── Bottom Controls ── */}
       {!activeDialogueLocation && (

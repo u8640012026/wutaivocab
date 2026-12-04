@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+/* global __APP_BUILD_VERSION__ */
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Header } from './components/Header';
 import { Lobby } from './components/Lobby';
 import { TeacherHub } from './components/TeacherHub';
@@ -131,6 +132,40 @@ export function App() {
 
   const [currentView, setCurrentView] = useState(resolveViewFromUrl);
   const [town3dInitialScene, setTown3dInitialScene] = useState('wutai');
+  const lastVersionCheckRef = useRef(0);
+
+  // Home/Lobby silent auto-alignment with latest deployed /version.json (0 API/Worker cost)
+  useEffect(() => {
+    if (import.meta.env.DEV) return undefined;
+    if (currentView !== 'portal' && currentView !== 'lobby') return undefined;
+    const localBuildVer = typeof __APP_BUILD_VERSION__ !== 'undefined' ? String(__APP_BUILD_VERSION__) : '';
+    if (!localBuildVer) return undefined;
+
+    const checkLatestVersion = async () => {
+      const now = Date.now();
+      if (now - lastVersionCheckRef.current < 30000) return;
+      lastVersionCheckRef.current = now;
+      try {
+        const resp = await fetch(`/version.json?t=${now}`, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const remoteVer = String(data?.v || '').trim();
+        if (!remoteVer || remoteVer === localBuildVer) return;
+        if (sessionStorage.getItem('wutai_auto_reload_v') === remoteVer) return;
+        sessionStorage.setItem('wutai_auto_reload_v', remoteVer);
+        window.location.reload();
+      } catch {}
+    };
+
+    checkLatestVersion();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkLatestVersion();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [currentView]);
 
   const [words, setWords] = useState([]);
   const [isLoading, setIsLoading] = useState(true);

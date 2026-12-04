@@ -76,6 +76,8 @@ export const World3DCanvas = ({
   localTagProtectedUntil = 0,
   activeDisguiseProp = null,
   localTagDisguise = null,
+  activeChatBubbles = {},
+  selfPlayerId = '',
   onTagDisguiseChange,
   onInteractVisitingTeacher,
   onPlaceFurniture,
@@ -94,10 +96,13 @@ export const World3DCanvas = ({
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
+  const [projectedBubbles, setProjectedBubbles] = useState([]);
   const [nearestAction, setNearestAction] = useState(null); // { type: 'npc'|'enter'|'exit'|'seat', id, label }
   const isTouchDevice = IS_TOUCH_DEVICE;
   const labelElRefs = useRef({});
+  const bubbleElRefs = useRef({});
   const lastLabelSigRef = useRef('');
+  const lastBubbleSigRef = useRef('');
   const lastNearestSigRef = useRef('');
 
   const isIndoor = worldManifest.sceneType === 'indoor';
@@ -124,6 +129,8 @@ export const World3DCanvas = ({
     localTagProtectedUntil,
     activeDisguiseProp,
     localTagDisguise,
+    activeChatBubbles,
+    selfPlayerId,
     onTagDisguiseChange,
     onInteractVisitingTeacher,
     onPlaceFurniture,
@@ -1598,6 +1605,60 @@ export const World3DCanvas = ({
           setProjectedLabels(nextLabels);
         }
 
+        // Project 4-second Quick English Chat bubbles cleanly above speaking avatars
+        const bubblesMap = propsRef.current.activeChatBubbles || {};
+        const nextBubbles = [];
+        const pushBubble = (id, worldX, worldY, worldZ, entry) => {
+          if (!entry || !entry.text || entry.expiresAt <= wallNow) return;
+          projVec.set(worldX, worldY, worldZ).project(camera);
+          if (projVec.z > 1 || projVec.z < -1) return;
+          const sx = (projVec.x * 0.5 + 0.5) * cw;
+          const sy = (-projVec.y * 0.5 + 0.5) * ch;
+          if (sx < -80 || sx > cw + 80 || sy < -40 || sy > ch + 40) return;
+          nextBubbles.push({
+            id,
+            x: sx,
+            y: sy,
+            text: entry.text,
+            isSelf: id === (propsRef.current.selfPlayerId || 'local')
+          });
+        };
+
+        const selfBubKey = propsRef.current.selfPlayerId || 'local';
+        const selfBub = bubblesMap[selfBubKey] || bubblesMap.local;
+        if (selfBub && mode !== 'first') {
+          const sxPos = st.seatedSeat ? st.seatedSeat.position[0] : st.x;
+          const szPos = st.seatedSeat ? st.seatedSeat.position[1] : st.z;
+          pushBubble(selfBubKey, sxPos, topH + 0.92, szPos, selfBub);
+        }
+        remotePool.avatars.forEach((avEntry, avId) => {
+          const b = bubblesMap[avId];
+          if (!b) return;
+          const rTopH = avEntry.doll?.userData?.limbs?.topHeight || 2.05;
+          pushBubble(avId, avEntry.group.position.x, rTopH + 0.92, avEntry.group.position.z, b);
+        });
+
+        const visibleBubIds = new Set();
+        for (let i = 0; i < nextBubbles.length; i++) {
+          const b = nextBubbles[i];
+          visibleBubIds.add(b.id);
+          const el = bubbleElRefs.current[b.id];
+          if (el) {
+            el.style.display = '';
+            el.style.transform = `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          }
+        }
+        Object.keys(bubbleElRefs.current).forEach((id) => {
+          if (!visibleBubIds.has(id) && bubbleElRefs.current[id]) {
+            bubbleElRefs.current[id].style.display = 'none';
+          }
+        });
+        const bubSig = nextBubbles.map((b) => `${b.id}:${b.text}`).join('|');
+        if (bubSig !== lastBubbleSigRef.current) {
+          lastBubbleSigRef.current = bubSig;
+          setProjectedBubbles(nextBubbles);
+        }
+
         const nearestSig = nextNearestAction
           ? `${nextNearestAction.type}:${nextNearestAction.id || nextNearestAction.seat?.id || nextNearestAction.propData?.id || ''}`
           : '';
@@ -1705,6 +1766,38 @@ export const World3DCanvas = ({
                 </span>
               )}
             </button>
+          ))}
+        </div>
+      )}
+
+      {/* Projected 4-second Quick English Chat Speech Bubbles above avatars */}
+      {!isDialogueOpen && projectedBubbles.length > 0 && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden z-20" aria-hidden="true">
+          {projectedBubbles.map((b) => (
+            <div
+              key={b.id}
+              ref={(el) => {
+                if (el) bubbleElRefs.current[b.id] = el;
+                else delete bubbleElRefs.current[b.id];
+              }}
+              style={{
+                transform: `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0) translate(-50%, -100%)`
+              }}
+              className={`absolute top-0 left-0 px-3 py-1.5 rounded-2xl border-2 shadow-xl text-xs font-black whitespace-nowrap ${
+                b.isSelf
+                  ? 'bg-emerald-50 dark:bg-slate-900 border-emerald-400 text-emerald-950 dark:text-emerald-100'
+                  : 'bg-white dark:bg-slate-900 border-sky-400 text-slate-900 dark:text-white'
+              }`}
+            >
+              <span>{b.text}</span>
+              <span
+                className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 border-r-2 border-b-2 ${
+                  b.isSelf
+                    ? 'bg-emerald-50 dark:bg-slate-900 border-emerald-400'
+                    : 'bg-white dark:bg-slate-900 border-sky-400'
+                }`}
+              />
+            </div>
           ))}
         </div>
       )}

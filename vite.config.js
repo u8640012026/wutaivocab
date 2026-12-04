@@ -1,8 +1,27 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+
+const APP_BUILD_VERSION = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+
+const emitVersionJsonPlugin = () => ({
+  name: 'emit-version-json',
+  closeBundle() {
+    const outDir = path.resolve(process.cwd(), 'dist');
+    if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outDir, 'version.json'),
+      JSON.stringify({ v: APP_BUILD_VERSION })
+    );
+  }
+});
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), emitVersionJsonPlugin()],
+  define: {
+    __APP_BUILD_VERSION__: JSON.stringify(APP_BUILD_VERSION)
+  },
   server: {
     port: 3000,
     open: false

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getTeacherToken, resolveTownWorkerHttpUrl, resolveTownWorkerWsUrl } from '../../services/teacherAuthService';
 import { CLASS_QUEST_DURATION_MS, CLASS_QUEST_TEMPLATES } from './classQuestsCatalog';
+import { getQuickChatPhrase } from './quickChatCatalog';
 
 /**
  * Multiplayer & 5-Minute Timed Quest Sync Hook for Wutai Town 3D.
@@ -71,6 +72,9 @@ export function useTownMultiplayer({
   const [localTagNpcs, setLocalTagNpcs] = useState([]);
   const [remoteTagNpcs, setRemoteTagNpcs] = useState([]);
   const [globalSeasonOverride, setGlobalSeasonOverrideState] = useState('auto');
+  const [quickChatFeed, setQuickChatFeed] = useState([]);
+  const [activeChatBubbles, setActiveChatBubbles] = useState({});
+  const [chatCooldownUntil, setChatCooldownUntil] = useState(0);
 
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
@@ -417,6 +421,41 @@ export function useTownMultiplayer({
           setLectureMode(Boolean(msg.lectureMode));
         } else if (msg.type === 'season_updated') {
           if (msg.seasonOverride) setGlobalSeasonOverrideState(msg.seasonOverride);
+        } else if (msg.type === 'quick_chat_broadcast') {
+          const phrase = getQuickChatPhrase(msg.phraseId);
+          if (phrase && msg.id) {
+            const nowTs = Date.now();
+            const expiresAt = nowTs + 4200;
+            const senderId = String(msg.id);
+            const senderName = String(msg.displayName || '探索者');
+            setActiveChatBubbles((prev) => {
+              const next = {};
+              Object.entries(prev).forEach(([k, v]) => {
+                if (v && v.expiresAt > nowTs) next[k] = v;
+              });
+              next[senderId] = {
+                phraseId: phrase.id,
+                text: phrase.en,
+                zh: phrase.zh,
+                displayName: senderName,
+                sceneId: msg.sceneId || 'wutai',
+                expiresAt
+              };
+              return next;
+            });
+            setQuickChatFeed((prev) => [
+              ...prev.slice(-7),
+              {
+                key: `${senderId}_${msg.ts || nowTs}`,
+                senderId,
+                displayName: senderName,
+                phraseId: phrase.id,
+                en: phrase.en,
+                zh: phrase.zh,
+                ts: msg.ts || nowTs
+              }
+            ]);
+          }
         } else if (msg.type === 'idle_kicked') {
           setWsStatus('rejected');
           setRejectionReason('idle_timeout');
@@ -840,6 +879,62 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, wsUrl]);
 
+  const sendQuickChat = useCallback((phraseId, { sceneId = 'wutai', senderName = '我' } = {}) => {
+    const phrase = getQuickChatPhrase(phraseId);
+    if (!phrase) return false;
+    const nowTs = Date.now();
+    if (nowTs < chatCooldownUntil) return false;
+    setChatCooldownUntil(nowTs + 3000);
+
+    const selfKey = selfIdRef.current || 'local';
+    setActiveChatBubbles((prev) => ({
+      ...prev,
+      [selfKey]: {
+        phraseId: phrase.id,
+        text: phrase.en,
+        zh: phrase.zh,
+        displayName: senderName,
+        sceneId,
+        expiresAt: nowTs + 4200
+      }
+    }));
+
+    const sent = sendPacket({ type: 'quick_chat', phraseId: phrase.id });
+    if (!sent && !wsUrl) {
+      setQuickChatFeed((prev) => [
+        ...prev.slice(-7),
+        {
+          key: `${selfKey}_${nowTs}`,
+          senderId: selfKey,
+          displayName: senderName,
+          phraseId: phrase.id,
+          en: phrase.en,
+          zh: phrase.zh,
+          ts: nowTs
+        }
+      ]);
+      return true;
+    }
+    return sent;
+  }, [sendPacket, wsUrl, chatCooldownUntil]);
+
+  useEffect(() => {
+    if (Object.keys(activeChatBubbles).length === 0) return undefined;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setActiveChatBubbles((prev) => {
+        let changed = false;
+        const next = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (v && v.expiresAt > now) next[k] = v;
+          else changed = true;
+        });
+        return changed ? next : prev;
+      });
+    }, 600);
+    return () => clearInterval(timer);
+  }, [activeChatBubbles]);
+
   const kickPlayer = useCallback((targetId) => {
     if (isSim30Active && String(targetId).startsWith('sim_bot_')) {
       simBotsRef.current = simBotsRef.current.filter((b) => b.id !== targetId);
@@ -906,6 +1001,9 @@ export function useTownMultiplayer({
     lockClass,
     lectureMode,
     globalSeasonOverride,
+    quickChatFeed,
+    activeChatBubbles,
+    chatCooldownUntil,
     seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
@@ -950,6 +1048,7 @@ export function useTownMultiplayer({
     kickPlayer,
     toggleClassLock,
     toggleLectureMode,
-    setGlobalSeasonOverride
+    setGlobalSeasonOverride,
+    sendQuickChat
   };
 }
