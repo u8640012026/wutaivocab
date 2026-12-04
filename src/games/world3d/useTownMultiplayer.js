@@ -101,7 +101,8 @@ export function useTownMultiplayer({
   }, []);
 
   const tagPlayersOnly = livePlayers.filter((p) => Boolean(p.inTag));
-  const tagPlayerCount = tagPlayersOnly.length + (inTagMode ? 1 : 0);
+  const hasGraceGhost = Boolean(tagState?.disconnectedGhost && tagState.disconnectedGhost.playerId !== selfIdRef.current);
+  const tagPlayerCount = tagPlayersOnly.length + (inTagMode ? 1 : 0) + (hasGraceGhost ? 1 : 0);
   const remotePlayers = isSim30Active
     ? simPlayers
     : livePlayers.filter((p) => Boolean(p.inTag) === inTagMode);
@@ -390,15 +391,38 @@ export function useTownMultiplayer({
         if (isDisposed) return;
         setWsStatus((prev) => {
           if (prev === 'rejected') return prev;
-          reconnectTimer = setTimeout(connect, 3500);
+          const retryMs = inTagModeRef.current ? 1500 : 3500;
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(connect, retryMs);
           return 'connecting';
         });
       };
     };
 
+    const handleWakeOrOnline = () => {
+      if (isDisposed) return;
+      if (document.visibilityState === 'hidden') return;
+      const curState = wsRef.current?.readyState;
+      if (curState === WebSocket.OPEN || curState === WebSocket.CONNECTING) return;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      setWsStatus((prev) => {
+        if (prev === 'rejected') return prev;
+        connect();
+        return 'connecting';
+      });
+    };
+
+    window.addEventListener('online', handleWakeOrOnline);
+    document.addEventListener('visibilitychange', handleWakeOrOnline);
+
     connect();
     return () => {
       isDisposed = true;
+      window.removeEventListener('online', handleWakeOrOnline);
+      document.removeEventListener('visibilitychange', handleWakeOrOnline);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       try {
         wsRef.current?.close();

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  LogOut,
   Maximize2,
   Minimize2,
   Moon,
@@ -31,6 +32,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { soundEngine } from '../../services/audio';
 import {
   ARENA_DAMAGE,
+  ARENA_MATCH_DURATION_SEC,
   ARENA_MAX_HP,
   ARENA_ROSTER,
   ARENA_WRONG_STUN_MS,
@@ -149,9 +151,12 @@ export function WordArenaGame({
   const [shakeLevel, setShakeLevel] = useState('none'); // 'none' | 'light' | 'heavy' | 'super'
   const [hitstop, setHitstop] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [usedPauseInMatch, setUsedPauseInMatch] = useState(false);
+  const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
+  const [remainingSec, setRemainingSec] = useState(ARENA_MATCH_DURATION_SEC);
   const [finalSeconds, setFinalSeconds] = useState(0);
-  const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right'
+  const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right' | 'draw'
+  const [finishReason, setFinishReason] = useState('ko'); // 'ko' | 'timeup' | 'forfeit'
   const [stunNow, setStunNow] = useState(Date.now());
   const [matchRoundKey, setMatchRoundKey] = useState(0);
 
@@ -160,6 +165,7 @@ export function WordArenaGame({
   const matchStartMsRef = useRef(0);
   const pausedAtMsRef = useRef(0);
   const pausedAccumMsRef = useRef(0);
+  const lastPointerDownRef = useRef({ left: 0, right: 0 });
   const matchRef = useRef({
     phase: 'setup',
     isPaused: false,
@@ -285,11 +291,15 @@ export function WordArenaGame({
       matchRef.current.isPaused = false;
       matchRef.current.aiAccuracyBonus = 0;
       setIsPaused(false);
+      setUsedPauseInMatch(false);
+      setIsLeaveConfirmOpen(false);
       setHitstop(false);
       setSuperCutIn(null);
       setShakeLevel('none');
       setRoundBanner(null);
       setWinnerSide(null);
+      setFinishReason('ko');
+      setRemainingSec(ARENA_MATCH_DURATION_SEC);
       setPhase('setup');
     },
     [clearAllTimers]
@@ -323,8 +333,11 @@ export function WordArenaGame({
     setRightState(initRight);
     setPhase('battle');
     setIsPaused(false);
+    setUsedPauseInMatch(false);
+    setIsLeaveConfirmOpen(false);
     setWinnerSide(null);
-    setElapsedSec(0);
+    setFinishReason('ko');
+    setRemainingSec(ARENA_MATCH_DURATION_SEC);
     setFinalSeconds(0);
     setSuperCutIn(null);
     setHitstop(false);
@@ -356,16 +369,24 @@ export function WordArenaGame({
     speakWord,
   ]);
 
-  // ── Handle KO Sequence ──
+  // ── Handle KO / Time-Up / Forfeit Sequence ──
   const triggerKoSequence = useCallback(
-    (winSide, skipBroadcast = false) => {
+    (winSide, skipBroadcast = false, { reason = 'ko' } = {}) => {
       if (matchRef.current.phase !== 'battle') return;
       matchRef.current.phase = 'ko';
+      setFinishReason(reason);
+      const isDraw = winSide === 'draw';
       const loseSide = winSide === 'left' ? 'right' : 'left';
-      const lockedSecs = Math.max(
-        2,
-        Math.round((Date.now() - matchStartMsRef.current - pausedAccumMsRef.current) / 1000)
-      );
+      const lockedSecs =
+        reason === 'timeup'
+          ? ARENA_MATCH_DURATION_SEC
+          : Math.max(
+              2,
+              Math.min(
+                ARENA_MATCH_DURATION_SEC,
+                Math.round((Date.now() - matchStartMsRef.current - pausedAccumMsRef.current) / 1000)
+              )
+            );
       setFinalSeconds(lockedSecs);
 
       if (isOnline && !skipBroadcast && onlineSession?.channel) {
@@ -376,6 +397,8 @@ export function WordArenaGame({
             payload: {
               senderId: onlineSession.myDeviceId,
               winnerIsSender: winSide === 'left',
+              winnerSide: isDraw ? 'draw' : winSide === 'left' ? 'sender' : 'receiver',
+              reason,
             },
           });
         } catch {
@@ -385,52 +408,65 @@ export function WordArenaGame({
 
       setPhase('ko');
       setWinnerSide(winSide);
+      setIsLeaveConfirmOpen(false);
       setSuperCutIn(null);
-      setHitstop(true);
-      triggerShake('super', 550);
+      setHitstop(reason === 'ko');
+      triggerShake(reason === 'ko' ? 'super' : 'light', 550);
       soundEngine.arcadeKo();
-      fxRef.current?.spawnKoBurst(loseSide);
+      if (reason === 'ko' && !isDraw) {
+        fxRef.current?.spawnKoBurst(loseSide);
+      }
 
-      const loseCur = matchRef.current[loseSide];
-      commitSideState(loseSide, {
-        ...loseCur,
-        hp: 0,
-        pose: 'defeat',
-        dashPhase: 'recoil',
-        hitFlash: true,
-      });
+      if (isDraw) {
+        const lCur = matchRef.current.left;
+        const rCur = matchRef.current.right;
+        commitSideState('left', { ...lCur, pose: 'idle', dashPhase: 'none', hitFlash: false });
+        commitSideState('right', { ...rCur, pose: 'idle', dashPhase: 'none', hitFlash: false });
+      } else {
+        const loseCur = matchRef.current[loseSide];
+        commitSideState(loseSide, {
+          ...loseCur,
+          hp: reason === 'ko' ? 0 : loseCur.hp,
+          pose: 'defeat',
+          dashPhase: reason === 'ko' ? 'recoil' : 'none',
+          hitFlash: reason === 'ko',
+        });
 
-      const winCur = matchRef.current[winSide];
-      commitSideState(winSide, {
-        ...winCur,
-        pose: 'victory',
-        dashPhase: 'none',
-        chargeGlow: true,
-      });
+        const winCur = matchRef.current[winSide];
+        commitSideState(winSide, {
+          ...winCur,
+          pose: 'victory',
+          dashPhase: 'none',
+          chargeGlow: true,
+        });
+      }
 
       scheduleTimeout(() => {
-        const curLose = matchRef.current[loseSide];
-        commitSideState(loseSide, {
-          ...curLose,
-          trailHp: 0,
-          hitFlash: false,
-        });
+        if (!isDraw && reason === 'ko') {
+          const curLose = matchRef.current[loseSide];
+          commitSideState(loseSide, {
+            ...curLose,
+            trailHp: 0,
+            hitFlash: false,
+          });
+        }
         setHitstop(false);
       }, 260);
       scheduleTimeout(() => {
         matchRef.current.phase = 'result';
         setPhase('result');
         soundEngine.win();
-        if (winSide === 'left' || matchMode === '2p') {
+        if (winSide === 'left' || matchMode === '2p' || isDraw) {
           confetti({
-            particleCount: 95,
+            particleCount: isDraw ? 55 : 95,
             spread: 80,
             origin: { y: 0.58 },
           });
         }
         if (isOnline && !onlineRewardedRef.current && typeof onlineSession?.onMatchFinish === 'function') {
           onlineRewardedRef.current = true;
-          onlineSession.onMatchFinish(winSide === 'left');
+          const outcome = isDraw ? 'draw' : winSide === 'left' ? 'win' : 'lose';
+          onlineSession.onMatchFinish(outcome);
         }
       }, 1250);
     },
@@ -500,7 +536,6 @@ export function WordArenaGame({
             dashPhase: 'none',
             chargeGlow: false,
             bannerText: '',
-            gauge: tier === 'super' ? 0 : a.gauge,
           });
           const d = matchRef.current[defenderSide];
           commitSideState(defenderSide, {
@@ -570,20 +605,28 @@ export function WordArenaGame({
 
       if (isCorrect) {
         const newCombo = cur.combo + 1;
-        const newGauge = (cur.gauge % COMBO_MILESTONES.super) + 1;
+        const rawGauge = (cur.gauge % COMBO_MILESTONES.super) + 1;
+        const hitTier =
+          rawGauge === COMBO_MILESTONES.light
+            ? 'light'
+            : rawGauge === COMBO_MILESTONES.heavy
+              ? 'heavy'
+              : rawGauge === COMBO_MILESTONES.super
+                ? 'super'
+                : 'charge';
+        // Reset gauge immediately upon triggering 8-hit Super so Q9+ during animation charges cleanly from 0->1
+        const nextGauge = hitTier === 'super' ? 0 : rawGauge;
         const nextState = {
           ...cur,
           combo: newCombo,
-          gauge: newGauge,
+          gauge: nextGauge,
           maxCombo: Math.max(cur.maxCombo, newCombo),
           correctCount: cur.correctCount + 1,
           question: nextQuestion,
           hitFlash: false,
           chargeGlow: true,
           bannerText:
-            newGauge === COMBO_MILESTONES.light ||
-            newGauge === COMBO_MILESTONES.heavy ||
-            newGauge === COMBO_MILESTONES.super
+            hitTier !== 'charge'
               ? cur.bannerText
               : `POWER +1 (${newCombo})`,
           bannerTone: 'charge',
@@ -594,15 +637,6 @@ export function WordArenaGame({
           scheduleTimeout(() => speakWord(nextQuestion.en), 120);
         }
 
-        const hitTier =
-          newGauge === COMBO_MILESTONES.light
-            ? 'light'
-            : newGauge === COMBO_MILESTONES.heavy
-              ? 'heavy'
-              : newGauge === COMBO_MILESTONES.super
-                ? 'super'
-                : 'charge';
-
         if (isOnline && side === 'left' && onlineSession?.channel) {
           try {
             onlineSession.channel.send({
@@ -612,7 +646,7 @@ export function WordArenaGame({
                 senderId: onlineSession.myDeviceId,
                 kind: hitTier,
                 combo: newCombo,
-                gauge: newGauge,
+                gauge: nextGauge,
                 correctCount: nextState.correctCount,
               },
             });
@@ -622,9 +656,9 @@ export function WordArenaGame({
         }
 
         if (hitTier !== 'charge') {
-          executeComboAttack(side, hitTier, newCombo, newGauge);
+          executeComboAttack(side, hitTier, newCombo, nextGauge);
         } else {
-          soundEngine.arcadeCharge(newGauge);
+          soundEngine.arcadeCharge(nextGauge);
           fxRef.current?.spawnCharge(side, fighter.glowHex);
           scheduleTimeout(() => {
             if (matchRef.current.phase !== 'battle') return;
@@ -724,10 +758,12 @@ export function WordArenaGame({
             return;
           }
 
+          const rawGauge = payload.gauge ?? ((cur.gauge % COMBO_MILESTONES.super) + 1);
+          const incomingGauge = payload.kind === 'super' ? 0 : rawGauge;
           const nextState = {
             ...cur,
             combo: payload.combo ?? cur.combo + 1,
-            gauge: payload.gauge ?? ((cur.gauge % COMBO_MILESTONES.super) + 1),
+            gauge: incomingGauge,
             correctCount: payload.correctCount ?? cur.correctCount + 1,
             maxCombo: Math.max(cur.maxCombo, payload.combo ?? cur.combo + 1),
             chargeGlow: true,
@@ -735,9 +771,9 @@ export function WordArenaGame({
           commitSideState('right', nextState);
 
           if (payload.kind === 'light' || payload.kind === 'heavy' || payload.kind === 'super') {
-            executeComboAttack('right', payload.kind, nextState.combo, nextState.gauge);
+            executeComboAttack('right', payload.kind, nextState.combo, incomingGauge);
           } else {
-            soundEngine.arcadeCharge(nextState.gauge);
+            soundEngine.arcadeCharge(incomingGauge);
             fxRef.current?.spawnCharge('right', rightFighter.glowHex);
             scheduleTimeout(() => {
               if (matchRef.current.phase !== 'battle') return;
@@ -750,7 +786,22 @@ export function WordArenaGame({
         },
         onKo: (payload) => {
           if (!payload || payload.senderId === onlineSession.myDeviceId) return;
-          triggerKoSequence(payload.winnerIsSender ? 'right' : 'left', true);
+          const resolvedSide =
+            payload.winnerSide === 'draw'
+              ? 'draw'
+              : payload.winnerSide === 'sender'
+                ? 'right'
+                : payload.winnerSide === 'receiver'
+                  ? 'left'
+                  : payload.winnerIsSender
+                    ? 'right'
+                    : 'left';
+          triggerKoSequence(resolvedSide, true, { reason: payload.reason || 'ko' });
+        },
+        onOpponentLeft: () => {
+          if (matchRef.current.phase === 'battle') {
+            triggerKoSequence('left', true, { reason: 'forfeit' });
+          }
         },
       };
     }
@@ -794,15 +845,27 @@ export function WordArenaGame({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleSideResult, matchMode]);
 
-  // ── Match Clock & Stun Refresh ──
+  // ── 90s Countdown Match Clock & Stun Refresh ──
   useEffect(() => {
     if (phase !== 'battle' || isPaused) return undefined;
     const id = setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
+      if (matchRef.current.phase !== 'battle' || matchRef.current.isPaused) return;
+      const activeElapsedMs = Math.max(
+        0,
+        Date.now() - matchStartMsRef.current - pausedAccumMsRef.current
+      );
+      const nextRem = Math.max(0, ARENA_MATCH_DURATION_SEC - Math.floor(activeElapsedMs / 1000));
+      setRemainingSec(nextRem);
       setStunNow(Date.now());
+      if (nextRem <= 0) {
+        const leftHp = matchRef.current.left?.hp ?? 0;
+        const rightHp = matchRef.current.right?.hp ?? 0;
+        const winSide = leftHp > rightHp ? 'left' : rightHp > leftHp ? 'right' : 'draw';
+        triggerKoSequence(winSide, false, { reason: 'timeup' });
+      }
     }, 250);
     return () => clearInterval(id);
-  }, [phase, isPaused]);
+  }, [phase, isPaused, triggerKoSequence]);
 
   // ── 1P Beast AI Loop (direct DOM width update for 60fps smoothness) ──
   useEffect(() => {
@@ -861,10 +924,10 @@ export function WordArenaGame({
   }, [handleSideResult, isPaused, matchMode, nextAiTargetTime, phase, rightFighter]);
 
   const formattedClock = useMemo(() => {
-    const mins = Math.floor(elapsedSec / 4 / 60);
-    const secs = Math.floor(elapsedSec / 4) % 60;
+    const mins = Math.floor(remainingSec / 60);
+    const secs = remainingSec % 60;
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }, [elapsedSec]);
+  }, [remainingSec]);
 
   const toggleUnit = (unitKey) => {
     setSelectedUnits((prev) =>
@@ -1625,7 +1688,9 @@ export function WordArenaGame({
       : 'border-indigo-500/40 bg-slate-900/90';
 
     return (
-      <div className={`rounded-2xl border-2 ${accentRing} p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 relative overflow-hidden`}>
+      <div
+        className={`rounded-2xl border-2 ${accentRing} p-2.5 sm:p-3.5 [@media(max-height:460px)]:p-1.5 flex flex-col justify-between gap-2 [@media(max-height:460px)]:gap-1 relative overflow-hidden`}
+      >
         {/* Stun Overlay */}
         {isStunned && (
           <div className="absolute inset-0 z-20 bg-rose-950/85 backdrop-blur-sm flex flex-col items-center justify-center text-white animate-pulse">
@@ -1659,27 +1724,38 @@ export function WordArenaGame({
           )}
         </div>
 
-        <div className="text-center py-0.5 sm:py-1">
-          <div className="text-lg sm:text-2xl font-black text-white tracking-wide truncate">
+        <div className="text-center py-0.5 sm:py-1 [@media(max-height:460px)]:py-0">
+          <div className="text-lg sm:text-2xl [@media(max-height:460px)]:text-sm font-black text-white tracking-wide truncate leading-tight">
             {q?.promptText || '...'}
           </div>
         </div>
 
-        {/* 4 Touch / Keyboard Options */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* 4 Multi-Touch / Keyboard Options */}
+        <div className="grid grid-cols-2 gap-2 [@media(max-height:460px)]:gap-1.5">
           {(q?.options || []).map((opt, idx) => (
             <button
               key={`${q.id}-${idx}`}
               disabled={isDisabled || isStunned}
-              onClick={() => handleSideResult(side, opt.isCorrect, true)}
-              style={{ touchAction: 'manipulation' }}
-              className={`min-h-[44px] sm:min-h-[52px] px-2.5 py-2 rounded-xl border-2 text-left flex items-center gap-2 font-black text-xs sm:text-sm md:text-base transition active:scale-95 select-none cursor-pointer ${
+              onPointerDown={(e) => {
+                if (isDisabled || isStunned) return;
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
+                lastPointerDownRef.current[side] = performance.now();
+                handleSideResult(side, opt.isCorrect, true);
+              }}
+              onClick={() => {
+                if (isDisabled || isStunned) return;
+                if (performance.now() - (lastPointerDownRef.current[side] || 0) < 500) return;
+                handleSideResult(side, opt.isCorrect, true);
+              }}
+              style={{ touchAction: 'none' }}
+              className={`min-h-[44px] sm:min-h-[52px] [@media(max-height:460px)]:min-h-[34px] px-2.5 py-2 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:py-1 rounded-xl border-2 text-left flex items-center gap-2 [@media(max-height:460px)]:gap-1.5 font-black text-xs sm:text-sm md:text-base [@media(max-height:460px)]:text-xs transition active:scale-95 select-none cursor-pointer ${
                 isLeft
                   ? 'bg-slate-800 hover:bg-rose-900/60 border-slate-700 hover:border-rose-400 text-white'
                   : 'bg-slate-800 hover:bg-indigo-900/60 border-slate-700 hover:border-indigo-400 text-white'
               } disabled:opacity-50`}
             >
-              <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-black/50 text-amber-300 text-[10px] sm:text-xs font-black flex items-center justify-center shrink-0">
+              <span className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:460px)]:w-4 [@media(max-height:460px)]:h-4 rounded-md bg-black/50 text-amber-300 text-[10px] sm:text-xs font-black flex items-center justify-center shrink-0">
                 {keyLabels[idx]}
               </span>
               <span className="truncate">{opt.label}</span>
@@ -1690,13 +1766,13 @@ export function WordArenaGame({
     );
   };
 
-  const winnerFighter = winnerSide === 'left' ? leftFighter : rightFighter;
+  const winnerFighter = winnerSide === 'left' ? leftFighter : winnerSide === 'right' ? rightFighter : null;
 
   return (
     <div className="fixed inset-0 z-[70] h-[100dvh] w-screen bg-slate-950 text-white flex flex-col overflow-hidden select-none">
-      {/* ── STAGE VIEWPORT (TOP ~58-64%) ── */}
+      {/* ── STAGE VIEWPORT (TOP ~58-64%, compacts cleanly on short landscape viewports) ── */}
       <div
-        className={`relative flex-1 min-h-[280px] overflow-hidden transition-transform duration-100 ${shakeClass}`}
+        className={`relative flex-1 min-h-[140px] sm:min-h-[180px] [@media(max-height:460px)]:min-h-[110px] overflow-hidden transition-transform duration-100 ${shakeClass}`}
       >
         {/* Stage Background (Dynamic per Tier + Native Night Altar / Moonlit Grading) */}
         <img
@@ -1722,37 +1798,57 @@ export function WordArenaGame({
         )}
 
         {/* Top HUD: HP Bars + Center Clock + Controls */}
-        <div className="relative z-30 px-2.5 sm:px-5 pt-2 sm:pt-3 flex items-start gap-2 sm:gap-4">
+        <div className="relative z-30 px-2.5 sm:px-5 pt-2 sm:pt-3 [@media(max-height:460px)]:pt-1 flex items-start gap-2 sm:gap-4">
           {renderHpAndGaugeBar('left', leftState, leftFighter)}
 
-          {/* Center KO Badge & Utility Buttons */}
+          {/* Center 90s Countdown Clock & Utility Buttons */}
           <div className="shrink-0 flex flex-col items-center">
-            <div className="px-3 py-1 rounded-xl bg-slate-950/90 border-2 border-amber-400 shadow-lg flex flex-col items-center">
+            <div
+              className={`px-3 py-1 [@media(max-height:460px)]:py-0.5 rounded-xl bg-slate-950/90 border-2 shadow-lg flex flex-col items-center ${
+                remainingSec <= 15 ? 'border-rose-500 animate-pulse' : 'border-amber-400'
+              }`}
+            >
               <span className="text-[10px] font-black tracking-widest text-rose-400 leading-none">
                 KO
               </span>
-              <span className="text-sm sm:text-lg font-black tabular-nums text-white leading-tight">
+              <span
+                className={`text-sm sm:text-lg [@media(max-height:460px)]:text-sm font-black tabular-nums leading-tight ${
+                  remainingSec <= 15 ? 'text-rose-300' : 'text-white'
+                }`}
+              >
                 {formattedClock}
               </span>
             </div>
             <div className="flex items-center gap-1 mt-1">
-              <button
-                onClick={() => {
-                  const next = !isPaused;
-                  if (next) {
-                    pausedAtMsRef.current = Date.now();
-                  } else if (pausedAtMsRef.current > 0) {
-                    pausedAccumMsRef.current += Date.now() - pausedAtMsRef.current;
-                    pausedAtMsRef.current = 0;
-                  }
-                  matchRef.current.isPaused = next;
-                  setIsPaused(next);
-                }}
-                className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 border border-white/20 cursor-pointer"
-                title={isPaused ? 'Resume' : 'Pause'}
-              >
-                {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              </button>
+              {isOnline ? (
+                <button
+                  onClick={() => setIsLeaveConfirmOpen(true)}
+                  className="px-2 py-1 rounded-lg bg-rose-900/80 hover:bg-rose-700 border border-rose-400/50 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  title={isZh ? '退出對局' : 'Leave Match'}
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span className="hidden sm:inline">{isZh ? '退出' : 'Leave'}</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    const next = !isPaused;
+                    if (next) {
+                      pausedAtMsRef.current = Date.now();
+                      if (matchMode === '1p') setUsedPauseInMatch(true);
+                    } else if (pausedAtMsRef.current > 0) {
+                      pausedAccumMsRef.current += Date.now() - pausedAtMsRef.current;
+                      pausedAtMsRef.current = 0;
+                    }
+                    matchRef.current.isPaused = next;
+                    setIsPaused(next);
+                  }}
+                  className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 border border-white/20 cursor-pointer"
+                  title={isPaused ? 'Resume' : 'Pause'}
+                >
+                  {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                </button>
+              )}
               <button
                 onClick={toggleMute}
                 className="p-1.5 rounded-lg bg-black/60 hover:bg-black/80 border border-white/20 cursor-pointer"
@@ -1783,7 +1879,7 @@ export function WordArenaGame({
                 {leftState.bannerText}
               </div>
             )}
-            <div className="w-40 h-[28vh] min-h-[155px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+            <div className="w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
               <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('left', leftState, leftFighter)}
               <div
@@ -1822,7 +1918,7 @@ export function WordArenaGame({
                 {rightState.bannerText}
               </div>
             )}
-            <div className="w-40 h-[28vh] min-h-[155px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+            <div className="w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
               <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
               {renderAfterimages('right', rightState, rightFighter)}
               <div
@@ -1847,11 +1943,21 @@ export function WordArenaGame({
         {/* 2D Canvas FX Overlay (Combat Impacts Only) */}
         <ArenaFxCanvas ref={fxRef} />
 
-        {/* Round 1 / FIGHT! / K.O.! Overlay */}
+        {/* Round 1 / FIGHT! / K.O.! / TIME UP! Overlay */}
         {(roundBanner || phase === 'ko') && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center pointer-events-none bg-black/25">
             <div className="text-4xl sm:text-7xl font-black italic tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-yellow-200 via-amber-400 to-rose-600 drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)] animate-pulse">
-              {phase === 'ko' ? 'K.O.!' : roundBanner?.title}
+              {phase === 'ko'
+                ? finishReason === 'timeup'
+                  ? winnerSide === 'draw'
+                    ? 'DRAW!'
+                    : 'TIME UP!'
+                  : finishReason === 'forfeit'
+                    ? isZh
+                      ? '對手離開'
+                      : 'OPPONENT LEFT'
+                    : 'K.O.!'
+                : roundBanner?.title}
             </div>
             {roundBanner?.subtitle && (
               <div className="mt-2 px-4 py-1 rounded-full bg-black/75 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold">
@@ -1911,13 +2017,20 @@ export function WordArenaGame({
           );
         })()}
 
-        {/* Pause Modal */}
-        {isPaused && phase === 'battle' && (
+        {/* Pause Modal (Offline 1P / 2P Only) */}
+        {!isOnline && isPaused && phase === 'battle' && (
           <div className="absolute inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="w-full max-w-xs rounded-3xl bg-slate-900 border-2 border-slate-700 p-5 text-center space-y-3 shadow-2xl">
               <h3 className="text-xl font-black text-amber-300">
                 {isZh ? '對戰暫停' : 'PAUSED'}
               </h3>
+              {matchMode === '1p' && (
+                <p className="text-[11px] font-bold text-amber-200/90 bg-amber-500/15 border border-amber-400/30 rounded-xl px-3 py-1.5">
+                  {isZh
+                    ? '⏸️ 本局已暫停：仍可完賽練習，但不計入競速排行榜'
+                    : '⏸️ Paused: playable for practice, excluded from speed leaderboard'}
+                </p>
+              )}
               <button
                 onClick={() => {
                   if (pausedAtMsRef.current > 0) {
@@ -1931,47 +2044,84 @@ export function WordArenaGame({
               >
                 {isZh ? '繼續對戰' : 'Resume'}
               </button>
-              {!isOnline && (
-                <>
-                  <button
-                    onClick={startMatch}
-                    className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 font-black cursor-pointer"
-                  >
-                    {isZh ? '重新開局' : 'Restart'}
-                  </button>
-                  <button
-                    onClick={() => returnToSetup()}
-                    className="w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-black cursor-pointer"
-                  >
-                    {isZh ? '更換角色 / 題庫' : 'Back to Setup'}
-                  </button>
-                </>
-              )}
+              <button
+                onClick={startMatch}
+                className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 font-black cursor-pointer"
+              >
+                {isZh ? '重新開局' : 'Restart'}
+              </button>
+              <button
+                onClick={() => returnToSetup()}
+                className="w-full py-3 rounded-xl bg-slate-700 hover:bg-slate-600 font-black cursor-pointer"
+              >
+                {isZh ? '更換角色 / 題庫' : 'Back to Setup'}
+              </button>
               <button
                 onClick={() => {
                   clearAllTimers();
-                  if (isOnline && typeof onlineSession?.onLeave === 'function') {
+                  onBack?.();
+                }}
+                className="w-full py-3 rounded-xl bg-rose-700 hover:bg-rose-600 font-black cursor-pointer"
+              >
+                {isZh ? '返回單字冒險館' : 'Back to Hub'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Online Leave Confirm Overlay (Opponent keeps fighting live in background) */}
+        {isOnline && isLeaveConfirmOpen && phase === 'battle' && (
+          <div className="absolute inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-xs rounded-3xl bg-slate-900 border-2 border-rose-500/50 p-5 text-center space-y-3 shadow-2xl">
+              <h3 className="text-lg font-black text-rose-300">
+                {isZh ? '確定要退出連線對局？' : 'Forfeit Live Match?'}
+              </h3>
+              <p className="text-xs font-bold text-slate-300 leading-relaxed">
+                {isZh
+                  ? '連線擂台為即時對戰（無法暫停），現在離開將視為棄權並結束本場對決。'
+                  : 'Online duels run live without pause. Leaving now forfeits the match.'}
+              </p>
+              <button
+                onClick={() => setIsLeaveConfirmOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-black text-sm cursor-pointer"
+              >
+                {isZh ? '繼續對戰' : 'Keep Fighting'}
+              </button>
+              <button
+                onClick={() => {
+                  if (onlineSession?.channel) {
+                    try {
+                      onlineSession.channel.send({
+                        type: 'broadcast',
+                        event: 'arena-ko',
+                        payload: {
+                          senderId: onlineSession.myDeviceId,
+                          winnerIsSender: false,
+                          winnerSide: 'receiver',
+                          reason: 'forfeit',
+                        },
+                      });
+                    } catch {
+                      // Ignore leave broadcast errors
+                    }
+                  }
+                  clearAllTimers();
+                  if (typeof onlineSession?.onLeave === 'function') {
                     onlineSession.onLeave();
                   } else {
                     onBack?.();
                   }
                 }}
-                className="w-full py-3 rounded-xl bg-rose-700 hover:bg-rose-600 font-black cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 font-black text-sm cursor-pointer"
               >
-                {isOnline
-                  ? isZh
-                    ? '退出連線擂台'
-                    : 'Leave Live Arena'
-                  : isZh
-                    ? '返回單字冒險館'
-                    : 'Back to Hub'}
+                {isZh ? '確認棄權退出' : 'Forfeit & Leave'}
               </button>
             </div>
           </div>
         )}
 
         {/* 2.5D Arcade Victory Showcase Overlay */}
-        {phase === 'result' && winnerFighter && (() => {
+        {phase === 'result' && winnerSide && (() => {
           const isAlphabetMode =
             qualifyingBook === 'abc' ||
             selectedUnits.includes('abc') ||
@@ -1980,8 +2130,28 @@ export function WordArenaGame({
             ? 'abc'
             : qualifyingBook ||
               (selectedBook && selectedBook !== 'all' ? String(selectedBook) : null);
-          const matchSeconds = Math.max(2, finalSeconds || Math.floor(elapsedSec / 4));
-          const is1PVictory = matchMode === '1p' && !isOnline && winnerSide === 'left' && leftState.hp > 0;
+          const matchSeconds = Math.max(2, finalSeconds || 2);
+          const isDraw = winnerSide === 'draw';
+          const is1PVictory = matchMode === '1p' && !isOnline && winnerSide === 'left' && !isDraw;
+          const isVersusSummary = matchMode === '2p' || isOnline;
+          const leftDisplayName = isOnline
+            ? onlineSession?.myName || (isZh ? leftFighter.nameZh : leftFighter.nameEn)
+            : 'P1';
+          const rightDisplayName = isOnline
+            ? onlineSession?.opponentName || (isZh ? rightFighter.nameZh : rightFighter.nameEn)
+            : 'P2';
+          const finishReasonLabel =
+            finishReason === 'timeup'
+              ? isZh
+                ? '90秒時間到・殘血判定'
+                : '90s Time Up · HP Decision'
+              : finishReason === 'forfeit'
+                ? isZh
+                  ? '對手離線棄權'
+                  : 'Opponent Forfeit'
+                : isZh
+                  ? 'KO 決勝'
+                  : 'K.O. Finish';
 
           return (
             <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md overflow-y-auto p-3 sm:p-6">
@@ -1996,75 +2166,162 @@ export function WordArenaGame({
               />
 
               <div className="relative z-10 max-w-xl w-full mx-auto min-h-full flex flex-col items-center justify-center text-center py-2">
-                {/* 2.5D Spotlight Ring + Zoomed Winner Portrait */}
+                {/* 2.5D Spotlight Ring + Winner or Draw Portraits */}
                 <div className="relative flex flex-col items-center mb-2">
                   <div
                     className="absolute -bottom-2 w-44 sm:w-56 h-10 rounded-full border-4 border-amber-300/70 bg-amber-400/20 blur-[1px]"
                     style={{ transform: 'perspective(300px) rotateX(62deg)' }}
                   />
-                  <img
-                    src={winnerFighter.poses.victory}
-                    alt={winnerFighter.nameZh}
-                    className={`h-40 sm:h-56 max-h-[34vh] w-auto object-contain drop-shadow-[0_0_28px_rgba(251,191,36,0.75)] scale-110 transition-transform duration-700 ${
-                      winnerSide === 'right' ? '-scale-x-100' : ''
-                    }`}
-                  />
+                  {isDraw || !winnerFighter ? (
+                    <div className="flex items-end justify-center gap-3">
+                      <img
+                        src={leftFighter.poses.idle}
+                        alt={leftFighter.nameZh}
+                        className="h-32 sm:h-44 max-h-[28vh] w-auto object-contain drop-shadow-[0_0_20px_rgba(251,191,36,0.55)]"
+                      />
+                      <img
+                        src={rightFighter.poses.idle}
+                        alt={rightFighter.nameZh}
+                        className="h-32 sm:h-44 max-h-[28vh] w-auto object-contain drop-shadow-[0_0_20px_rgba(56,189,248,0.55)] -scale-x-100"
+                      />
+                    </div>
+                  ) : (
+                    <img
+                      src={winnerFighter.poses.victory}
+                      alt={winnerFighter.nameZh}
+                      className={`h-40 sm:h-56 max-h-[34vh] w-auto object-contain drop-shadow-[0_0_28px_rgba(251,191,36,0.75)] scale-110 transition-transform duration-700 ${
+                        winnerSide === 'right' ? '-scale-x-100' : ''
+                      }`}
+                    />
+                  )}
                 </div>
 
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-300 text-xs font-black mb-1">
                   <Trophy className="w-4 h-4" />
-                  <span>{isZh ? winnerFighter.nameZh : winnerFighter.nameEn}</span>
+                  <span>
+                    {isDraw
+                      ? finishReasonLabel
+                      : `${isZh ? winnerFighter.nameZh : winnerFighter.nameEn} · ${finishReasonLabel}`}
+                  </span>
                 </div>
 
                 <h2 className="text-3xl sm:text-5xl font-black italic tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-white via-amber-300 to-orange-500 drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)]">
-                  {matchMode === '1p' || isOnline
-                    ? winnerSide === 'left'
-                      ? 'YOU WIN!'
-                      : 'DEFEAT...'
-                    : winnerSide === 'left'
-                      ? 'P1 WINS!'
-                      : 'P2 WINS!'}
+                  {isDraw
+                    ? isZh
+                      ? 'DRAW! 平手'
+                      : 'DRAW!'
+                    : matchMode === '1p' || isOnline
+                      ? winnerSide === 'left'
+                        ? 'YOU WIN!'
+                        : 'DEFEAT...'
+                      : winnerSide === 'left'
+                        ? 'P1 WINS!'
+                        : 'P2 WINS!'}
                 </h2>
 
-                {/* Match Stats */}
-                <div className="mt-3 grid grid-cols-4 gap-2 w-full max-w-md">
-                  <div className="rounded-2xl bg-white/10 border border-sky-300/35 px-2 py-2">
-                    <div className="text-[10px] text-sky-200 font-bold">
-                      {isZh ? '通關秒數' : 'Time'}
+                {/* Match Stats: Side-by-Side Comparison for 2P/Online vs Single Player Card for 1P */}
+                {isVersusSummary ? (
+                  <div className="mt-3 w-full max-w-md space-y-2">
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-xs font-black text-sky-200">
+                      <span>{isZh ? '對戰歷時' : 'Match Time'}:</span>
+                      <span className="text-sky-300">{matchSeconds}{isZh ? '秒' : 's'}</span>
                     </div>
-                    <div className="text-base sm:text-lg font-black text-sky-300">
-                      {matchSeconds}{isZh ? '秒' : 's'}
+                    <div className="grid grid-cols-2 gap-2.5 text-left">
+                      {[
+                        {
+                          side: 'left',
+                          title: leftDisplayName,
+                          fighter: leftFighter,
+                          stats: leftState,
+                          isWin: winnerSide === 'left',
+                        },
+                        {
+                          side: 'right',
+                          title: rightDisplayName,
+                          fighter: rightFighter,
+                          stats: rightState,
+                          isWin: winnerSide === 'right',
+                        },
+                      ].map((row) => (
+                        <div
+                          key={row.side}
+                          className={`rounded-2xl p-3 border-2 ${
+                            row.isWin
+                              ? 'bg-amber-500/15 border-amber-400/70 shadow-lg shadow-amber-500/10'
+                              : 'bg-white/10 border-white/15'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 mb-2">
+                            <span className="text-xs font-black text-white truncate">
+                              {row.title}
+                            </span>
+                            {row.isWin && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black shrink-0">
+                                WIN
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-bold text-slate-300 truncate mb-1.5">
+                            {isZh ? row.fighter.nameZh : row.fighter.nameEn}
+                          </div>
+                          <div className="space-y-1 text-xs font-black">
+                            <div className="flex justify-between">
+                              <span className="text-slate-300">{isZh ? '剩餘血量' : 'HP'}</span>
+                              <span className="text-rose-300">{row.stats.hp}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-300">{isZh ? '答對題數' : 'Hits'}</span>
+                              <span className="text-emerald-300">{row.stats.correctCount}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-300">{isZh ? '最高連擊' : 'Max Combo'}</span>
+                              <span className="text-amber-300">{row.stats.maxCombo}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                  <div className="rounded-2xl bg-white/10 border border-rose-300/35 px-2 py-2">
-                    <div className="text-[10px] text-rose-200 font-bold">
-                      {isZh ? '剩餘血量' : 'Left HP'}
+                ) : (
+                  <div className="mt-3 grid grid-cols-4 gap-2 w-full max-w-md">
+                    <div className="rounded-2xl bg-white/10 border border-sky-300/35 px-2 py-2">
+                      <div className="text-[10px] text-sky-200 font-bold">
+                        {isZh ? '通關秒數' : 'Time'}
+                      </div>
+                      <div className="text-base sm:text-lg font-black text-sky-300">
+                        {matchSeconds}{isZh ? '秒' : 's'}
+                      </div>
                     </div>
-                    <div className="text-base sm:text-lg font-black text-rose-300">
-                      {leftState.hp}
+                    <div className="rounded-2xl bg-white/10 border border-rose-300/35 px-2 py-2">
+                      <div className="text-[10px] text-rose-200 font-bold">
+                        {isZh ? '剩餘血量' : 'Left HP'}
+                      </div>
+                      <div className="text-base sm:text-lg font-black text-rose-300">
+                        {leftState.hp}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
+                      <div className="text-[10px] text-slate-300 font-bold">
+                        {isZh ? 'P1 答對' : 'Hits'}
+                      </div>
+                      <div className="text-base sm:text-lg font-black text-emerald-300">
+                        {leftState.correctCount}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
+                      <div className="text-[10px] text-slate-300 font-bold">
+                        {isZh ? '最高連擊' : 'Combo'}
+                      </div>
+                      <div className="text-base sm:text-lg font-black text-amber-300">
+                        {leftState.maxCombo}
+                      </div>
                     </div>
                   </div>
-                  <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
-                    <div className="text-[10px] text-slate-300 font-bold">
-                      {isZh ? 'P1 答對' : 'Hits'}
-                    </div>
-                    <div className="text-base sm:text-lg font-black text-emerald-300">
-                      {leftState.correctCount}
-                    </div>
-                  </div>
-                  <div className="rounded-2xl bg-white/10 border border-white/15 px-2 py-2">
-                    <div className="text-[10px] text-slate-300 font-bold">
-                      {isZh ? '最高連擊' : 'Combo'}
-                    </div>
-                    <div className="text-base sm:text-lg font-black text-amber-300">
-                      {leftState.maxCombo}
-                    </div>
-                  </div>
-                </div>
+                )}
 
                 {/* Mode-Specific Leaderboard & Coin Settlement */}
                 {matchMode === '1p' && !isOnline && (
-                  is1PVictory ? (
+                  is1PVictory && !usedPauseInMatch ? (
                     <div className="mt-3 w-full max-w-md text-left">
                       <HonorSubmissionCard
                         mode={isAlphabetMode ? 'word-arena-abc' : 'word-arena'}
@@ -2076,6 +2333,12 @@ export function WordArenaGame({
                         totalCount={Math.max(leftState.correctCount + leftState.wrongCount, 1)}
                         rangeText={`${scopeSummaryLabel} · ${isZh ? rightFighter.nameZh : rightFighter.nameEn} (${leftState.hp} HP)`}
                       />
+                    </div>
+                  ) : is1PVictory && usedPauseInMatch ? (
+                    <div className="mt-3 w-full max-w-md rounded-2xl bg-amber-500/15 border border-amber-400/40 px-4 py-2.5 text-xs font-bold text-amber-200">
+                      {isZh
+                        ? '⏸️ 本局曾使用暫停，成績保留為練習紀錄（不計入競速英雄榜）；不暫停再戰一場即可上榜並賺取金幣！'
+                        : '⏸️ Paused during this match — saved as practice only (excluded from speed leaderboard). Rematch without pausing to rank!'}
                     </div>
                   ) : (
                     <div className="mt-3 w-full max-w-md rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-2.5 text-xs font-bold text-rose-200">
@@ -2100,9 +2363,13 @@ export function WordArenaGame({
                       ? isZh
                         ? '👑 恭喜勝出！連線勝場已計入英雄榜 ＋ 獲得 +15 宇宙金幣！'
                         : '👑 Victory! Win recorded on Hall of Fame + 15 Coins!'
-                      : isZh
-                        ? '👏 精彩交鋒！獲得完賽鼓勵 +5 宇宙金幣！'
-                        : '👏 Great duel! Participation reward: +5 Coins!'}
+                      : isDraw
+                        ? isZh
+                          ? '🤝 勢均力敵平手收場！獲得完賽鼓勵 +5 宇宙金幣！'
+                          : '🤝 Evenly matched draw! Participation reward: +5 Coins!'
+                        : isZh
+                          ? '👏 精彩交鋒！獲得完賽鼓勵 +5 宇宙金幣！'
+                          : '👏 Great duel! Participation reward: +5 Coins!'}
                   </div>
                 )}
 
@@ -2165,7 +2432,7 @@ export function WordArenaGame({
       </div>
 
       {/* ── BOTTOM ANSWER DECK (1P Wide + AI Gauge OR Online Rival OR 2P Split Screen) ── */}
-      <div className="shrink-0 bg-slate-950 border-t border-slate-800 px-2.5 sm:px-5 py-2.5 sm:py-3">
+      <div className="shrink-0 bg-slate-950 border-t border-slate-800 px-2.5 sm:px-5 py-2.5 sm:py-3 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:py-1.5">
         {matchMode === '1p' || isOnline ? (
           <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
             <div className="md:col-span-8">

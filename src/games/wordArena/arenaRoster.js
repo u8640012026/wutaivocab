@@ -14,6 +14,8 @@ export const ARENA_DAMAGE = {
 
 export const ARENA_WRONG_STUN_MS = 800;
 
+export const ARENA_MATCH_DURATION_SEC = 90;
+
 export const ARENA_STAGE_BG = '/assets/word-arena/stages/wutai_altar_bg.webp';
 export const ARENA_STAGE_BG_NIGHT = '/assets/word-arena/stages/wutai_altar_bg_night.webp';
 

@@ -653,6 +653,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     if (!inTagMode) return;
     const needsTick =
       tagState?.phase !== 'idle' ||
+      Boolean(tagState?.disconnectedGhost) ||
       localTagProtectedUntil > Date.now();
     if (!needsTick) return;
     setTagTickNow(Date.now());
@@ -660,15 +661,21 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       setTagTickNow(Date.now());
     }, 250);
     return () => clearInterval(timer);
-  }, [inTagMode, tagState?.phase, tagState?.countdownEndsAt, tagState?.ghostActiveSince, tagState?.ghostQuizEndsAt, localTagProtectedUntil]);
+  }, [inTagMode, tagState?.phase, tagState?.countdownEndsAt, tagState?.ghostActiveSince, tagState?.ghostQuizEndsAt, tagState?.disconnectedGhost, localTagProtectedUntil]);
 
-  // Trigger Worker timer advance right when 3s countdown or 10s quiz expires
+  // Trigger Worker timer advance right when 3s countdown, 10s quiz, or 15s reconnect grace expires
   useEffect(() => {
     if (!inTagMode) {
       lastTagPingKeyRef.current = '';
       return;
     }
-    if (tagState?.phase === 'countdown' && tagState.countdownEndsAt > 0 && tagTickNow >= tagState.countdownEndsAt) {
+    if (tagState?.disconnectedGhost?.expiresAt > 0 && tagTickNow >= tagState.disconnectedGhost.expiresAt) {
+      const k = `dg_${tagState.disconnectedGhost.expiresAt}`;
+      if (lastTagPingKeyRef.current !== k) {
+        lastTagPingKeyRef.current = k;
+        sendTagPing();
+      }
+    } else if (tagState?.phase === 'countdown' && tagState.countdownEndsAt > 0 && tagTickNow >= tagState.countdownEndsAt) {
       const k = `cd_${tagState.countdownEndsAt}`;
       if (lastTagPingKeyRef.current !== k) {
         lastTagPingKeyRef.current = k;
@@ -943,6 +950,17 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                   {isZh
                     ? `逃跑者：🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`
                     : `Runners: 🏔️${runnerSceneCounts.outdoor} 🏫${runnerSceneCounts.school} 🏡${runnerSceneCounts.home}`}
+                </div>
+              )}
+
+              {tagState?.disconnectedGhost && (
+                <div className="px-2.5 py-1 rounded-xl bg-amber-950/90 border border-amber-400/60 text-amber-200 text-[11px] font-black shadow-lg animate-pulse">
+                  {(() => {
+                    const secLeft = Math.max(0, Math.ceil((tagState.disconnectedGhost.expiresAt - tagTickNow) / 1000));
+                    return isZh
+                      ? `⏳ 等待鬼重連 (${secLeft}s)`
+                      : `⏳ Ghost reconnecting (${secLeft}s)`;
+                  })()}
                 </div>
               )}
 

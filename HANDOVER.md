@@ -120,6 +120,19 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-04 單字快打擂台 ＋ 3D 鬼抓人「全班實戰前體檢」全面修復加固**：
+  1. **霧臺單字快打擂台（`arenaRoster.js` / `WordArenaGame.jsx` / `BattleGame.jsx`）**：
+     - **90 秒倒數結算與平手機制**：中央時鐘改為 `01:30 → 00:00` 倒數，時間到依雙方殘血判定勝負（同血量判 `DRAW! 平手`），不再無限拉鋸。
+     - **大招不再吃氣**：觸發第 8 連奧義當下立刻將氣槽歸 `0`，Cut-in 與光束演出期間答對的第 9 題正常計入下一輪（1 格起跳）。
+     - **2P 同屏多指觸控＋矮橫屏自適應**：作答鈕改用 `onPointerDown`（搭配 `touchAction: 'none'` 與去重備援 `onClick`），避免雙指同時點按失效；`max-height: 460px`（`667×375`）自動壓縮舞台，確保雙側 8 顆選項完整落在畫面內；結算卡改為 P1／P2 並排對照。
+     - **1P 暫停公平性 ＋ 連線 1v1 單次結算釋房**：1P 若按過暫停仍可完賽練習，但排除登錄競速英雄榜；連線 1v1 移除誤導的本地暫停鈕，改為明確「退出對局（棄權）」，並於 `BattleGame.jsx` 以 `arenaSettledRef` 防止敗方離場二次發 `+15` 金幣或跳出星際死鬥結算榜，KO 後立即 `untrack()` 釋出房間。
+  2. **3D 霧臺小鎮鬼抓人（`workers/wutai-town-do/src/index.js` / `World3DCanvas.jsx` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`）**：
+     - **斷線 15 秒重連寬限期 ＋ 休眠無縫交接**：區分「主動按退出（4 人以上當鬼立刻計次）」與「意外斷線／iPad 休眠（保留原鬼位置、場次與狀態 `15 秒`，15 秒內重連免計次繼續當鬼，逾時才計次並重新倒數抽新鬼）」；前端補上醒來／恢復連線秒連與 `⏳ 等待鬼重連` HUD 提示。
+     - **2 秒防回抓保護 ＋ 移動基速統一**：新鬼完成單字解鎖後，自動給予剛卸任的上一任鬼 `2 秒` 防護避免原地互抓死循環；點地尋路與鍵盤／搖桿基速統一為室外 `7.0`／室內 `5.0`；依指示維持 60 秒加速原設計，不額外增加室內位置提示。
+  3. **驗證與待部署備註**：
+     - 已通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`、6 階段 `node scripts/smoke_test.mjs`，以及本機實機瀏覽器驗證（`1280×800` 1P 大招第 9 題蓄氣與暫停護欄、`667×375` 2P 雙欄全選項可視＋雙端同時點擊）。
+     - **部署提醒**：`workers/wutai-town-do/src/index.js` 已更新，本機需於 `workers/wutai-town-do/` 目錄執行 `npx wrangler deploy` 讓 Cloudflare Worker DO 同步生效 15 秒斷線重連與 2 秒防回抓機制。
+
 - **2026-12-03 3D 霧臺小鎮「鬼抓人 (Tag) ＋ 外師回校道具小舖 ＋ 教室離線公布欄」上線**：
   1. **雙向分群鬼抓人（`workers/wutai-town-do/src/index.js` ＋ `useTownMultiplayer.js` ＋ `WutaiTown3DGame.jsx`）**：
      - 上方極簡三態 HUD（`inTagMode` 鬼抓人模式 / `isExecutingClassQuest` 課堂任務中 / 一般模式），加入或執行課堂任務時自動隱藏跨鎮、地點、金幣與商店輔助介面。

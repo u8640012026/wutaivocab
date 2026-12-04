@@ -24,6 +24,8 @@ const TAG_COUNTDOWN_MS = 3000;
 const TAG_GHOST_FREEZE_MS = 3000;
 const TAG_GHOST_QUIZ_MAX_MS = 10000;
 const TAG_JOIN_PROTECT_MS = 3000;
+const TAG_OLD_GHOST_PROTECT_MS = 2000;
+const TAG_RECONNECT_GRACE_MS = 15000;
 const TAG_CATCH_RADIUS = 1.85;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
@@ -845,7 +847,10 @@ export class WutaiTownRoom extends DurableObject {
       ghostId: '',
       ghostFreezeEndsAt: 0,
       ghostQuizEndsAt: 0,
-      ghostActiveSince: 0
+      ghostActiveSince: 0,
+      lastOldGhostId: '',
+      oldGhostProtectedUntil: 0,
+      disconnectedGhost: null
     };
   }
 
@@ -915,9 +920,91 @@ export class WutaiTownRoom extends DurableObject {
     return Number(row?.quitCount) || 0;
   }
 
+  _applyGhostQuitPenalty({ tagSeatId = '', displayName = '探索者', isVerifiedTeacher = false, totalBefore = 0 }, now = Date.now()) {
+    if (totalBefore < 4) return;
+    const taipeiToday = this._getTaipeiDateStr();
+    const seatId = String(tagSeatId || '').trim();
+    if (!isVerifiedTeacher && seatId) {
+      const curCount = this._getMyTagQuitCount(seatId, taipeiToday);
+      const nextCount = curCount + 1;
+      this.ctx.storage.sql.exec(
+        'INSERT OR REPLACE INTO tag_ghost_quits (student_id, taipei_date, display_name, quit_count, updated_at) VALUES (?, ?, ?, ?, ?)',
+        seatId,
+        taipeiToday,
+        displayName,
+        nextCount,
+        now
+      );
+      this._broadcast(
+        { type: 'tag_marquee', text: `${displayName} 當鬼離線 ${nextCount} 次`, kind: 'ghost_quit' },
+        { tagFilter: 'tag' }
+      );
+      this._broadcast({
+        type: 'tag_quits_updated',
+        tagQuitBoard: this._getTagQuitBoard(taipeiToday),
+        targetStudentId: seatId,
+        quitCount: nextCount
+      });
+    } else {
+      this._broadcast(
+        { type: 'tag_marquee', text: `${displayName} 當鬼離線`, kind: 'ghost_quit' },
+        { tagFilter: 'tag' }
+      );
+    }
+  }
+
+  _grantOldGhostProtection(state, now = Date.now()) {
+    const oldId = String(state?.lastOldGhostId || '').trim();
+    if (!oldId) return 0;
+    const protectUntil = now + TAG_OLD_GHOST_PROTECT_MS;
+    const oldEntry = this._findActiveSocketByPlayerId(oldId);
+    if (oldEntry && oldEntry.att.inTag) {
+      oldEntry.att.tagProtectedUntil = Math.max(Number(oldEntry.att.tagProtectedUntil) || 0, protectUntil);
+      oldEntry.sock.serializeAttachment(oldEntry.att);
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(oldEntry.att) }, { tagFilter: 'tag' });
+    }
+    return protectUntil;
+  }
+
   _advanceTagTimers(now = Date.now()) {
     const state = this._getTagState();
     const tagSockets = this._getTagSockets();
+
+    if (state.disconnectedGhost) {
+      const dg = state.disconnectedGhost;
+      if (now < dg.expiresAt) {
+        // Keep grace alive while at least 2 runners remain online (3 total with disconnected ghost)
+        if (tagSockets.length < 2) {
+          const idleState = this._saveTagState(this._defaultTagState());
+          this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
+          return idleState;
+        }
+        return state;
+      }
+
+      // 15s reconnect grace expired -> apply penalty (if >= 4 players) and rotate ghost
+      this._applyGhostQuitPenalty(dg, now);
+      if (tagSockets.length < 3) {
+        const idleState = this._saveTagState(this._defaultTagState());
+        this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
+        return idleState;
+      }
+      const nextGhost = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+      const countdownState = this._saveTagState({
+        phase: 'countdown',
+        countdownEndsAt: now + TAG_COUNTDOWN_MS,
+        pendingGhostId: nextGhost.att.id,
+        ghostId: '',
+        ghostFreezeEndsAt: 0,
+        ghostQuizEndsAt: 0,
+        ghostActiveSince: 0,
+        lastOldGhostId: '',
+        oldGhostProtectedUntil: 0,
+        disconnectedGhost: null
+      });
+      this._broadcast({ type: 'tag_state', tagState: countdownState }, { tagFilter: 'tag' });
+      return countdownState;
+    }
 
     if (state.phase !== 'idle' && tagSockets.length < 3) {
       const idleState = this._saveTagState(this._defaultTagState());
@@ -942,7 +1029,10 @@ export class WutaiTownRoom extends DurableObject {
         ghostId: chosen.att.id,
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
-        ghostActiveSince: state.countdownEndsAt
+        ghostActiveSince: state.countdownEndsAt,
+        lastOldGhostId: '',
+        oldGhostProtectedUntil: 0,
+        disconnectedGhost: null
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
       this._broadcast(
@@ -953,11 +1043,13 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (state.phase === 'playing' && state.ghostActiveSince === 0 && state.ghostQuizEndsAt > 0 && now >= state.ghostQuizEndsAt) {
+      const oldProtect = this._grantOldGhostProtection(state, now);
       const nextState = this._saveTagState({
         ...state,
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
-        ghostActiveSince: now
+        ghostActiveSince: now,
+        oldGhostProtectedUntil: oldProtect
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
       return nextState;
@@ -966,11 +1058,11 @@ export class WutaiTownRoom extends DurableObject {
     return state;
   }
 
-  _handleTagPlayerLeave(att, now = Date.now()) {
+  _handleTagPlayerLeave(att, now = Date.now(), { isExplicitLeave = true } = {}) {
     if (!att || !att.inTag) return;
     const state = this._advanceTagTimers(now);
     const remainingBeforeUpdate = this._getTagSockets().filter((item) => item.att.id !== att.id);
-    const totalBefore = remainingBeforeUpdate.length + 1;
+    const totalBefore = remainingBeforeUpdate.length + 1 + (state.disconnectedGhost ? 1 : 0);
     const wasGhost =
       (state.phase === 'playing' && state.ghostId === att.id) ||
       (state.phase === 'countdown' && state.pendingGhostId === att.id);
@@ -979,40 +1071,58 @@ export class WutaiTownRoom extends DurableObject {
     att.tagDisguise = null;
     att.tagProtectedUntil = 0;
 
-    if (wasGhost && totalBefore >= 4) {
-      const taipeiToday = this._getTaipeiDateStr();
-      const seatId = String(att.tagSeatId || '').trim();
-      if (!att.isVerifiedTeacher && seatId) {
-        const curCount = this._getMyTagQuitCount(seatId, taipeiToday);
-        const nextCount = curCount + 1;
-        this.ctx.storage.sql.exec(
-          'INSERT OR REPLACE INTO tag_ghost_quits (student_id, taipei_date, display_name, quit_count, updated_at) VALUES (?, ?, ?, ?, ?)',
-          seatId,
-          taipeiToday,
-          this._formatTagName(att),
-          nextCount,
-          now
-        );
-        this._broadcast(
-          { type: 'tag_marquee', text: `${this._formatTagName(att)} 當鬼離線 ${nextCount} 次`, kind: 'ghost_quit' },
-          { tagFilter: 'tag' }
-        );
-        this._broadcast({
-          type: 'tag_quits_updated',
-          tagQuitBoard: this._getTagQuitBoard(taipeiToday),
-          targetStudentId: seatId,
-          quitCount: nextCount
-        });
-      } else {
-        this._broadcast(
-          { type: 'tag_marquee', text: `${this._formatTagName(att)} 當鬼離線`, kind: 'ghost_quit' },
-          { tagFilter: 'tag' }
-        );
+    if (wasGhost && !isExplicitLeave) {
+      if (remainingBeforeUpdate.length < 2) {
+        if (state.phase !== 'idle') {
+          const idleState = this._saveTagState(this._defaultTagState());
+          this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
+        }
+        return;
       }
+
+      const ghostName = this._formatTagName(att);
+      const graceState = this._saveTagState({
+        ...state,
+        disconnectedGhost: {
+          playerId: att.id,
+          tagSeatId: String(att.tagSeatId || '').trim(),
+          displayName: ghostName,
+          isVerifiedTeacher: Boolean(att.isVerifiedTeacher),
+          totalBefore,
+          expiresAt: now + TAG_RECONNECT_GRACE_MS,
+          prevSceneId: att.sceneId || 'wutai',
+          prevX: Number(att.x) || 0,
+          prevZ: Number(att.z) || 14,
+          prevSpeedBoost: Boolean(att.tagSpeedBoost),
+          wasCountdown: state.phase === 'countdown',
+          prevFreezeEndsAt: state.ghostFreezeEndsAt || 0,
+          prevQuizEndsAt: state.ghostQuizEndsAt || 0,
+          prevActiveSince: state.ghostActiveSince || 0
+        }
+      });
+      this._broadcast({ type: 'tag_state', tagState: graceState }, { tagFilter: 'tag' });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${ghostName} 連線中斷，保留 15 秒重連`, kind: 'info' },
+        { tagFilter: 'tag' }
+      );
+      return;
     }
 
-    if (remainingBeforeUpdate.length < 3) {
-      if (state.phase !== 'idle') {
+    if (wasGhost) {
+      this._applyGhostQuitPenalty(
+        {
+          tagSeatId: att.tagSeatId,
+          displayName: this._formatTagName(att),
+          isVerifiedTeacher: att.isVerifiedTeacher,
+          totalBefore
+        },
+        now
+      );
+    }
+
+    const effectiveRemaining = remainingBeforeUpdate.length + (state.disconnectedGhost ? 1 : 0);
+    if (effectiveRemaining < 3) {
+      if (state.phase !== 'idle' || state.disconnectedGhost) {
         const idleState = this._saveTagState(this._defaultTagState());
         this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
       }
@@ -1028,7 +1138,10 @@ export class WutaiTownRoom extends DurableObject {
         ghostId: '',
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
-        ghostActiveSince: 0
+        ghostActiveSince: 0,
+        lastOldGhostId: '',
+        oldGhostProtectedUntil: 0,
+        disconnectedGhost: null
       });
       this._broadcast({ type: 'tag_state', tagState: countdownState }, { tagFilter: 'tag' });
     }
@@ -1165,7 +1278,7 @@ export class WutaiTownRoom extends DurableObject {
     const tagState = this._getTagState();
     const now = Date.now();
 
-    if (sockets.length === 0 && !activeQuest && tagState.phase === 'idle') {
+    if (sockets.length === 0 && !activeQuest && tagState.phase === 'idle' && !tagState.disconnectedGhost) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -1173,6 +1286,9 @@ export class WutaiTownRoom extends DurableObject {
     let nextAt = now + IDLE_ALARM_INTERVAL_MS;
     if (activeQuest && activeQuest.expiresAt > now) {
       nextAt = Math.min(nextAt, activeQuest.expiresAt + 200);
+    }
+    if (tagState.disconnectedGhost?.expiresAt > now) {
+      nextAt = Math.min(nextAt, tagState.disconnectedGhost.expiresAt + 100);
     }
     if (tagState.phase === 'countdown' && tagState.countdownEndsAt > now) {
       nextAt = Math.min(nextAt, tagState.countdownEndsAt + 100);
@@ -1519,11 +1635,23 @@ export class WutaiTownRoom extends DurableObject {
     const connId = crypto.randomUUID();
     const connVer = now;
     const isSharedPoolAccount = studentId === '999999' || studentId === '980001';
+    let preservedTagHandoff = null;
     if (!isSharedPoolAccount) {
       for (const oldSock of this.ctx.getWebSockets()) {
         const oldAtt = oldSock.deserializeAttachment();
         if (oldAtt && oldAtt.studentId === studentId) {
-          this._handleTagPlayerLeave(oldAtt, now);
+          // Seamless handoff if iPad wakes from sleep & reconnects before old socket closes
+          if (oldAtt.inTag) {
+            preservedTagHandoff = {
+              sceneId: oldAtt.sceneId || 'wutai',
+              x: Number(oldAtt.x) || 0,
+              z: Number(oldAtt.z) || 14,
+              yaw: Number(oldAtt.yaw) || 0,
+              tagDisguise: oldAtt.tagDisguise || null,
+              tagSpeedBoost: Boolean(oldAtt.tagSpeedBoost),
+              tagProtectedUntil: Number(oldAtt.tagProtectedUntil) || 0
+            };
+          }
           oldAtt.evicted = true;
           oldSock.serializeAttachment(oldAtt);
           try {
@@ -1554,22 +1682,73 @@ export class WutaiTownRoom extends DurableObject {
       teacherExp: auth.exp || 0,
       accountId: auth.accountId || '',
       rpcToken: auth.rpcToken || '',
-      sceneId: 'wutai',
-      x: 0,
-      z: 14,
-      yaw: 0,
+      sceneId: preservedTagHandoff ? preservedTagHandoff.sceneId : 'wutai',
+      x: preservedTagHandoff ? preservedTagHandoff.x : 0,
+      z: preservedTagHandoff ? preservedTagHandoff.z : 14,
+      yaw: preservedTagHandoff ? preservedTagHandoff.yaw : 0,
       seatId: null,
       questStatus,
       hasApple: questStatus === 'bought_item' || questStatus === 'bought_apple',
       outfitCode: initialOutfitCode,
-      inTag: false,
-      tagDisguise: null,
-      tagSpeedBoost: false,
-      tagProtectedUntil: 0
+      inTag: Boolean(preservedTagHandoff),
+      tagDisguise: preservedTagHandoff ? preservedTagHandoff.tagDisguise : null,
+      tagSpeedBoost: preservedTagHandoff ? preservedTagHandoff.tagSpeedBoost : false,
+      tagProtectedUntil: preservedTagHandoff ? preservedTagHandoff.tagProtectedUntil : 0
     };
 
     const taipeiToday = this._getTaipeiDateStr();
-    const tagState = this._advanceTagTimers(now);
+    let tagState = this._advanceTagTimers(now);
+
+    // Restore Ghost inside 15s unexpected-disconnect grace window
+    const dg = tagState.disconnectedGhost;
+    if (
+      !playerAtt.inTag &&
+      dg &&
+      now < dg.expiresAt &&
+      (playerId === dg.playerId || (tagSeatId && tagSeatId === dg.tagSeatId))
+    ) {
+      playerAtt.inTag = true;
+      playerAtt.sceneId = dg.prevSceneId || 'wutai';
+      playerAtt.x = Number(dg.prevX) || 0;
+      playerAtt.z = Number(dg.prevZ) || 14;
+      playerAtt.tagSpeedBoost = Boolean(dg.prevSpeedBoost);
+      if (dg.wasCountdown) {
+        tagState = this._saveTagState({
+          ...tagState,
+          phase: 'countdown',
+          countdownEndsAt: Math.max(now + 1000, tagState.countdownEndsAt || now + 1500),
+          pendingGhostId: playerId,
+          ghostId: '',
+          disconnectedGhost: null
+        });
+      } else if (dg.prevActiveSince > 0) {
+        tagState = this._saveTagState({
+          ...tagState,
+          phase: 'playing',
+          ghostId: playerId,
+          ghostFreezeEndsAt: 0,
+          ghostQuizEndsAt: 0,
+          ghostActiveSince: dg.prevActiveSince,
+          disconnectedGhost: null
+        });
+      } else {
+        tagState = this._saveTagState({
+          ...tagState,
+          phase: 'playing',
+          ghostId: playerId,
+          ghostFreezeEndsAt: Math.max(0, dg.prevFreezeEndsAt || 0),
+          ghostQuizEndsAt: Math.max(now + 5000, dg.prevQuizEndsAt || now + 5000),
+          ghostActiveSince: 0,
+          disconnectedGhost: null
+        });
+      }
+      this._broadcast({ type: 'tag_state', tagState }, { tagFilter: 'tag' });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${this._formatTagName(playerAtt)} 已重新連線回到鬼抓人！`, kind: 'join' },
+        { tagFilter: 'tag' }
+      );
+    }
+
     const tagQuitBoard = this._getTagQuitBoard(taipeiToday);
     const myTagQuitCount = this._getMyTagQuitCount(tagSeatId, taipeiToday);
 
@@ -1774,7 +1953,7 @@ export class WutaiTownRoom extends DurableObject {
 
       if (att.inTag) {
         const tagState = this._advanceTagTimers(now);
-        if (tagState.phase === 'playing' && tagState.ghostActiveSince > 0) {
+        if (tagState.phase === 'playing' && tagState.ghostActiveSince > 0 && !tagState.disconnectedGhost) {
           const ghostEntry = this._findActiveSocketByPlayerId(tagState.ghostId);
           if (ghostEntry && ghostEntry.att.inTag) {
             const gAtt = ghostEntry.att;
@@ -1784,6 +1963,7 @@ export class WutaiTownRoom extends DurableObject {
               if (cand.att.id === gAtt.id) continue;
               if (cand.att.sceneId !== gAtt.sceneId) continue;
               if ((cand.att.tagProtectedUntil || 0) > now) continue;
+              if (cand.att.id === tagState.lastOldGhostId && (tagState.oldGhostProtectedUntil || 0) > now) continue;
               if (Math.hypot(cand.att.x - gAtt.x, cand.att.z - gAtt.z) <= TAG_CATCH_RADIUS) {
                 caughtEntry = cand;
                 break;
@@ -1799,7 +1979,10 @@ export class WutaiTownRoom extends DurableObject {
                 ghostId: caughtEntry.att.id,
                 ghostFreezeEndsAt: now + TAG_GHOST_FREEZE_MS,
                 ghostQuizEndsAt: now + TAG_GHOST_FREEZE_MS + TAG_GHOST_QUIZ_MAX_MS,
-                ghostActiveSince: 0
+                ghostActiveSince: 0,
+                lastOldGhostId: gAtt.id,
+                oldGhostProtectedUntil: 0,
+                disconnectedGhost: null
               });
               const newGhostName = this._formatTagName(caughtEntry.att);
               this._broadcast(
@@ -1922,11 +2105,13 @@ export class WutaiTownRoom extends DurableObject {
       const now = Date.now();
       const state = this._advanceTagTimers(now);
       if (att.inTag && state.phase === 'playing' && state.ghostId === att.id && state.ghostActiveSince === 0) {
+        const oldProtect = this._grantOldGhostProtection(state, now);
         const nextState = this._saveTagState({
           ...state,
           ghostFreezeEndsAt: 0,
           ghostQuizEndsAt: 0,
-          ghostActiveSince: now
+          ghostActiveSince: now,
+          oldGhostProtectedUntil: oldProtect
         });
         this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
         await this._scheduleNextAlarm();
@@ -2517,16 +2702,17 @@ export class WutaiTownRoom extends DurableObject {
     ws.serializeAttachment(att);
   }
 
-  webSocketClose(ws, code, reason) {
+  async webSocketClose(ws, code, reason) {
     const att = ws.deserializeAttachment();
     if (!att || att.evicted) return;
-    this._handleTagPlayerLeave(att, Date.now());
+    this._handleTagPlayerLeave(att, Date.now(), { isExplicitLeave: false });
     att.evicted = true;
     ws.serializeAttachment(att);
     try {
       ws.close(code || 1000, reason || 'Closed');
     } catch {}
     this._broadcast({ type: 'player_left', id: att.id }, { excludeConnId: att.connId });
+    await this._scheduleNextAlarm();
   }
 
   webSocketError(ws) {

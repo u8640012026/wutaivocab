@@ -967,7 +967,7 @@ export const World3DCanvas = ({
               propsRef.current.onInteractLocation?.(tp.autoInteractLocationId);
             }
           } else {
-            const baseClickSpeed = worldManifest.sceneType === 'indoor' ? 5.2 : 7.2;
+            const baseClickSpeed = worldManifest.sceneType === 'indoor' ? 5.0 : 7.0;
             const speed = isTagActive ? baseClickSpeed * (liveTagSpeedMult || 1) : baseClickSpeed;
             moveX = (dx / dist) * speed;
             moveZ = (dz / dist) * speed;

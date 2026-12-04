@@ -276,6 +276,8 @@ export const BattleGame = ({
   const [noticeBanner, setNoticeBanner] = useState(null);
   // 對戰結算金幣獎勵
   const hasAwardedBattleCoinsRef = useRef(false);
+  const arenaSettledRef = useRef(false);
+  const arenaOpponentNameRef = useRef('Rival');
   const [battleReward, setBattleReward] = useState(null);
 
   // 結算數據
@@ -564,6 +566,7 @@ export const BattleGame = ({
     isProcessingRaidRef.current = false;
     setRaidMissStreak(0);
     raidMissStreakRef.current = 0;
+    arenaSettledRef.current = false;
     setView('menu');
   };
 
@@ -958,6 +961,7 @@ export const BattleGame = ({
     setIsDead(false);
     isDeadRef.current = false;
     setHideDeadModal(false);
+    arenaSettledRef.current = false;
 
     const channelName = `battle-${arena.id}`;
     // 關鍵防護：在建立連線前，同步清除任何同名殘留探測頻道，杜絕 cannot add presence callbacks after subscribe 崩潰
@@ -1044,6 +1048,16 @@ export const BattleGame = ({
 
           // 5. 存活人數即時判定 (支援 2 人、3 人、4 人對決結算與中途全員離線處理)
           if (viewRef.current === 'playing') {
+            if (gameModeRef.current === 'word-arena') {
+              if (
+                !arenaSettledRef.current &&
+                activeList.length === 1 &&
+                activeList[0].deviceId === myDeviceIdRef.current
+              ) {
+                arenaIncomingRef.current?.onOpponentLeft?.();
+              }
+              return;
+            }
             const alive = activeList.filter(p => !p.isDead && p.status !== 'result');
             // 若全房只剩 1 人，且該人正是自己（所有對手皆斷線或關閉分頁）
             if (activeList.length === 1 && activeList[0].deviceId === myDeviceIdRef.current) {
@@ -1184,6 +1198,7 @@ export const BattleGame = ({
           });
         })
         .on('broadcast', { event: 'game-over' }, ({ payload }) => {
+          if (gameModeRef.current === 'word-arena') return;
           // 收到全房結束結算指令
           if (payload?.leaderboard) {
             setFinalLeaderboard(payload.leaderboard);
@@ -1327,6 +1342,7 @@ export const BattleGame = ({
     setIsDead(false);
     isDeadRef.current = false;
     setHideDeadModal(false);
+    arenaSettledRef.current = false;
     setActiveRaid(null);
     raidQueueRef.current = [];
     isProcessingRaidRef.current = false;
@@ -2502,6 +2518,7 @@ export const BattleGame = ({
   // ── 畫面 4A：單字快打擂台 1v1 雙機連線對戰 ──
   if (gameMode === 'word-arena') {
     const opponent = players.find(p => p.deviceId !== myDeviceIdRef.current);
+    if (opponent?.name) arenaOpponentNameRef.current = opponent.name;
     return (
       <div className="fixed inset-0 z-[70] bg-slate-950">
         <WordArenaGame
@@ -2511,11 +2528,15 @@ export const BattleGame = ({
             channel: channelRef.current,
             myDeviceId: myDeviceIdRef.current,
             myName: playerName.trim() || 'P1',
-            opponentName: opponent?.name || 'Rival',
+            opponentName: opponent?.name || arenaOpponentNameRef.current || 'Rival',
             myFighterId: myArenaFighterId,
             opponentFighterId: opponentArenaFighterId,
             incomingRef: arenaIncomingRef,
-            onMatchFinish: (didWin) => {
+            onMatchFinish: (outcome) => {
+              if (arenaSettledRef.current) return;
+              arenaSettledRef.current = true;
+              hasAwardedBattleCoinsRef.current = true;
+              const didWin = outcome === 'win' || outcome === true;
               if (didWin) {
                 const book = battleUnitsRef.current[0]?.split('-')[0] || '1';
                 recordBattleWin({ book, name: playerName.trim() });
@@ -2523,6 +2544,9 @@ export const BattleGame = ({
               } else if (isLoggedIn && addCoins) {
                 addCoins(5);
               }
+              try {
+                channelRef.current?.untrack();
+              } catch {}
             },
             onLeave: handleLeaveRoom,
           }}
