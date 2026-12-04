@@ -1598,7 +1598,7 @@ export class WutaiTownRoom extends DurableObject {
     await this._scheduleNextAlarm();
   }
 
-  _broadcast(payload, { excludeConnId = null, sceneId = null, tagFilter = null } = {}) {
+  _broadcast(payload, { excludeConnId = null, sceneId = null, tagFilter = null, classroomFilter = null } = {}) {
     const raw = JSON.stringify(payload);
     for (const sock of this.ctx.getWebSockets()) {
       const att = sock.deserializeAttachment();
@@ -1607,10 +1607,22 @@ export class WutaiTownRoom extends DurableObject {
       if (sceneId && att.sceneId !== sceneId) continue;
       if (tagFilter === 'tag' && !att.inTag) continue;
       if (tagFilter === 'normal' && att.inTag) continue;
+      if (classroomFilter === 'only' && !this._isInClassroomChannel(att)) continue;
+      if (classroomFilter === 'exclude' && this._isInClassroomChannel(att)) continue;
       try {
         sock.send(raw);
       } catch {}
     }
+  }
+
+  _isInClassroomChannel(att) {
+    return Boolean(
+      att &&
+      !att.evicted &&
+      !att.inTag &&
+      att.sceneId === 'wutai_school_indoor' &&
+      (Boolean(att.seatId) || Boolean(att.isVerifiedTeacher))
+    );
   }
 
   async fetch(request) {
@@ -2055,6 +2067,7 @@ export class WutaiTownRoom extends DurableObject {
         : null,
       lockClass: this._getConfig('lock_class'),
       lectureMode: this._getConfig('lecture_mode') === '1',
+      classroomTyping: this._getConfig('classroom_typing') === '1',
       seasonOverride: this._getTownSeason(),
       tagState,
       tagQuitBoard,
@@ -3098,6 +3111,20 @@ export class WutaiTownRoom extends DurableObject {
       return;
     }
 
+    if (msg.type === 'admin_set_classroom_typing' && (await this._assertLiveAdmin(ws, att))) {
+      ws.serializeAttachment(att);
+      const enabled = msg.enabled ? '1' : '0';
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO room_config (key, value) VALUES ('classroom_typing', ?)", enabled);
+      this._broadcast({ type: 'classroom_typing_updated', classroomTyping: enabled === '1' });
+      return;
+    }
+
+    if (msg.type === 'admin_clear_classroom_chat' && (await this._assertLiveAdmin(ws, att))) {
+      ws.serializeAttachment(att);
+      this._broadcast({ type: 'classroom_chat_cleared', ts: Date.now() }, { classroomFilter: 'only' });
+      return;
+    }
+
     if (msg.type === 'quick_chat') {
       const now = Date.now();
       const phraseId = String(msg.phraseId || '').trim();
@@ -3123,12 +3150,76 @@ export class WutaiTownRoom extends DurableObject {
           type: 'quick_chat_broadcast',
           id: att.id,
           displayName: att.inTag ? this._formatTagName(att) : att.displayName,
+          isTeacher: Boolean(att.isVerifiedTeacher),
           phraseId,
           sceneId: att.sceneId,
           inTag: Boolean(att.inTag),
           ts: now
         },
-        { tagFilter: att.inTag ? 'tag' : 'normal' }
+        att.inTag
+          ? { tagFilter: 'tag' }
+          : { tagFilter: 'normal', classroomFilter: 'exclude' }
+      );
+      return;
+    }
+
+    if (msg.type === 'classroom_chat') {
+      const now = Date.now();
+      if (!this._isInClassroomChannel(att)) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      if (this._getConfig('lecture_mode') === '1' && !att.isVerifiedTeacher) {
+        ws.serializeAttachment(att);
+        try {
+          ws.send(JSON.stringify({ type: 'action_rejected', reason: 'lecture_chat_muted' }));
+        } catch {}
+        return;
+      }
+      if (now - (Number(att.lastChatAt) || 0) < 2800) {
+        ws.serializeAttachment(att);
+        return;
+      }
+
+      const rawPhraseId = msg.phraseId ? String(msg.phraseId).trim() : '';
+      const hasValidPhrase = Boolean(rawPhraseId && QUICK_CHAT_WHITELIST.has(rawPhraseId));
+      let cleanText = '';
+      let isCustom = false;
+
+      if (!hasValidPhrase) {
+        if (!att.isVerifiedTeacher && this._getConfig('classroom_typing') !== '1') {
+          ws.serializeAttachment(att);
+          try {
+            ws.send(JSON.stringify({ type: 'action_rejected', reason: 'classroom_typing_disabled' }));
+          } catch {}
+          return;
+        }
+        cleanText = String(msg.text || '')
+          .replace(/[\r\n\t<>]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60);
+        if (!cleanText) {
+          ws.serializeAttachment(att);
+          return;
+        }
+        isCustom = true;
+      }
+
+      att.lastChatAt = now;
+      ws.serializeAttachment(att);
+      this._broadcast(
+        {
+          type: 'classroom_chat_broadcast',
+          id: att.id,
+          displayName: att.displayName,
+          isTeacher: Boolean(att.isVerifiedTeacher),
+          phraseId: hasValidPhrase ? rawPhraseId : '',
+          text: cleanText,
+          isCustom,
+          ts: now
+        },
+        { classroomFilter: 'only' }
       );
       return;
     }

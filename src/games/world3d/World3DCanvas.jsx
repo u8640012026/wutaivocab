@@ -1620,6 +1620,7 @@ export const World3DCanvas = ({
             x: sx,
             y: sy,
             text: entry.text,
+            isTeacher: Boolean(entry.isTeacher),
             isSelf: id === (propsRef.current.selfPlayerId || 'local')
           });
         };
@@ -1653,7 +1654,7 @@ export const World3DCanvas = ({
             bubbleElRefs.current[id].style.display = 'none';
           }
         });
-        const bubSig = nextBubbles.map((b) => `${b.id}:${b.text}`).join('|');
+        const bubSig = nextBubbles.map((b) => `${b.id}:${b.isTeacher ? 1 : 0}:${b.text}`).join('|');
         if (bubSig !== lastBubbleSigRef.current) {
           lastBubbleSigRef.current = bubSig;
           setProjectedBubbles(nextBubbles);
@@ -1783,8 +1784,10 @@ export const World3DCanvas = ({
               style={{
                 transform: `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0) translate(-50%, -100%)`
               }}
-              className={`absolute top-0 left-0 px-3 py-1.5 rounded-2xl border-2 shadow-xl text-xs font-black whitespace-nowrap ${
-                b.isSelf
+              className={`absolute top-0 left-0 px-3 py-1.5 rounded-2xl border-2 shadow-xl text-xs font-black whitespace-nowrap max-w-[220px] truncate ${
+                b.isTeacher
+                  ? 'bg-amber-50 dark:bg-amber-950/95 border-amber-400 text-amber-950 dark:text-amber-100'
+                  : b.isSelf
                   ? 'bg-emerald-50 dark:bg-slate-900 border-emerald-400 text-emerald-950 dark:text-emerald-100'
                   : 'bg-white dark:bg-slate-900 border-sky-400 text-slate-900 dark:text-white'
               }`}
@@ -1792,7 +1795,9 @@ export const World3DCanvas = ({
               <span>{b.text}</span>
               <span
                 className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rotate-45 border-r-2 border-b-2 ${
-                  b.isSelf
+                  b.isTeacher
+                    ? 'bg-amber-50 dark:bg-amber-950 border-amber-400'
+                    : b.isSelf
                     ? 'bg-emerald-50 dark:bg-slate-900 border-emerald-400'
                     : 'bg-white dark:bg-slate-900 border-sky-400'
                 }`}

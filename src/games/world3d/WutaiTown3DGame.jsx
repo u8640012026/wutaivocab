@@ -49,7 +49,7 @@ import {
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
   ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink, Shirt, Plane, Info,
-  Ghost, Zap, RotateCcw, MessageSquare
+  Ghost, Zap, RotateCcw, MessageSquare, ChevronLeft, ChevronRight, ArrowDown, Send, Trash2, Keyboard
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -89,8 +89,29 @@ const ACTION_REJECT_MESSAGES = {
   quest_in_progress: '目前正在執行課堂任務中，完成後才能加入鬼抓人！',
   tag_banned_today: '你今日當鬼離線已達 3 次，今日禁止加入鬼抓人（請洽老師於教室公佈欄重置）！',
   tag_npc_already_active: '場上已由其他同學啟用 AI 夥伴（+2 NPC）！',
-  lecture_chat_muted: '老師講授模式開啟中，快捷對話暫時靜音！'
+  lecture_chat_muted: '老師講授模式開啟中，快捷對話暫時靜音！',
+  classroom_typing_disabled: '老師目前尚未開放教室自由打字！'
 };
+
+const STUDENT_TYPED_COLORS = [
+  'text-emerald-700 dark:text-emerald-300',
+  'text-cyan-700 dark:text-cyan-300',
+  'text-violet-700 dark:text-violet-300',
+  'text-rose-700 dark:text-rose-300',
+  'text-indigo-700 dark:text-indigo-300',
+  'text-teal-700 dark:text-teal-300',
+  'text-fuchsia-700 dark:text-fuchsia-300',
+  'text-orange-700 dark:text-orange-300'
+];
+
+function getStudentTypedColorClass(senderId = '') {
+  const str = String(senderId || '');
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  return STUDENT_TYPED_COLORS[h % STUDENT_TYPED_COLORS.length];
+}
 
 /**
  * Full-screen 3D Immersive Wutai Town (?view=town-3d).
@@ -215,6 +236,15 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const npcLoopDataRef = useRef({});
   const [isCompassDrawerOpen, setIsCompassDrawerOpen] = useState(false);
   const [isQuickChatOpen, setIsQuickChatOpen] = useState(false);
+  const [isTeacherTownChatCollapsed, setIsTeacherTownChatCollapsed] = useState(true);
+  const [isClassroomChatOpen, setIsClassroomChatOpen] = useState(false);
+  const [isClassroomPhraseOpen, setIsClassroomPhraseOpen] = useState(false);
+  const [classroomInput, setClassroomInput] = useState('');
+  const [classroomUnreadCount, setClassroomUnreadCount] = useState(0);
+  const [hasClassroomTeacherUnread, setHasClassroomTeacherUnread] = useState(false);
+  const [isClassroomAtBottom, setIsClassroomAtBottom] = useState(true);
+  const classroomScrollRef = useRef(null);
+  const lastSeenClassroomKeyRef = useRef('');
   const [quickChatTickNow, setQuickChatTickNow] = useState(() => Date.now());
   const [isTownBgmActive, setIsTownBgmActive] = useState(true);
   const [teleportRequest, setTeleportRequest] = useState(null);
@@ -325,8 +355,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     myQuestStatus,
     lockClass,
     lectureMode,
+    classroomTyping,
     globalSeasonOverride,
     quickChatFeed,
+    classroomChatHistory,
     activeChatBubbles,
     chatCooldownUntil,
     seatDeniedSignal,
@@ -373,7 +405,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     toggleClassLock,
     toggleLectureMode,
     setGlobalSeasonOverride,
-    sendQuickChat
+    sendQuickChat,
+    sendClassroomChat,
+    toggleClassroomTyping,
+    clearClassroomChat
   } = useTownMultiplayer({
     studentId: currentStudent?.student_id || '999999',
     displayName,
@@ -397,10 +432,58 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     setLocalPreview: setTownLocalPreview
   } = useTownSeason(globalSeasonOverride);
 
+  const isInsideClassroom = activeSceneId === 'wutai_school_indoor' && !inTagMode;
+  const inClassroomChannel = Boolean(isInsideClassroom && (Boolean(seatedInfo) || isTeacherVerified));
+
+  useEffect(() => {
+    if (!inClassroomChannel) {
+      setIsClassroomChatOpen(false);
+      setIsClassroomPhraseOpen(false);
+      setClassroomUnreadCount(0);
+      setHasClassroomTeacherUnread(false);
+    } else if (!isTeacherVerified) {
+      // Student seated in classroom cannot use Town public chat
+      setIsQuickChatOpen(false);
+    }
+  }, [inClassroomChannel, isTeacherVerified]);
+
+  useEffect(() => {
+    if (isInsideClassroom && isTeacherVerified) {
+      setIsTeacherTownChatCollapsed(true);
+      setIsQuickChatOpen(false);
+    } else {
+      setIsTeacherTownChatCollapsed(false);
+    }
+  }, [isInsideClassroom, isTeacherVerified]);
+
+  useEffect(() => {
+    const latest = classroomChatHistory[classroomChatHistory.length - 1];
+    if (!latest) {
+      lastSeenClassroomKeyRef.current = '';
+      setClassroomUnreadCount(0);
+      setHasClassroomTeacherUnread(false);
+      return;
+    }
+    if (isClassroomChatOpen) {
+      lastSeenClassroomKeyRef.current = latest.key;
+      setClassroomUnreadCount(0);
+      setHasClassroomTeacherUnread(false);
+      if (isClassroomAtBottom && classroomScrollRef.current) {
+        classroomScrollRef.current.scrollTop = classroomScrollRef.current.scrollHeight;
+      }
+      return;
+    }
+    if (inClassroomChannel && latest.key !== lastSeenClassroomKeyRef.current) {
+      lastSeenClassroomKeyRef.current = latest.key;
+      setClassroomUnreadCount((c) => Math.min(99, c + 1));
+      if (latest.isTeacher) setHasClassroomTeacherUnread(true);
+    }
+  }, [classroomChatHistory, isClassroomChatOpen, inClassroomChannel, isClassroomAtBottom]);
+
   useEffect(() => {
     const now = Date.now();
     const hasRecentFeed = quickChatFeed.some((m) => now - m.ts < 8000);
-    if (!hasRecentFeed && chatCooldownUntil <= now && !isQuickChatOpen) {
+    if (!hasRecentFeed && chatCooldownUntil <= now && !isQuickChatOpen && !isClassroomChatOpen) {
       return undefined;
     }
     setQuickChatTickNow(now);
@@ -408,7 +491,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       setQuickChatTickNow(Date.now());
     }, 500);
     return () => clearInterval(timer);
-  }, [quickChatFeed, chatCooldownUntil, isQuickChatOpen]);
+  }, [quickChatFeed, chatCooldownUntil, isQuickChatOpen, isClassroomChatOpen]);
 
   // Ensure direct indoor entry (e.g. from 2D Home -> 3D Home) syncs server sceneId on WS connect
   useEffect(() => {
@@ -1838,6 +1921,22 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             </button>
 
             <button
+              onClick={() => toggleClassroomTyping(!classroomTyping)}
+              className={`w-full py-1.5 px-2 rounded-xl text-[11px] font-black border cursor-pointer flex items-center justify-center gap-1.5 ${
+                classroomTyping
+                  ? 'bg-sky-600 border-sky-300 text-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
+              }`}
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span>
+                {classroomTyping
+                  ? (isZh ? '教室自由打字：已開放' : 'Classroom Typing: ON')
+                  : (isZh ? '教室自由打字：關閉（僅快捷）' : 'Classroom Typing: OFF')}
+              </span>
+            </button>
+
+            <button
               onClick={() => setIsSim30Active((v) => !v)}
               className={`w-full py-1.5 px-2 rounded-xl text-[11px] font-black border cursor-pointer ${
                 isSim30Active
@@ -2259,26 +2358,57 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         </div>
       )}
 
-      {/* ── Quick English Chat Pill & Phrase Picker (Bottom-Left above Joystick, 0 Top-Bar Buttons, No P2P) ── */}
-      {!activeDialogueLocation && (() => {
+      {/* ── Quick English Chat Pill & Phrase Picker (Hidden for seated students; collapsible left for Teachers in Classroom) ── */}
+      {!activeDialogueLocation && (!inClassroomChannel || isTeacherVerified) && (() => {
         const activePhrases = inTagMode ? TAG_QUICK_CHAT_PHRASES : TOWN_QUICK_CHAT_PHRASES;
         const cdSec = Math.max(0, Math.ceil((chatCooldownUntil - quickChatTickNow) / 1000));
         const isMutedByLecture = Boolean(lectureMode && !isTeacherVerified);
         const recentVisibleFeed = quickChatFeed.filter((m) => quickChatTickNow - m.ts < 8000).slice(-3);
 
+        if (isTeacherVerified && isInsideClassroom && isTeacherTownChatCollapsed) {
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.click();
+                setIsTeacherTownChatCollapsed(false);
+              }}
+              className={`absolute left-0 bottom-36 sm:bottom-40 z-25 flex items-center gap-1 pl-2 pr-2.5 py-2 rounded-r-2xl bg-slate-900/75 dark:bg-slate-950/85 ${hudBlur} border border-l-0 border-white/20 text-sky-200 hover:bg-slate-800/90 shadow-xl text-xs font-black cursor-pointer transition-all`}
+              title={isZh ? '展開小鎮公頻快捷對話' : 'Show Town Public Chat'}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          );
+        }
+
         return (
           <div className="absolute bottom-36 sm:bottom-40 left-4 sm:left-6 z-25 flex flex-col items-start gap-1.5 pointer-events-none max-w-[88vw] sm:max-w-xs">
+            <style>{`
+              @keyframes wutaiFeedUpFade {
+                0% { opacity: 0; transform: translate3d(0, 8px, 0); }
+                100% { opacity: 1; transform: translate3d(0, 0, 0); }
+              }
+            `}</style>
             {recentVisibleFeed.length > 0 && (
               <div className="flex flex-col gap-1 pointer-events-none">
                 {recentVisibleFeed.map((m) => (
                   <div
                     key={m.key}
-                    className={`px-2.5 py-1 rounded-xl bg-slate-900/80 dark:bg-slate-950/90 ${hudBlur} border border-white/15 text-[11px] font-bold text-white shadow-md max-w-[230px] sm:max-w-[270px] truncate`}
+                    style={{ animation: 'wutaiFeedUpFade 220ms ease-out forwards' }}
+                    className={`px-2.5 py-1 rounded-xl ${hudBlur} border text-[11px] font-bold shadow-md max-w-[230px] sm:max-w-[270px] truncate flex items-center gap-1 ${
+                      m.isTeacher
+                        ? 'bg-amber-950/85 border-amber-400/70 text-amber-100'
+                        : 'bg-slate-900/75 dark:bg-slate-950/85 border-white/15 text-white'
+                    }`}
                   >
-                    <span className="text-sky-300 font-black">{m.displayName}: </span>
-                    <span>{m.en}</span>
-                    {!isZh && m.zh ? null : (
-                      <span className="hidden sm:inline text-slate-300/80 ml-1 text-[10px]">({m.zh})</span>
+                    {m.isTeacher && <ShieldCheck className="w-3 h-3 text-amber-300 shrink-0" />}
+                    <span className={`font-black shrink-0 ${m.isTeacher ? 'text-amber-300' : 'text-sky-300'}`}>
+                      {m.displayName}:
+                    </span>
+                    <span className="truncate">{m.en}</span>
+                    {isZh && m.zh && (
+                      <span className="hidden sm:inline text-slate-300/80 text-[10px] shrink-0">({m.zh})</span>
                     )}
                   </div>
                 ))}
@@ -2307,14 +2437,14 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                       onClick={() => setIsQuickChatOpen(false)}
                       className="text-xs text-slate-400 hover:text-white cursor-pointer"
                     >
-                      ✕
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
                 {isMutedByLecture ? (
                   <div className="py-2 px-2 rounded-xl bg-amber-500/15 border border-amber-400/30 text-[11px] font-bold text-amber-200 text-center">
-                    {isZh ? '🏫 老師講授模式開啟中，快捷對話暫時靜音' : '🏫 Lecture Mode active: quick chat muted'}
+                    {isZh ? '老師講授模式開啟中，快捷對話暫時靜音' : 'Lecture Mode active: quick chat muted'}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-1.5">
@@ -2327,7 +2457,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                           soundEngine.click();
                           sendQuickChat(p.id, {
                             sceneId: activeSceneId,
-                            senderName: displayName
+                            senderName: displayName,
+                            isTeacher: isTeacherVerified
                           });
                           setIsQuickChatOpen(false);
                         }}
@@ -2342,26 +2473,316 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.click();
-                setIsQuickChatOpen((prev) => !prev);
-              }}
-              className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-2 rounded-full border shadow-xl text-xs font-black transition-all cursor-pointer active:scale-95 ${
-                isQuickChatOpen
-                  ? 'bg-sky-500 border-sky-200 text-white'
-                  : `bg-slate-900/80 dark:bg-slate-950/90 ${hudBlur} hover:bg-sky-600/90 border-sky-400/45 text-sky-200`
-              }`}
-              title={isZh ? '發送快捷英語對話氣泡' : 'Quick English Chat'}
-            >
-              <MessageSquare className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">
-                {cdSec > 0 ? `${isZh ? '冷卻' : 'Wait'} ${cdSec}s` : (isZh ? '快捷英語' : 'Chat')}
-              </span>
-              {cdSec > 0 && <span className="sm:hidden font-mono text-[10px]">{cdSec}</span>}
-            </button>
+            <div className="pointer-events-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.click();
+                  setIsQuickChatOpen((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-2 rounded-full border shadow-xl text-xs font-black transition-all cursor-pointer active:scale-95 ${
+                  isQuickChatOpen
+                    ? 'bg-sky-500 border-sky-200 text-white'
+                    : `bg-slate-900/80 dark:bg-slate-950/90 ${hudBlur} hover:bg-sky-600/90 border-sky-400/45 text-sky-200`
+                }`}
+                title={isZh ? '發送快捷英語對話氣泡' : 'Quick English Chat'}
+              >
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">
+                  {cdSec > 0 ? `${isZh ? '冷卻' : 'Wait'} ${cdSec}s` : (isZh ? '快捷英語' : 'Chat')}
+                </span>
+                {cdSec > 0 && <span className="sm:hidden font-mono text-[10px]">{cdSec}</span>}
+              </button>
+
+              {isTeacherVerified && isInsideClassroom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setIsQuickChatOpen(false);
+                    setIsTeacherTownChatCollapsed(true);
+                  }}
+                  className={`p-2 rounded-full bg-slate-900/75 dark:bg-slate-950/85 ${hudBlur} border border-white/20 text-slate-300 hover:text-white shadow-lg cursor-pointer`}
+                  title={isZh ? '向左收合小鎮公頻' : 'Collapse Town Chat Left'}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
+        );
+      })()}
+
+      {/* ── Right-Edge Frosted-Glass Classroom Discussion Tab & Slide-In Drawer (Seated Students & Classroom Teachers) ── */}
+      {!activeDialogueLocation && inClassroomChannel && (() => {
+        const cdSec = Math.max(0, Math.ceil((chatCooldownUntil - quickChatTickNow) / 1000));
+        const canStudentType = classroomTyping || isTeacherVerified;
+        const isMutedByLecture = Boolean(lectureMode && !isTeacherVerified);
+
+        const handleSubmitClassroomText = (e) => {
+          e.preventDefault();
+          if (!classroomInput.trim() || cdSec > 0 || isMutedByLecture || !canStudentType) return;
+          soundEngine.click();
+          const ok = sendClassroomChat({
+            text: classroomInput,
+            senderName: displayName,
+            isTeacher: isTeacherVerified
+          });
+          if (ok) {
+            setClassroomInput('');
+            setIsClassroomAtBottom(true);
+          }
+        };
+
+        return (
+          <>
+            {!isClassroomChatOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.click();
+                  setIsClassroomChatOpen(true);
+                  setIsClassroomAtBottom(true);
+                }}
+                className={`absolute right-0 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1.5 pl-2.5 pr-2 sm:pl-3 sm:pr-2.5 py-2.5 rounded-l-2xl bg-white/80 dark:bg-slate-900/80 ${hudBlur} border border-r-0 shadow-2xl transition-all cursor-pointer active:scale-95 ${
+                  hasClassroomTeacherUnread
+                    ? 'border-amber-400 ring-2 ring-amber-400/60 text-amber-800 dark:text-amber-200'
+                    : 'border-slate-200/80 dark:border-white/20 text-slate-800 dark:text-white hover:bg-white/95 dark:hover:bg-slate-900/95'
+                }`}
+                title={isZh ? '點擊開啟課堂發言表' : 'Open Class Discussion'}
+              >
+                <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0" />
+                <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0" />
+                <span className="hidden sm:inline text-xs font-black whitespace-nowrap">
+                  {isZh ? '課堂發言' : 'Class Chat'}
+                </span>
+                {classroomUnreadCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black text-white shadow-sm ${
+                      hasClassroomTeacherUnread ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'
+                    }`}
+                  >
+                    {classroomUnreadCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <div
+              className={`absolute top-16 sm:top-20 right-0 z-35 w-[84vw] max-w-[340px] sm:w-[340px] h-[64dvh] sm:h-[70dvh] rounded-l-3xl bg-white/82 dark:bg-slate-900/86 ${hudBlur} border border-r-0 border-slate-200/80 dark:border-white/15 shadow-2xl flex flex-col overflow-hidden transition-transform duration-300 ease-out ${
+                isClassroomChatOpen ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'
+              }`}
+            >
+              {/* Header */}
+              <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.click();
+                      setIsClassroomChatOpen(false);
+                    }}
+                    className="p-1 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/20 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    title={isZh ? '向右收合' : 'Collapse'}
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <MessageSquare className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0" />
+                  <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-white truncate">
+                    {isZh ? '課堂發言表' : 'Class Discussion'}
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                    {classroomChatHistory.length}/50
+                  </span>
+                </div>
+
+                {isTeacherVerified && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        toggleClassroomTyping(!classroomTyping);
+                      }}
+                      className={`p-1.5 rounded-lg border text-[10px] font-black cursor-pointer transition-all ${
+                        classroomTyping
+                          ? 'bg-sky-500 border-sky-300 text-white'
+                          : 'bg-slate-200/70 dark:bg-white/10 border-transparent text-slate-600 dark:text-slate-300'
+                      }`}
+                      title={classroomTyping ? (isZh ? '關閉學生打字' : 'Disable Student Typing') : (isZh ? '允許學生打字' : 'Allow Student Typing')}
+                    >
+                      <Keyboard className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        clearClassroomChat();
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-rose-500/20 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300 cursor-pointer transition-all"
+                      title={isZh ? '清空全班課堂紀錄' : 'Clear Class History'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Scrollable Message History (up to 50 in-memory messages) */}
+              <div className="relative flex-1 min-h-0">
+                <div
+                  ref={classroomScrollRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 28;
+                    setIsClassroomAtBottom(atBottom);
+                  }}
+                  className="h-full overflow-y-auto px-3 py-2.5 space-y-2"
+                >
+                  {classroomChatHistory.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center px-4 text-xs font-bold text-slate-500 dark:text-slate-400 gap-1.5">
+                      <MessageSquare className="w-6 h-6 text-slate-400/70" />
+                      <span>
+                        {isZh
+                          ? '目前尚無課堂發言，點選下方快捷短語開始互動！'
+                          : 'No messages yet. Tap a phrase below to start!'}
+                      </span>
+                    </div>
+                  ) : (
+                    classroomChatHistory.map((m) => {
+                      const nameColor = m.isTeacher
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : m.isCustom
+                        ? getStudentTypedColorClass(m.senderId)
+                        : 'text-sky-700 dark:text-sky-300';
+                      return (
+                        <div
+                          key={m.key}
+                          className={`px-2.5 py-2 rounded-2xl border text-xs leading-snug shadow-sm ${
+                            m.isTeacher
+                              ? 'bg-amber-50/90 dark:bg-amber-950/55 border-amber-400/60'
+                              : 'bg-white/75 dark:bg-slate-800/75 border-slate-200/70 dark:border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1 mb-0.5">
+                            {m.isTeacher && <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                            <span className={`font-black text-[11px] truncate ${nameColor}`}>
+                              {m.displayName}
+                            </span>
+                          </div>
+                          <div className="font-bold text-slate-800 dark:text-slate-100 break-words">
+                            {m.text}
+                          </div>
+                          {isZh && m.zh && (
+                            <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                              {m.zh}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {!isClassroomAtBottom && classroomChatHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (classroomScrollRef.current) {
+                        classroomScrollRef.current.scrollTop = classroomScrollRef.current.scrollHeight;
+                        setIsClassroomAtBottom(true);
+                      }
+                    }}
+                    className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black shadow-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                    <span>{isZh ? '最新發言' : 'Latest'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Quick Phrase Picker Popover inside Classroom Drawer */}
+              {isClassroomPhraseOpen && !isMutedByLecture && (
+                <div className="px-3 py-2 border-t border-slate-200/70 dark:border-white/10 bg-slate-100/80 dark:bg-slate-950/60 grid grid-cols-2 gap-1.5 shrink-0 max-h-40 overflow-y-auto">
+                  {TOWN_QUICK_CHAT_PHRASES.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={cdSec > 0}
+                      onClick={() => {
+                        soundEngine.click();
+                        sendClassroomChat({
+                          phraseId: p.id,
+                          senderName: displayName,
+                          isTeacher: isTeacherVerified
+                        });
+                        setIsClassroomPhraseOpen(false);
+                        setIsClassroomAtBottom(true);
+                      }}
+                      className="px-2 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800/90 hover:bg-sky-100 dark:hover:bg-sky-500/25 disabled:opacity-45 border border-slate-200/80 dark:border-white/10 text-left cursor-pointer transition-all"
+                    >
+                      <div className="text-[11px] font-black text-slate-800 dark:text-white truncate">{p.en}</div>
+                      <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">{p.zh}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Bottom Composer */}
+              <div className="p-2.5 border-t border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-slate-950/50 shrink-0">
+                {isMutedByLecture ? (
+                  <div className="py-1.5 text-center text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    {isZh ? '老師講授模式開啟中，學生發言暫停' : 'Lecture Mode active: student chat paused'}
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitClassroomText} className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        setIsClassroomPhraseOpen((v) => !v);
+                      }}
+                      className={`px-2.5 py-2 rounded-xl border text-[11px] font-black shrink-0 cursor-pointer transition-all flex items-center gap-1 ${
+                        isClassroomPhraseOpen
+                          ? 'bg-sky-600 border-sky-400 text-white'
+                          : 'bg-white/90 dark:bg-slate-800 border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>{isZh ? '快捷' : 'Quick'}</span>
+                    </button>
+
+                    {canStudentType ? (
+                      <>
+                        <input
+                          type="text"
+                          value={classroomInput}
+                          maxLength={60}
+                          onChange={(e) => setClassroomInput(e.target.value)}
+                          placeholder={cdSec > 0 ? `${cdSec}s...` : (isZh ? '輸入英語回覆 (限60字)...' : 'Type reply (max 60)...')}
+                          className="min-w-0 flex-1 px-2.5 py-2 rounded-xl bg-white/90 dark:bg-slate-800 border border-slate-200 dark:border-white/15 text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={cdSec > 0 || !classroomInput.trim()}
+                          className="p-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white cursor-pointer shrink-0 transition-all"
+                          title={isZh ? '送出' : 'Send'}
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex-1 text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate px-1">
+                        {cdSec > 0
+                          ? (isZh ? `發言冷卻 ${cdSec} 秒` : `Cooldown ${cdSec}s`)
+                          : (isZh ? '僅開放快捷短語（老師可開啟打字）' : 'Quick phrases only (Teacher can enable typing)')}
+                      </div>
+                    )}
+                  </form>
+                )}
+              </div>
+            </div>
+          </>
         );
       })()}
 

@@ -75,6 +75,8 @@ export function useTownMultiplayer({
   const [quickChatFeed, setQuickChatFeed] = useState([]);
   const [activeChatBubbles, setActiveChatBubbles] = useState({});
   const [chatCooldownUntil, setChatCooldownUntil] = useState(0);
+  const [classroomTyping, setClassroomTyping] = useState(false);
+  const [classroomChatHistory, setClassroomChatHistory] = useState([]);
 
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
@@ -220,6 +222,7 @@ export function useTownMultiplayer({
           setMyQuestStatus(msg.self?.questStatus || 'none');
           setLockClass(msg.lockClass || null);
           setLectureMode(Boolean(msg.lectureMode));
+          setClassroomTyping(Boolean(msg.classroomTyping));
           if (msg.seasonOverride) setGlobalSeasonOverrideState(msg.seasonOverride);
           setInTagMode(Boolean(msg.self?.inTag));
           if (msg.tagState) {
@@ -421,6 +424,48 @@ export function useTownMultiplayer({
           setLectureMode(Boolean(msg.lectureMode));
         } else if (msg.type === 'season_updated') {
           if (msg.seasonOverride) setGlobalSeasonOverrideState(msg.seasonOverride);
+        } else if (msg.type === 'classroom_typing_updated') {
+          setClassroomTyping(Boolean(msg.classroomTyping));
+        } else if (msg.type === 'classroom_chat_cleared') {
+          setClassroomChatHistory([]);
+        } else if (msg.type === 'classroom_chat_broadcast') {
+          const phrase = msg.phraseId ? getQuickChatPhrase(msg.phraseId) : null;
+          const cleanText = msg.isCustom ? String(msg.text || '').trim() : (phrase ? phrase.en : '');
+          if (cleanText && msg.id) {
+            const nowTs = Date.now();
+            const senderId = String(msg.id);
+            const senderName = String(msg.displayName || '探索者');
+            const isSenderTeacher = Boolean(msg.isTeacher);
+            setActiveChatBubbles((prev) => {
+              const next = {};
+              Object.entries(prev).forEach(([k, v]) => {
+                if (v && v.expiresAt > nowTs) next[k] = v;
+              });
+              next[senderId] = {
+                phraseId: phrase?.id || '',
+                text: cleanText,
+                zh: !msg.isCustom && phrase ? phrase.zh : '',
+                displayName: senderName,
+                isTeacher: isSenderTeacher,
+                sceneId: 'wutai_school_indoor',
+                expiresAt: nowTs + 4200
+              };
+              return next;
+            });
+            setClassroomChatHistory((prev) => [
+              ...prev.slice(-49),
+              {
+                key: `${senderId}_${msg.ts || nowTs}_${Math.random().toString(36).slice(2, 6)}`,
+                senderId,
+                displayName: senderName,
+                isTeacher: isSenderTeacher,
+                isCustom: Boolean(msg.isCustom),
+                text: cleanText,
+                zh: !msg.isCustom && phrase ? phrase.zh : '',
+                ts: msg.ts || nowTs
+              }
+            ]);
+          }
         } else if (msg.type === 'quick_chat_broadcast') {
           const phrase = getQuickChatPhrase(msg.phraseId);
           if (phrase && msg.id) {
@@ -428,6 +473,7 @@ export function useTownMultiplayer({
             const expiresAt = nowTs + 4200;
             const senderId = String(msg.id);
             const senderName = String(msg.displayName || '探索者');
+            const isSenderTeacher = Boolean(msg.isTeacher);
             setActiveChatBubbles((prev) => {
               const next = {};
               Object.entries(prev).forEach(([k, v]) => {
@@ -438,17 +484,19 @@ export function useTownMultiplayer({
                 text: phrase.en,
                 zh: phrase.zh,
                 displayName: senderName,
+                isTeacher: isSenderTeacher,
                 sceneId: msg.sceneId || 'wutai',
                 expiresAt
               };
               return next;
             });
             setQuickChatFeed((prev) => [
-              ...prev.slice(-7),
+              ...prev.slice(-3),
               {
                 key: `${senderId}_${msg.ts || nowTs}`,
                 senderId,
                 displayName: senderName,
+                isTeacher: isSenderTeacher,
                 phraseId: phrase.id,
                 en: phrase.en,
                 zh: phrase.zh,
@@ -879,7 +927,7 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, wsUrl]);
 
-  const sendQuickChat = useCallback((phraseId, { sceneId = 'wutai', senderName = '我' } = {}) => {
+  const sendQuickChat = useCallback((phraseId, { sceneId = 'wutai', senderName = '我', isTeacher = false } = {}) => {
     const phrase = getQuickChatPhrase(phraseId);
     if (!phrase) return false;
     const nowTs = Date.now();
@@ -894,6 +942,7 @@ export function useTownMultiplayer({
         text: phrase.en,
         zh: phrase.zh,
         displayName: senderName,
+        isTeacher: Boolean(isTeacher),
         sceneId,
         expiresAt: nowTs + 4200
       }
@@ -902,11 +951,12 @@ export function useTownMultiplayer({
     const sent = sendPacket({ type: 'quick_chat', phraseId: phrase.id });
     if (!sent && !wsUrl) {
       setQuickChatFeed((prev) => [
-        ...prev.slice(-7),
+        ...prev.slice(-3),
         {
           key: `${selfKey}_${nowTs}`,
           senderId: selfKey,
           displayName: senderName,
+          isTeacher: Boolean(isTeacher),
           phraseId: phrase.id,
           en: phrase.en,
           zh: phrase.zh,
@@ -917,6 +967,78 @@ export function useTownMultiplayer({
     }
     return sent;
   }, [sendPacket, wsUrl, chatCooldownUntil]);
+
+  const sendClassroomChat = useCallback(({ phraseId = '', text = '', senderName = '我', isTeacher = false } = {}) => {
+    const phrase = phraseId ? getQuickChatPhrase(phraseId) : null;
+    const cleanText = phrase
+      ? phrase.en
+      : String(text || '').replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!cleanText) return false;
+    const nowTs = Date.now();
+    if (nowTs < chatCooldownUntil) return false;
+    setChatCooldownUntil(nowTs + 3000);
+
+    const selfKey = selfIdRef.current || 'local';
+    setActiveChatBubbles((prev) => ({
+      ...prev,
+      [selfKey]: {
+        phraseId: phrase?.id || '',
+        text: cleanText,
+        zh: phrase ? phrase.zh : '',
+        displayName: senderName,
+        isTeacher: Boolean(isTeacher),
+        sceneId: 'wutai_school_indoor',
+        expiresAt: nowTs + 4200
+      }
+    }));
+
+    const sent = sendPacket(
+      phrase
+        ? { type: 'classroom_chat', phraseId: phrase.id }
+        : { type: 'classroom_chat', text: cleanText }
+    );
+    if (!sent && !wsUrl) {
+      setClassroomChatHistory((prev) => [
+        ...prev.slice(-49),
+        {
+          key: `${selfKey}_${nowTs}`,
+          senderId: selfKey,
+          displayName: senderName,
+          isTeacher: Boolean(isTeacher),
+          isCustom: !phrase,
+          text: cleanText,
+          zh: phrase ? phrase.zh : '',
+          ts: nowTs
+        }
+      ]);
+      return true;
+    }
+    return sent;
+  }, [sendPacket, wsUrl, chatCooldownUntil]);
+
+  const toggleClassroomTyping = useCallback((nextEnabled) => {
+    const sent = sendPacket({ type: 'admin_set_classroom_typing', enabled: Boolean(nextEnabled) });
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return false;
+      }
+      setClassroomTyping(Boolean(nextEnabled));
+    }
+    return true;
+  }, [sendPacket, wsUrl]);
+
+  const clearClassroomChat = useCallback(() => {
+    const sent = sendPacket({ type: 'admin_clear_classroom_chat' });
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return false;
+      }
+      setClassroomChatHistory([]);
+    }
+    return true;
+  }, [sendPacket, wsUrl]);
 
   useEffect(() => {
     if (Object.keys(activeChatBubbles).length === 0) return undefined;
@@ -1000,8 +1122,10 @@ export function useTownMultiplayer({
     myQuestStatus,
     lockClass,
     lectureMode,
+    classroomTyping,
     globalSeasonOverride,
     quickChatFeed,
+    classroomChatHistory,
     activeChatBubbles,
     chatCooldownUntil,
     seatDeniedSignal,
@@ -1049,6 +1173,9 @@ export function useTownMultiplayer({
     toggleClassLock,
     toggleLectureMode,
     setGlobalSeasonOverride,
-    sendQuickChat
+    sendQuickChat,
+    sendClassroomChat,
+    toggleClassroomTyping,
+    clearClassroomChat
   };
 }
