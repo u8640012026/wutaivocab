@@ -120,6 +120,18 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-04 單字快打擂台 ＋ 3D 鬼抓人「第 2 輪 GPT 複檢深度加固（房主裁決・新舊局隔離・3 人局換線）」**：
+  1. **連線 1v1 單字擂台（`BattleGame.jsx` / `WordArenaGame.jsx`）**：
+     - **90 秒時間到單一房主裁決**：`00:00` 到期時雙端立刻鎖題進入 `700ms` 同步緩衝收齊在途封包，統一由房主端裁定最終血量與勝負／平手並附帶 `syncSnapshot` 廣播給客端套用（僅房主斷線逾 3.5 秒才由客端接手保底），徹底消除雙邊同時勝出與各加 `+15` 問題。
+     - **同 PIN 房新舊對局徹底隔離**：開局綁定唯一 `matchId` 與對手 `deviceId`，`game-start` 僅允許 `lobby` 階段本局成員接收；單局結算後立刻呼叫 `detachBattleChannelOnly()` 徹底銷毀舊連線頻道（保留本地結算畫面供檢視），消除後組同學開戰時把前組玩家拉回房內的問題。
+     - **開場零作答棄權保護**：線上棄權時若勝方尚無任何答對紀錄（`correctCount < 1`），改判 `MATCH VOID / 對局提前結束`（0 勝場、0 金幣並立即釋房），防止開場秒退互刷。
+  2. **3D 霧臺小鎮鬼抓人（`workers/wutai-town-do/src/index.js`）**：
+     - **3 人局舊連線換線接手修補**：新連線 `acceptWebSocket` 與 `playerAtt` 交接改為先於 `_advanceTagTimers()` 執行，確保 3 人局 iPad 喚醒重連（舊 Socket 尚存時）不會短暫跌破 3 人被重設為 `idle` 無鬼狀態。
+     - **零座標保留與選項 A 規則**：導入 `finiteCoord` 嚴格檢查（`Number.isFinite`），修復 `z = 0` 重連或斷線交接誤飄成出生點 `14` 之問題；維持 4 人局斷線 15 秒寬限期間縱有 1 名跑者離場、逾時 15 秒原鬼未歸仍記 1 次後回待機之選項 A 規則。
+  3. **驗證與正式部署完成**：
+     - 通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`、6 階段 `node scripts/smoke_test.mjs`。
+     - Cloudflare Worker `wutai-town-do` 已重新部署上線（Version ID：`2cd3453b-ac4f-4f59-bfa4-e3f9fe3416eb`）。
+
 - **2026-12-04 單字快打擂台 ＋ 3D 鬼抓人「全班實戰前體檢」全面修復加固**：
   1. **霧臺單字快打擂台（`arenaRoster.js` / `WordArenaGame.jsx` / `BattleGame.jsx`）**：
      - **90 秒倒數結算與平手機制**：中央時鐘改為 `01:30 → 00:00` 倒數，時間到依雙方殘血判定勝負（同血量判 `DRAW! 平手`），不再無限拉鋸。

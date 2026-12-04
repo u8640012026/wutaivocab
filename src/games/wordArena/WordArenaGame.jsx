@@ -153,10 +153,11 @@ export function WordArenaGame({
   const [isPaused, setIsPaused] = useState(false);
   const [usedPauseInMatch, setUsedPauseInMatch] = useState(false);
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
+  const [isResolvingTimeUp, setIsResolvingTimeUp] = useState(false);
   const [remainingSec, setRemainingSec] = useState(ARENA_MATCH_DURATION_SEC);
   const [finalSeconds, setFinalSeconds] = useState(0);
-  const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right' | 'draw'
-  const [finishReason, setFinishReason] = useState('ko'); // 'ko' | 'timeup' | 'forfeit'
+  const [winnerSide, setWinnerSide] = useState(null); // 'left' | 'right' | 'draw' | 'void'
+  const [finishReason, setFinishReason] = useState('ko'); // 'ko' | 'timeup' | 'forfeit' | 'void_forfeit'
   const [stunNow, setStunNow] = useState(Date.now());
   const [matchRoundKey, setMatchRoundKey] = useState(0);
 
@@ -166,6 +167,7 @@ export function WordArenaGame({
   const pausedAtMsRef = useRef(0);
   const pausedAccumMsRef = useRef(0);
   const lastPointerDownRef = useRef({ left: 0, right: 0 });
+  const timeUpLockedRef = useRef(false);
   const matchRef = useRef({
     phase: 'setup',
     isPaused: false,
@@ -290,9 +292,11 @@ export function WordArenaGame({
       matchRef.current.phase = 'setup';
       matchRef.current.isPaused = false;
       matchRef.current.aiAccuracyBonus = 0;
+      timeUpLockedRef.current = false;
       setIsPaused(false);
       setUsedPauseInMatch(false);
       setIsLeaveConfirmOpen(false);
+      setIsResolvingTimeUp(false);
       setHitstop(false);
       setSuperCutIn(null);
       setShakeLevel('none');
@@ -325,6 +329,7 @@ export function WordArenaGame({
     matchRef.current.right = initRight;
     matchRef.current.aiAccuracyBonus = 0;
     onlineRewardedRef.current = false;
+    timeUpLockedRef.current = false;
     matchStartMsRef.current = Date.now();
     pausedAtMsRef.current = 0;
     pausedAccumMsRef.current = 0;
@@ -335,6 +340,7 @@ export function WordArenaGame({
     setIsPaused(false);
     setUsedPauseInMatch(false);
     setIsLeaveConfirmOpen(false);
+    setIsResolvingTimeUp(false);
     setWinnerSide(null);
     setFinishReason('ko');
     setRemainingSec(ARENA_MATCH_DURATION_SEC);
@@ -371,14 +377,33 @@ export function WordArenaGame({
 
   // ── Handle KO / Time-Up / Forfeit Sequence ──
   const triggerKoSequence = useCallback(
-    (winSide, skipBroadcast = false, { reason = 'ko' } = {}) => {
+    (winSide, skipBroadcast = false, { reason = 'ko', syncSnapshot = null } = {}) => {
       if (matchRef.current.phase !== 'battle') return;
       matchRef.current.phase = 'ko';
-      setFinishReason(reason);
-      const isDraw = winSide === 'draw';
-      const loseSide = winSide === 'left' ? 'right' : 'left';
+      timeUpLockedRef.current = true;
+      setIsResolvingTimeUp(false);
+
+      // Zero-answer online forfeit guard: abort early quits cleanly without free +15 win farming
+      let effectiveWinSide = winSide;
+      let effectiveReason = reason;
+      if (isOnline && (reason === 'forfeit' || reason === 'void_forfeit')) {
+        const survCorrect =
+          winSide === 'left'
+            ? (matchRef.current.left?.correctCount ?? 0)
+            : (matchRef.current.right?.correctCount ?? 0);
+        if (winSide === 'void' || reason === 'void_forfeit' || survCorrect < 1) {
+          effectiveWinSide = 'void';
+          effectiveReason = 'void_forfeit';
+        }
+      }
+
+      setFinishReason(effectiveReason);
+      const isVoid = effectiveWinSide === 'void';
+      const isDraw = effectiveWinSide === 'draw';
+      const isNeutralEnd = isDraw || isVoid;
+      const loseSide = effectiveWinSide === 'left' ? 'right' : 'left';
       const lockedSecs =
-        reason === 'timeup'
+        effectiveReason === 'timeup'
           ? ARENA_MATCH_DURATION_SEC
           : Math.max(
               2,
@@ -396,9 +421,17 @@ export function WordArenaGame({
             event: 'arena-ko',
             payload: {
               senderId: onlineSession.myDeviceId,
-              winnerIsSender: winSide === 'left',
-              winnerSide: isDraw ? 'draw' : winSide === 'left' ? 'sender' : 'receiver',
-              reason,
+              matchId: onlineSession.matchId || '',
+              winnerIsSender: effectiveWinSide === 'left',
+              winnerSide: isVoid
+                ? 'void'
+                : isDraw
+                  ? 'draw'
+                  : effectiveWinSide === 'left'
+                    ? 'sender'
+                    : 'receiver',
+              reason: effectiveReason,
+              ...(syncSnapshot ? { syncSnapshot } : {}),
             },
           });
         } catch {
@@ -407,17 +440,17 @@ export function WordArenaGame({
       }
 
       setPhase('ko');
-      setWinnerSide(winSide);
+      setWinnerSide(effectiveWinSide);
       setIsLeaveConfirmOpen(false);
       setSuperCutIn(null);
-      setHitstop(reason === 'ko');
-      triggerShake(reason === 'ko' ? 'super' : 'light', 550);
+      setHitstop(effectiveReason === 'ko');
+      triggerShake(effectiveReason === 'ko' ? 'super' : 'light', 550);
       soundEngine.arcadeKo();
-      if (reason === 'ko' && !isDraw) {
+      if (effectiveReason === 'ko' && !isNeutralEnd) {
         fxRef.current?.spawnKoBurst(loseSide);
       }
 
-      if (isDraw) {
+      if (isNeutralEnd) {
         const lCur = matchRef.current.left;
         const rCur = matchRef.current.right;
         commitSideState('left', { ...lCur, pose: 'idle', dashPhase: 'none', hitFlash: false });
@@ -426,14 +459,14 @@ export function WordArenaGame({
         const loseCur = matchRef.current[loseSide];
         commitSideState(loseSide, {
           ...loseCur,
-          hp: reason === 'ko' ? 0 : loseCur.hp,
+          hp: effectiveReason === 'ko' ? 0 : loseCur.hp,
           pose: 'defeat',
-          dashPhase: reason === 'ko' ? 'recoil' : 'none',
-          hitFlash: reason === 'ko',
+          dashPhase: effectiveReason === 'ko' ? 'recoil' : 'none',
+          hitFlash: effectiveReason === 'ko',
         });
 
-        const winCur = matchRef.current[winSide];
-        commitSideState(winSide, {
+        const winCur = matchRef.current[effectiveWinSide];
+        commitSideState(effectiveWinSide, {
           ...winCur,
           pose: 'victory',
           dashPhase: 'none',
@@ -442,7 +475,7 @@ export function WordArenaGame({
       }
 
       scheduleTimeout(() => {
-        if (!isDraw && reason === 'ko') {
+        if (!isNeutralEnd && effectiveReason === 'ko') {
           const curLose = matchRef.current[loseSide];
           commitSideState(loseSide, {
             ...curLose,
@@ -455,8 +488,8 @@ export function WordArenaGame({
       scheduleTimeout(() => {
         matchRef.current.phase = 'result';
         setPhase('result');
-        soundEngine.win();
-        if (winSide === 'left' || matchMode === '2p' || isDraw) {
+        if (!isVoid) soundEngine.win();
+        if (!isVoid && (effectiveWinSide === 'left' || matchMode === '2p' || isDraw)) {
           confetti({
             particleCount: isDraw ? 55 : 95,
             spread: 80,
@@ -465,7 +498,13 @@ export function WordArenaGame({
         }
         if (isOnline && !onlineRewardedRef.current && typeof onlineSession?.onMatchFinish === 'function') {
           onlineRewardedRef.current = true;
-          const outcome = isDraw ? 'draw' : winSide === 'left' ? 'win' : 'lose';
+          const outcome = isVoid
+            ? 'void'
+            : isDraw
+              ? 'draw'
+              : effectiveWinSide === 'left'
+                ? 'win'
+                : 'lose';
           onlineSession.onMatchFinish(outcome);
         }
       }, 1250);
@@ -595,6 +634,7 @@ export function WordArenaGame({
   const handleSideResult = useCallback(
     (side, isCorrect, isHuman = true) => {
       if (matchRef.current.phase !== 'battle' || matchRef.current.isPaused) return;
+      if (isHuman && timeUpLockedRef.current) return;
       const cur = matchRef.current[side];
       if (isHuman && Date.now() < cur.stunUntil) return;
 
@@ -644,6 +684,7 @@ export function WordArenaGame({
               event: 'arena-action',
               payload: {
                 senderId: onlineSession.myDeviceId,
+                matchId: onlineSession.matchId || '',
                 kind: hitTier,
                 combo: newCombo,
                 gauge: nextGauge,
@@ -696,6 +737,7 @@ export function WordArenaGame({
               event: 'arena-action',
               payload: {
                 senderId: onlineSession.myDeviceId,
+                matchId: onlineSession.matchId || '',
                 kind: 'miss',
                 combo: 0,
                 gauge: 0,
@@ -739,6 +781,8 @@ export function WordArenaGame({
       onlineSession.incomingRef.current = {
         onAction: (payload) => {
           if (!payload || payload.senderId === onlineSession.myDeviceId) return;
+          if (onlineSession.matchId && payload.matchId && payload.matchId !== onlineSession.matchId) return;
+          if (onlineSession.opponentDeviceId && payload.senderId && payload.senderId !== onlineSession.opponentDeviceId) return;
           if (matchRef.current.phase !== 'battle') return;
           const cur = matchRef.current.right;
           if (payload.kind === 'miss') {
@@ -786,16 +830,39 @@ export function WordArenaGame({
         },
         onKo: (payload) => {
           if (!payload || payload.senderId === onlineSession.myDeviceId) return;
+          if (onlineSession.matchId && payload.matchId && payload.matchId !== onlineSession.matchId) return;
+          if (onlineSession.opponentDeviceId && payload.senderId && payload.senderId !== onlineSession.opponentDeviceId) return;
+          if (payload.syncSnapshot) {
+            const snap = payload.syncSnapshot;
+            const curLeft = matchRef.current.left;
+            const curRight = matchRef.current.right;
+            commitSideState('left', {
+              ...curLeft,
+              hp: typeof snap.receiverHp === 'number' ? snap.receiverHp : curLeft.hp,
+              trailHp: typeof snap.receiverHp === 'number' ? snap.receiverHp : curLeft.trailHp,
+              correctCount: typeof snap.receiverCorrect === 'number' ? snap.receiverCorrect : curLeft.correctCount,
+              maxCombo: typeof snap.receiverMaxCombo === 'number' ? snap.receiverMaxCombo : curLeft.maxCombo,
+            });
+            commitSideState('right', {
+              ...curRight,
+              hp: typeof snap.senderHp === 'number' ? snap.senderHp : curRight.hp,
+              trailHp: typeof snap.senderHp === 'number' ? snap.senderHp : curRight.trailHp,
+              correctCount: typeof snap.senderCorrect === 'number' ? snap.senderCorrect : curRight.correctCount,
+              maxCombo: typeof snap.senderMaxCombo === 'number' ? snap.senderMaxCombo : curRight.maxCombo,
+            });
+          }
           const resolvedSide =
-            payload.winnerSide === 'draw'
-              ? 'draw'
-              : payload.winnerSide === 'sender'
-                ? 'right'
-                : payload.winnerSide === 'receiver'
-                  ? 'left'
-                  : payload.winnerIsSender
-                    ? 'right'
-                    : 'left';
+            payload.winnerSide === 'void'
+              ? 'void'
+              : payload.winnerSide === 'draw'
+                ? 'draw'
+                : payload.winnerSide === 'sender'
+                  ? 'right'
+                  : payload.winnerSide === 'receiver'
+                    ? 'left'
+                    : payload.winnerIsSender
+                      ? 'right'
+                      : 'left';
           triggerKoSequence(resolvedSide, true, { reason: payload.reason || 'ko' });
         },
         onOpponentLeft: () => {
@@ -829,7 +896,7 @@ export function WordArenaGame({
   // ── Keyboard Controls (1P: A/S/D/F or 1/2/3/4, 2P: A/S/D/F vs J/K/L/;) ──
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (matchRef.current.phase !== 'battle' || matchRef.current.isPaused) return;
+      if (matchRef.current.phase !== 'battle' || matchRef.current.isPaused || timeUpLockedRef.current) return;
       const key = e.key.toLowerCase();
       if (key in P1_KEY_MAP) {
         e.preventDefault();
@@ -845,7 +912,7 @@ export function WordArenaGame({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleSideResult, matchMode]);
 
-  // ── 90s Countdown Match Clock & Stun Refresh ──
+  // ── 90s Countdown Match Clock & Stun Refresh (Host Authoritative Referee in Online 1v1) ──
   useEffect(() => {
     if (phase !== 'battle' || isPaused) return undefined;
     const id = setInterval(() => {
@@ -858,14 +925,48 @@ export function WordArenaGame({
       setRemainingSec(nextRem);
       setStunNow(Date.now());
       if (nextRem <= 0) {
-        const leftHp = matchRef.current.left?.hp ?? 0;
-        const rightHp = matchRef.current.right?.hp ?? 0;
-        const winSide = leftHp > rightHp ? 'left' : rightHp > leftHp ? 'right' : 'draw';
-        triggerKoSequence(winSide, false, { reason: 'timeup' });
+        if (!isOnline) {
+          const leftHp = matchRef.current.left?.hp ?? 0;
+          const rightHp = matchRef.current.right?.hp ?? 0;
+          const winSide = leftHp > rightHp ? 'left' : rightHp > leftHp ? 'right' : 'draw';
+          triggerKoSequence(winSide, false, { reason: 'timeup' });
+        } else if (!timeUpLockedRef.current) {
+          // Lock answers immediately and let Host referee after 700ms so late-arriving 89.x hits apply uniformly
+          timeUpLockedRef.current = true;
+          setIsResolvingTimeUp(true);
+          if (onlineSession?.isHost) {
+            scheduleTimeout(() => {
+              if (matchRef.current.phase !== 'battle') return;
+              const lCur = matchRef.current.left;
+              const rCur = matchRef.current.right;
+              const winSide = lCur.hp > rCur.hp ? 'left' : rCur.hp > lCur.hp ? 'right' : 'draw';
+              triggerKoSequence(winSide, false, {
+                reason: 'timeup',
+                syncSnapshot: {
+                  senderHp: lCur.hp,
+                  receiverHp: rCur.hp,
+                  senderCorrect: lCur.correctCount,
+                  receiverCorrect: rCur.correctCount,
+                  senderMaxCombo: lCur.maxCombo,
+                  receiverMaxCombo: rCur.maxCombo,
+                },
+              });
+            }, 700);
+          } else {
+            // Guest safety fallback ONLY if Host dropped right at 00:00
+            scheduleTimeout(() => {
+              if (matchRef.current.phase !== 'battle') return;
+              const lCur = matchRef.current.left;
+              const rCur = matchRef.current.right;
+              const winSide = lCur.hp > rCur.hp ? 'left' : rCur.hp > lCur.hp ? 'right' : 'draw';
+              triggerKoSequence(winSide, true, { reason: 'timeup' });
+            }, 3500);
+          }
+        }
       }
     }, 250);
     return () => clearInterval(id);
-  }, [phase, isPaused, triggerKoSequence]);
+  }, [isOnline, isPaused, onlineSession?.isHost, phase, scheduleTimeout, triggerKoSequence]);
 
   // ── 1P Beast AI Loop (direct DOM width update for 60fps smoothness) ──
   useEffect(() => {
@@ -1943,8 +2044,8 @@ export function WordArenaGame({
         {/* 2D Canvas FX Overlay (Combat Impacts Only) */}
         <ArenaFxCanvas ref={fxRef} />
 
-        {/* Round 1 / FIGHT! / K.O.! / TIME UP! Overlay */}
-        {(roundBanner || phase === 'ko') && (
+        {/* Round 1 / FIGHT! / K.O.! / TIME UP! / Syncing Overlay */}
+        {(roundBanner || phase === 'ko' || (isResolvingTimeUp && phase === 'battle')) && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center pointer-events-none bg-black/25">
             <div className="text-4xl sm:text-7xl font-black italic tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-yellow-200 via-amber-400 to-rose-600 drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)] animate-pulse">
               {phase === 'ko'
@@ -1952,16 +2053,26 @@ export function WordArenaGame({
                   ? winnerSide === 'draw'
                     ? 'DRAW!'
                     : 'TIME UP!'
-                  : finishReason === 'forfeit'
+                  : finishReason === 'void_forfeit'
                     ? isZh
-                      ? '對手離開'
-                      : 'OPPONENT LEFT'
-                    : 'K.O.!'
-                : roundBanner?.title}
+                      ? '對局取消'
+                      : 'MATCH VOID'
+                    : finishReason === 'forfeit'
+                      ? isZh
+                        ? '對手離開'
+                        : 'OPPONENT LEFT'
+                      : 'K.O.!'
+                : isResolvingTimeUp
+                  ? 'TIME UP!'
+                  : roundBanner?.title}
             </div>
-            {roundBanner?.subtitle && (
+            {(roundBanner?.subtitle || (isResolvingTimeUp && phase === 'battle')) && (
               <div className="mt-2 px-4 py-1 rounded-full bg-black/75 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold">
-                {roundBanner.subtitle}
+                {isResolvingTimeUp && phase === 'battle'
+                  ? isZh
+                    ? '⏳ 正在同步最終戰果...'
+                    : '⏳ Syncing final result...'
+                  : roundBanner.subtitle}
               </div>
             )}
           </div>
@@ -2089,6 +2200,7 @@ export function WordArenaGame({
               </button>
               <button
                 onClick={() => {
+                  const hasMinAnswerForOpponent = (matchRef.current.right?.correctCount ?? 0) >= 1;
                   if (onlineSession?.channel) {
                     try {
                       onlineSession.channel.send({
@@ -2096,9 +2208,10 @@ export function WordArenaGame({
                         event: 'arena-ko',
                         payload: {
                           senderId: onlineSession.myDeviceId,
+                          matchId: onlineSession.matchId || '',
                           winnerIsSender: false,
-                          winnerSide: 'receiver',
-                          reason: 'forfeit',
+                          winnerSide: hasMinAnswerForOpponent ? 'receiver' : 'void',
+                          reason: hasMinAnswerForOpponent ? 'forfeit' : 'void_forfeit',
                         },
                       });
                     } catch {
@@ -2132,7 +2245,9 @@ export function WordArenaGame({
               (selectedBook && selectedBook !== 'all' ? String(selectedBook) : null);
           const matchSeconds = Math.max(2, finalSeconds || 2);
           const isDraw = winnerSide === 'draw';
-          const is1PVictory = matchMode === '1p' && !isOnline && winnerSide === 'left' && !isDraw;
+          const isVoid = winnerSide === 'void';
+          const isNeutralResult = isDraw || isVoid;
+          const is1PVictory = matchMode === '1p' && !isOnline && winnerSide === 'left' && !isNeutralResult;
           const isVersusSummary = matchMode === '2p' || isOnline;
           const leftDisplayName = isOnline
             ? onlineSession?.myName || (isZh ? leftFighter.nameZh : leftFighter.nameEn)
@@ -2145,13 +2260,17 @@ export function WordArenaGame({
               ? isZh
                 ? '90秒時間到・殘血判定'
                 : '90s Time Up · HP Decision'
-              : finishReason === 'forfeit'
+              : finishReason === 'void_forfeit'
                 ? isZh
-                  ? '對手離線棄權'
-                  : 'Opponent Forfeit'
-                : isZh
-                  ? 'KO 決勝'
-                  : 'K.O. Finish';
+                  ? '開場未達作答門檻提前結束'
+                  : 'Ended Before First Answer'
+                : finishReason === 'forfeit'
+                  ? isZh
+                    ? '對手離線棄權'
+                    : 'Opponent Forfeit'
+                  : isZh
+                    ? 'KO 決勝'
+                    : 'K.O. Finish';
 
           return (
             <div className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md overflow-y-auto p-3 sm:p-6">
@@ -2166,13 +2285,13 @@ export function WordArenaGame({
               />
 
               <div className="relative z-10 max-w-xl w-full mx-auto min-h-full flex flex-col items-center justify-center text-center py-2">
-                {/* 2.5D Spotlight Ring + Winner or Draw Portraits */}
+                {/* 2.5D Spotlight Ring + Winner or Draw/Void Portraits */}
                 <div className="relative flex flex-col items-center mb-2">
                   <div
                     className="absolute -bottom-2 w-44 sm:w-56 h-10 rounded-full border-4 border-amber-300/70 bg-amber-400/20 blur-[1px]"
                     style={{ transform: 'perspective(300px) rotateX(62deg)' }}
                   />
-                  {isDraw || !winnerFighter ? (
+                  {isNeutralResult || !winnerFighter ? (
                     <div className="flex items-end justify-center gap-3">
                       <img
                         src={leftFighter.poses.idle}
@@ -2199,24 +2318,28 @@ export function WordArenaGame({
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-300 text-xs font-black mb-1">
                   <Trophy className="w-4 h-4" />
                   <span>
-                    {isDraw
+                    {isNeutralResult
                       ? finishReasonLabel
                       : `${isZh ? winnerFighter.nameZh : winnerFighter.nameEn} · ${finishReasonLabel}`}
                   </span>
                 </div>
 
                 <h2 className="text-3xl sm:text-5xl font-black italic tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-white via-amber-300 to-orange-500 drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)]">
-                  {isDraw
+                  {isVoid
                     ? isZh
-                      ? 'DRAW! 平手'
-                      : 'DRAW!'
-                    : matchMode === '1p' || isOnline
-                      ? winnerSide === 'left'
-                        ? 'YOU WIN!'
-                        : 'DEFEAT...'
-                      : winnerSide === 'left'
-                        ? 'P1 WINS!'
-                        : 'P2 WINS!'}
+                      ? '對局提前結束'
+                      : 'MATCH VOID'
+                    : isDraw
+                      ? isZh
+                        ? 'DRAW! 平手'
+                        : 'DRAW!'
+                      : matchMode === '1p' || isOnline
+                        ? winnerSide === 'left'
+                          ? 'YOU WIN!'
+                          : 'DEFEAT...'
+                        : winnerSide === 'left'
+                          ? 'P1 WINS!'
+                          : 'P2 WINS!'}
                 </h2>
 
                 {/* Match Stats: Side-by-Side Comparison for 2P/Online vs Single Player Card for 1P */}
@@ -2358,18 +2481,26 @@ export function WordArenaGame({
                 )}
 
                 {isOnline && (
-                  <div className="mt-3 w-full max-w-md rounded-2xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-2.5 text-xs font-black text-emerald-200">
-                    {winnerSide === 'left'
+                  <div className={`mt-3 w-full max-w-md rounded-2xl px-4 py-2.5 text-xs font-black border ${
+                    isVoid
+                      ? 'bg-slate-800/80 border-slate-600 text-slate-200'
+                      : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  }`}>
+                    {isVoid
                       ? isZh
-                        ? '👑 恭喜勝出！連線勝場已計入英雄榜 ＋ 獲得 +15 宇宙金幣！'
-                        : '👑 Victory! Win recorded on Hall of Fame + 15 Coins!'
-                      : isDraw
+                        ? '⚠️ 雙方尚未答題即離場結束，本次不計入勝場與金幣（房間已釋出）。'
+                        : '⚠️ Match ended before any correct answer — 0 wins & 0 coins awarded (room released).'
+                      : winnerSide === 'left'
                         ? isZh
-                          ? '🤝 勢均力敵平手收場！獲得完賽鼓勵 +5 宇宙金幣！'
-                          : '🤝 Evenly matched draw! Participation reward: +5 Coins!'
-                        : isZh
-                          ? '👏 精彩交鋒！獲得完賽鼓勵 +5 宇宙金幣！'
-                          : '👏 Great duel! Participation reward: +5 Coins!'}
+                          ? '👑 恭喜勝出！連線勝場已計入英雄榜 ＋ 獲得 +15 宇宙金幣！'
+                          : '👑 Victory! Win recorded on Hall of Fame + 15 Coins!'
+                        : isDraw
+                          ? isZh
+                            ? '🤝 勢均力敵平手收場！獲得完賽鼓勵 +5 宇宙金幣！'
+                            : '🤝 Evenly matched draw! Participation reward: +5 Coins!'
+                          : isZh
+                            ? '👏 精彩交鋒！獲得完賽鼓勵 +5 宇宙金幣！'
+                            : '👏 Great duel! Participation reward: +5 Coins!'}
                   </div>
                 )}
 
@@ -2436,7 +2567,7 @@ export function WordArenaGame({
         {matchMode === '1p' || isOnline ? (
           <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-12 gap-2.5 items-stretch">
             <div className="md:col-span-8">
-              {renderQuestionDeck('left', leftState, isLeftStunned, phase !== 'battle')}
+              {renderQuestionDeck('left', leftState, isLeftStunned, phase !== 'battle' || isResolvingTimeUp)}
             </div>
 
             {/* Right Opponent Status Panel (AI Guardian or Live Online Rival) */}
@@ -2499,8 +2630,8 @@ export function WordArenaGame({
           </div>
         ) : (
           <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4">
-            {renderQuestionDeck('left', leftState, isLeftStunned, phase !== 'battle')}
-            {renderQuestionDeck('right', rightState, isRightStunned, phase !== 'battle')}
+            {renderQuestionDeck('left', leftState, isLeftStunned, phase !== 'battle' || isResolvingTimeUp)}
+            {renderQuestionDeck('right', rightState, isRightStunned, phase !== 'battle' || isResolvingTimeUp)}
           </div>
         )}
       </div>

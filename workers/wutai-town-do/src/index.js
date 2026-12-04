@@ -30,6 +30,10 @@ const TAG_CATCH_RADIUS = 1.85;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
 const ALLOWED_FURNITURE = new Set(['plant', 'lantern', 'trophy', 'easel', 'bench', 'apple_crate']);
+const finiteCoord = (val, fallback) => {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+};
 const DEFAULT_SUPABASE_URL = 'https://fqkdkmcqjswufzbvkram.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_M9phUn6LH1yeVA9NbIXesg_tVABCW5z';
 
@@ -1091,8 +1095,8 @@ export class WutaiTownRoom extends DurableObject {
           totalBefore,
           expiresAt: now + TAG_RECONNECT_GRACE_MS,
           prevSceneId: att.sceneId || 'wutai',
-          prevX: Number(att.x) || 0,
-          prevZ: Number(att.z) || 14,
+          prevX: finiteCoord(att.x, 0),
+          prevZ: finiteCoord(att.z, 14),
           prevSpeedBoost: Boolean(att.tagSpeedBoost),
           wasCountdown: state.phase === 'countdown',
           prevFreezeEndsAt: state.ghostFreezeEndsAt || 0,
@@ -1644,9 +1648,9 @@ export class WutaiTownRoom extends DurableObject {
           if (oldAtt.inTag) {
             preservedTagHandoff = {
               sceneId: oldAtt.sceneId || 'wutai',
-              x: Number(oldAtt.x) || 0,
-              z: Number(oldAtt.z) || 14,
-              yaw: Number(oldAtt.yaw) || 0,
+              x: finiteCoord(oldAtt.x, 0),
+              z: finiteCoord(oldAtt.z, 14),
+              yaw: finiteCoord(oldAtt.yaw, 0),
               tagDisguise: oldAtt.tagDisguise || null,
               tagSpeedBoost: Boolean(oldAtt.tagSpeedBoost),
               tagProtectedUntil: Number(oldAtt.tagProtectedUntil) || 0
@@ -1696,6 +1700,11 @@ export class WutaiTownRoom extends DurableObject {
       tagProtectedUntil: preservedTagHandoff ? preservedTagHandoff.tagProtectedUntil : 0
     };
 
+    // Accept and attach new socket BEFORE advancing tag timers so 3-player handoff never drops below 3
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    pair[1].serializeAttachment(playerAtt);
+
     const taipeiToday = this._getTaipeiDateStr();
     let tagState = this._advanceTagTimers(now);
 
@@ -1709,9 +1718,10 @@ export class WutaiTownRoom extends DurableObject {
     ) {
       playerAtt.inTag = true;
       playerAtt.sceneId = dg.prevSceneId || 'wutai';
-      playerAtt.x = Number(dg.prevX) || 0;
-      playerAtt.z = Number(dg.prevZ) || 14;
+      playerAtt.x = finiteCoord(dg.prevX, 0);
+      playerAtt.z = finiteCoord(dg.prevZ, 14);
       playerAtt.tagSpeedBoost = Boolean(dg.prevSpeedBoost);
+      pair[1].serializeAttachment(playerAtt);
       if (dg.wasCountdown) {
         tagState = this._saveTagState({
           ...tagState,
@@ -1751,10 +1761,6 @@ export class WutaiTownRoom extends DurableObject {
 
     const tagQuitBoard = this._getTagQuitBoard(taipeiToday);
     const myTagQuitCount = this._getMyTagQuitCount(tagSeatId, taipeiToday);
-
-    const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment(playerAtt);
 
     pair[1].send(JSON.stringify({
       type: 'room_snapshot',

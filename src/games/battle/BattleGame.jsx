@@ -278,6 +278,8 @@ export const BattleGame = ({
   const hasAwardedBattleCoinsRef = useRef(false);
   const arenaSettledRef = useRef(false);
   const arenaOpponentNameRef = useRef('Rival');
+  const arenaMatchIdRef = useRef('');
+  const arenaOpponentDeviceIdRef = useRef('');
   const [battleReward, setBattleReward] = useState(null);
 
   // 結算數據
@@ -540,24 +542,28 @@ export const BattleGame = ({
     };
   }, [view, probeCounter, syncEvictChannel]);
 
+  // 僅切斷目前對局的房間連線（讓玩家留在本地結算畫面同時立刻釋出房間、隔絕下一局廣播）
+  const detachBattleChannelOnly = useCallback(() => {
+    const ch = channelRef.current;
+    if (!ch) return;
+    channelRef.current = null;
+    try {
+      const all = supabase.getChannels();
+      const idx = all.indexOf(ch);
+      if (idx !== -1) all.splice(idx, 1);
+      if (ch.untrack) ch.untrack();
+      supabase.removeChannel(ch);
+      if (typeof ch.teardown === 'function') ch.teardown();
+    } catch {}
+  }, []);
+
   // 退出對戰清理
   const handleLeaveRoom = () => {
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
 
-    if (channelRef.current) {
-      try {
-        const ch = channelRef.current;
-        channelRef.current = null;
-        const all = supabase.getChannels();
-        const idx = all.indexOf(ch);
-        if (idx !== -1) all.splice(idx, 1);
-        if (ch.untrack) ch.untrack();
-        supabase.removeChannel(ch);
-        if (typeof ch.teardown === 'function') ch.teardown();
-      } catch (e) {}
-    }
+    detachBattleChannelOnly();
     setIsHost(false);
     setIsConnecting(null);
     setPlayers([]);
@@ -567,6 +573,8 @@ export const BattleGame = ({
     setRaidMissStreak(0);
     raidMissStreakRef.current = 0;
     arenaSettledRef.current = false;
+    arenaMatchIdRef.current = '';
+    arenaOpponentDeviceIdRef.current = '';
     setView('menu');
   };
 
@@ -962,6 +970,8 @@ export const BattleGame = ({
     isDeadRef.current = false;
     setHideDeadModal(false);
     arenaSettledRef.current = false;
+    arenaMatchIdRef.current = '';
+    arenaOpponentDeviceIdRef.current = '';
 
     const channelName = `battle-${arena.id}`;
     // 關鍵防護：在建立連線前，同步清除任何同名殘留探測頻道，杜絕 cannot add presence callbacks after subscribe 崩潰
@@ -1049,10 +1059,13 @@ export const BattleGame = ({
           // 5. 存活人數即時判定 (支援 2 人、3 人、4 人對決結算與中途全員離線處理)
           if (viewRef.current === 'playing') {
             if (gameModeRef.current === 'word-arena') {
+              const targetOppId = arenaOpponentDeviceIdRef.current;
+              const oppStillHere = targetOppId
+                ? activeList.some(p => p.deviceId === targetOppId)
+                : activeList.length > 1;
               if (
                 !arenaSettledRef.current &&
-                activeList.length === 1 &&
-                activeList[0].deviceId === myDeviceIdRef.current
+                (!oppStillHere || (activeList.length === 1 && activeList[0].deviceId === myDeviceIdRef.current))
               ) {
                 arenaIncomingRef.current?.onOpponentLeft?.();
               }
@@ -1115,6 +1128,18 @@ export const BattleGame = ({
           arenaIncomingRef.current?.onKo?.(payload);
         })
         .on('broadcast', { event: 'game-start' }, ({ payload }) => {
+          // 僅允許在大廳準備中的本局成員啟動；已結算或正在他場對戰者全面隔離
+          if (viewRef.current !== 'lobby' || arenaSettledRef.current) return;
+          if (
+            payload?.gameMode === 'word-arena' &&
+            payload?.guestDeviceId &&
+            payload.guestDeviceId !== myDeviceIdRef.current &&
+            payload.hostDeviceId !== myDeviceIdRef.current
+          ) {
+            return;
+          }
+          arenaMatchIdRef.current = payload?.matchId || '';
+          arenaOpponentDeviceIdRef.current = payload?.hostDeviceId || '';
           if (payload?.selectedUnits && payload.selectedUnits.length > 0) {
             battleUnitsRef.current = payload.selectedUnits;
           }
@@ -1273,6 +1298,16 @@ export const BattleGame = ({
     }
 
     if (channelRef.current) {
+      const nextMatchId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `arena-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const opp = players.find(p => p.deviceId !== myDeviceIdRef.current);
+      arenaSettledRef.current = false;
+      arenaMatchIdRef.current = nextMatchId;
+      arenaOpponentDeviceIdRef.current = opp?.deviceId || '';
+      if (opp?.name) arenaOpponentNameRef.current = opp.name;
+
       await channelRef.current.track({
         deviceId: myDeviceIdRef.current,
         name: playerName.trim(),
@@ -1290,7 +1325,10 @@ export const BattleGame = ({
         payload: {
           selectedUnits: battleUnitsRef.current,
           gameMode: gameMode,
-          hostFighterId: myArenaFighterId
+          hostFighterId: myArenaFighterId,
+          matchId: nextMatchId,
+          hostDeviceId: myDeviceIdRef.current,
+          guestDeviceId: opp?.deviceId || ''
         }
       });
       startGame(gameMode);
@@ -1343,6 +1381,8 @@ export const BattleGame = ({
     isDeadRef.current = false;
     setHideDeadModal(false);
     arenaSettledRef.current = false;
+    arenaMatchIdRef.current = '';
+    arenaOpponentDeviceIdRef.current = '';
     setActiveRaid(null);
     raidQueueRef.current = [];
     isProcessingRaidRef.current = false;
@@ -2526,7 +2566,10 @@ export const BattleGame = ({
           settings={{ ...settings, selectedUnits: battleUnitsRef.current }}
           onlineSession={{
             channel: channelRef.current,
+            isHost,
+            matchId: arenaMatchIdRef.current,
             myDeviceId: myDeviceIdRef.current,
+            opponentDeviceId: arenaOpponentDeviceIdRef.current || opponent?.deviceId || '',
             myName: playerName.trim() || 'P1',
             opponentName: opponent?.name || arenaOpponentNameRef.current || 'Rival',
             myFighterId: myArenaFighterId,
@@ -2536,6 +2579,10 @@ export const BattleGame = ({
               if (arenaSettledRef.current) return;
               arenaSettledRef.current = true;
               hasAwardedBattleCoinsRef.current = true;
+              if (outcome === 'void') {
+                detachBattleChannelOnly();
+                return;
+              }
               const didWin = outcome === 'win' || outcome === true;
               if (didWin) {
                 const book = battleUnitsRef.current[0]?.split('-')[0] || '1';
@@ -2544,9 +2591,8 @@ export const BattleGame = ({
               } else if (isLoggedIn && addCoins) {
                 addCoins(5);
               }
-              try {
-                channelRef.current?.untrack();
-              } catch {}
+              // 結算後立刻徹底斷開房間訂閱，讓結算畫面純本地停留且與下一批進入同房的玩家 100% 隔離
+              detachBattleChannelOnly();
             },
             onLeave: handleLeaveRoom,
           }}
