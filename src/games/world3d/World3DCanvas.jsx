@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   createEnvironmentLighting,
-  applyDayNightTheme,
+  applySeasonTheme,
+  createSeasonalParticles3D,
   buildTerrainAndScenery,
   buildLandmarkBuilding,
   buildNpcAndTrigger,
@@ -25,6 +26,9 @@ import {
   updateTagCountdownSprite,
   applyAvatarProtectionOpacity
 } from './tagVisuals3D';
+
+const IS_TOUCH_DEVICE =
+  typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
 const toExitSpawn = (b) => ({
   x: b.exitSpawnPoint[0],
@@ -50,6 +54,7 @@ export const World3DCanvas = ({
   visitingTeacherId = 'mario',
   hasMetTeacherToday,
   isDark,
+  season = 'summer',
   cameraMode = 'third',
   isDialogueOpen = false,
   activeLocationId = null,
@@ -90,7 +95,7 @@ export const World3DCanvas = ({
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
   const [nearestAction, setNearestAction] = useState(null); // { type: 'npc'|'enter'|'exit'|'seat', id, label }
-  const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  const isTouchDevice = IS_TOUCH_DEVICE;
   const labelElRefs = useRef({});
   const lastLabelSigRef = useRef('');
   const lastNearestSigRef = useRef('');
@@ -137,8 +142,12 @@ export const World3DCanvas = ({
   };
 
   const envRefsRef = useRef(null);
+  const sceneRef = useRef(null);
+  const seasonalParticlesRef = useRef(null);
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const seasonRef = useRef(season);
+  seasonRef.current = season;
 
   const initialX = spawnOverride?.x ?? worldManifest.spawnPoint[0];
   const initialZ = spawnOverride?.z ?? worldManifest.spawnPoint[1];
@@ -190,12 +199,22 @@ export const World3DCanvas = ({
     }
   }, [seatDeniedSignal]);
 
-  // Day/Night reactive lighting
+  // Day/Night & Seasonal reactive lighting + 3D falling sprites
   useEffect(() => {
+    const activeTownSeason = worldManifest.worldId === 'wutai' ? season : 'summer';
     if (envRefsRef.current) {
-      applyDayNightTheme(envRefsRef.current, isDark);
+      applySeasonTheme(envRefsRef.current, activeTownSeason, isDark);
     }
-  }, [isDark]);
+    if (sceneRef.current && worldManifest.worldId === 'wutai') {
+      if (seasonalParticlesRef.current && seasonalParticlesRef.current.season !== season) {
+        seasonalParticlesRef.current.dispose();
+        seasonalParticlesRef.current = null;
+      }
+      if (!seasonalParticlesRef.current && season !== 'summer') {
+        seasonalParticlesRef.current = createSeasonalParticles3D(sceneRef.current, season, isTouchDevice);
+      }
+    }
+  }, [isDark, season, worldManifest.worldId, isTouchDevice]);
 
   // Swap local player paper-doll mesh when avatarOutfit changes
   useEffect(() => {
@@ -389,6 +408,7 @@ export const World3DCanvas = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
+    sceneRef.current = scene;
     const camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 180);
 
     const renderer = new THREE.WebGLRenderer({
@@ -467,6 +487,11 @@ export const World3DCanvas = ({
       // Pure client-side roaming villagers & cats/dogs (no nameplates, no dialogue, zero network)
       ambientCtx = buildRoamingAmbientNpcs();
       scene.add(ambientCtx.group);
+
+      if (worldManifest.worldId === 'wutai') {
+        applySeasonTheme(envRefs, seasonRef.current, isDarkRef.current);
+        seasonalParticlesRef.current = createSeasonalParticles3D(scene, seasonRef.current, isTouchDevice);
+      }
     }
 
     // Player Avatar (Paper-Doll 3D Engine) + Overhead Markers
@@ -1432,6 +1457,10 @@ export const World3DCanvas = ({
       camera.position.copy(currentCamPos);
       camera.lookAt(currentLookAt);
 
+      if (seasonalParticlesRef.current && worldManifest.worldId === 'wutai') {
+        seasonalParticlesRef.current.update(dt, tSec, isTagActive);
+      }
+
       renderer.render(scene, camera);
 
       // 4. Projected 2D screen badges (~20Hz)
@@ -1598,6 +1627,11 @@ export const World3DCanvas = ({
       localCountdownSprite.tex.dispose();
       localCountdownSprite.mat.dispose();
       sydneyCtx?.dispose?.();
+      if (seasonalParticlesRef.current) {
+        seasonalParticlesRef.current.dispose();
+        seasonalParticlesRef.current = null;
+      }
+      sceneRef.current = null;
       disposeObject3D(scene);
       renderer.dispose();
       if (domEl.parentNode === container) {

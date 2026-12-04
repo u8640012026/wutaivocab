@@ -34,6 +34,13 @@ import { groupInventoryItems } from '../../utils/inventoryHelper';
 import { TagQuizModal } from './TagQuizModal';
 import { TagNpcController } from './tagNpcEngine';
 import {
+  useTownSeason,
+  SEASON_META,
+  VALID_SEASON_OVERRIDES,
+  CONCRETE_SEASONS,
+  saveGlobalTownSeason
+} from '../../services/townSeasonService';
+import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
@@ -163,6 +170,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const [selectedQuestTemplateId, setSelectedQuestTemplateId] = useState(CLASS_QUEST_TEMPLATES[0].id);
   const [questWithAllowance, setQuestWithAllowance] = useState(true);
   const [teacherBuildProp, setTeacherBuildProp] = useState(null);
+  const [seasonControlScope, setSeasonControlScope] = useState('global');
 
   const [activeSceneId, setActiveSceneId] = useState(() => {
     const urlScene = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('scene') : null;
@@ -310,6 +318,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     myQuestStatus,
     lockClass,
     lectureMode,
+    globalSeasonOverride,
     seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
@@ -352,7 +361,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     removeFurniture,
     kickPlayer,
     toggleClassLock,
-    toggleLectureMode
+    toggleLectureMode,
+    setGlobalSeasonOverride
   } = useTownMultiplayer({
     studentId: currentStudent?.student_id || '999999',
     displayName,
@@ -368,6 +378,13 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     onActionRejected: handleActionRejected
   });
   confirmQuestAckRef.current = confirmQuestAckReceived;
+
+  const {
+    globalOverride: townGlobalSeason,
+    localPreview: townLocalPreview,
+    effectiveSeason: townEffectiveSeason,
+    setLocalPreview: setTownLocalPreview
+  } = useTownSeason(globalSeasonOverride);
 
   // Ensure direct indoor entry (e.g. from 2D Home -> 3D Home) syncs server sceneId on WS connect
   useEffect(() => {
@@ -717,16 +734,16 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       const dt = Math.min(0.2, Math.max(0.02, (now - lastTickAt) / 1000));
       lastTickAt = now;
       const d = npcLoopDataRef.current;
-      const outdoorPlayers = [];
+      const realTagPlayers = [];
       for (const p of d.remoteRealPlayers || []) {
-        if (p?.inTag && (p.sceneId || 'wutai') === 'wutai') {
-          outdoorPlayers.push(p);
+        if (p?.inTag) {
+          realTagPlayers.push(p);
         }
       }
-      if ((d.activeSceneId || 'wutai') === 'wutai' && d.selfPlayerId) {
-        outdoorPlayers.push({
+      if (d.selfPlayerId) {
+        realTagPlayers.push({
           id: d.selfPlayerId,
-          sceneId: 'wutai',
+          sceneId: localPosRef.current.sceneId || d.activeSceneId || 'wutai',
           x: localPosRef.current.x,
           z: localPosRef.current.z,
           inTag: true,
@@ -737,7 +754,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         dt,
         now,
         tagState: d.tagState,
-        outdoorPlayers
+        realTagPlayers
       });
       if (next.length > 0) {
         setLocalTagNpcs(next);
@@ -954,6 +971,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         visitingTeacherId={teacherInfo.teacherKey}
         hasMetTeacherToday={hasMetTeacherToday}
         isDark={isDark}
+        season={townEffectiveSeason}
         cameraMode={cameraMode}
         isDialogueOpen={Boolean(activeDialogueLocation) || showTagQuizModal}
         activeLocationId={activeDialogueLocation?.id || null}
@@ -1804,6 +1822,102 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
               {isSim30Active ? (isZh ? '🧪 關閉 30 人模擬' : '🧪 Stop 30-Bot Sim') : (isZh ? '🧪 模擬 30 人測試' : '🧪 Simulate 30 Students')}
             </button>
           </div>
+
+          {isSuperuser && (
+            <div className="space-y-1.5 pt-2 border-t border-white/10">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                <span className="text-sky-300">
+                  {isZh ? '🌦️ 四季風格（980000 專屬）' : '🌦️ Seasons (980000)'}
+                </span>
+                <div className="flex items-center gap-1 bg-white/10 rounded-lg p-0.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setSeasonControlScope('global')}
+                    className={`px-1.5 py-0.5 rounded font-black cursor-pointer ${
+                      seasonControlScope === 'global' ? 'bg-sky-500 text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    {isZh ? '全校' : 'All'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSeasonControlScope('local')}
+                    className={`px-1.5 py-0.5 rounded font-black cursor-pointer ${
+                      seasonControlScope === 'local' ? 'bg-violet-500 text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    {isZh ? '預覽' : 'Local'}
+                  </button>
+                </div>
+              </div>
+              {seasonControlScope === 'global' ? (
+                <div className="grid grid-cols-5 gap-1">
+                  {VALID_SEASON_OVERRIDES.map((mode) => {
+                    const meta = SEASON_META[mode];
+                    const active = townGlobalSeason === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={async () => {
+                          const sent = wsStatus === 'connected' && setGlobalSeasonOverride(mode);
+                          if (!sent) await saveGlobalTownSeason(mode);
+                          setChalkToast(
+                            isZh
+                              ? `已切換全校季節為「${meta.icon} ${meta.zh}」`
+                              : `Global season: ${meta.en}`
+                          );
+                          setTimeout(() => setChalkToast(null), 2400);
+                        }}
+                        className={`py-1 px-1 rounded-lg text-[10px] font-black border text-center cursor-pointer transition-all ${
+                          active
+                            ? 'bg-sky-500 border-sky-200 text-white'
+                            : 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-200'
+                        }`}
+                      >
+                        <div>{meta.icon}</div>
+                        <div className="truncate">{isZh ? meta.shortZh : meta.shortEn}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-5 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTownLocalPreview(null)}
+                    className={`py-1 px-1 rounded-lg text-[10px] font-black border text-center cursor-pointer ${
+                      !townLocalPreview
+                        ? 'bg-emerald-600 border-emerald-200 text-white'
+                        : 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-200'
+                    }`}
+                  >
+                    <div>🌐</div>
+                    <div className="truncate">{isZh ? '跟隨' : 'Sync'}</div>
+                  </button>
+                  {CONCRETE_SEASONS.map((s) => {
+                    const meta = SEASON_META[s];
+                    const active = townLocalPreview === s;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setTownLocalPreview(s)}
+                        className={`py-1 px-1 rounded-lg text-[10px] font-black border text-center cursor-pointer ${
+                          active
+                            ? 'bg-violet-600 border-violet-200 text-white'
+                            : 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-200'
+                        }`}
+                      >
+                        <div>{meta.icon}</div>
+                        <div className="truncate">{isZh ? meta.shortZh : meta.shortEn}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 4. Live Roster & Kick */}
           <div className="space-y-1 pt-1 border-t border-white/10">

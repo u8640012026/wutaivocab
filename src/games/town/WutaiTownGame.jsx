@@ -3,10 +3,10 @@ import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useStudent } from '../../context/StudentContext';
 import {
-  TOWN_LOCATIONS,
-  TOWN_MAP_PANORAMA_IMG,
-  TOWN_MAP_PANORAMA_NIGHT_IMG
+  TOWN_LOCATIONS
 } from './townData';
+import { useTownSeason, SEASON_META } from '../../services/townSeasonService';
+import { Town2DSeasonalParticles } from './Town2DSeasonalParticles';
 import { useTownEconomy } from './useTownEconomy';
 import { DialogueEngine } from './DialogueEngine';
 import { HomeScene } from './HomeScene';
@@ -22,6 +22,8 @@ import {
 export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
   const { lang } = useI18n();
   const { isDark, toggleTheme, isAuto } = useTheme();
+  const { effectiveSeason } = useTownSeason();
+  const seasonMeta = SEASON_META[effectiveSeason] || SEASON_META.summer;
   const {
     currentStudent,
     coins,
@@ -94,8 +96,8 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
   // ── 預先快取小鎮各場景與 NPC WebP 圖片 (瀏覽器背景閒置預載，秒開零等待) ──
   useEffect(() => {
     const preloadList = [
-      TOWN_MAP_PANORAMA_IMG,
-      TOWN_MAP_PANORAMA_NIGHT_IMG,
+      seasonMeta.panoramaDay,
+      seasonMeta.panoramaNight,
       ...TOWN_LOCATIONS.flatMap(loc => [loc.bgImage, loc.bgImageNight, loc.npcPortrait].filter(Boolean)),
       '/assets/town/bg_home.webp',
       '/assets/town/bg_home_night.webp',
@@ -117,7 +119,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
         setTimeout(runPreload, 300);
       }
     }
-  }, []);
+  }, [seasonMeta.panoramaDay, seasonMeta.panoramaNight]);
 
   const handleToggleTownBgm = (e) => {
     if (e) e.stopPropagation();
@@ -160,7 +162,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
         
         {/* ☀️ 白晝版小鎮全景地圖 */}
         <img
-          src={TOWN_MAP_PANORAMA_IMG}
+          src={seasonMeta.panoramaDay}
           alt="霧臺小鎮白晝全景大地圖"
           className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none filter brightness-[0.98] contrast-[1.02] transition-opacity duration-1000 ${
             isDark ? 'opacity-0' : 'opacity-100'
@@ -168,12 +170,15 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
         />
         {/* 🌙 星月夜景版小鎮全景地圖 (暖黃提燈、石板屋窗火、星月銀河) */}
         <img
-          src={TOWN_MAP_PANORAMA_NIGHT_IMG}
+          src={seasonMeta.panoramaNight}
           alt="霧臺小鎮夜間全景大地圖"
           className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none filter brightness-[1.02] contrast-[1.05] transition-opacity duration-1000 ${
             isDark ? 'opacity-100' : 'opacity-0'
           }`}
         />
+
+        {/* 🌸🍁❄️ 遠方空景極克制微飄動態（櫻瓣／秋葉／結晶雪花） */}
+        <Town2DSeasonalParticles season={effectiveSeason} isDark={isDark} />
 
         {/* ── 頂部懸浮超輕薄毛玻璃導航橫幅 (Floating Top Glass HUD) ── */}
         <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-3 sm:left-3 sm:right-3 z-30 px-2 sm:px-5 py-1.5 sm:py-2.5 rounded-xl sm:rounded-2xl bg-slate-950/60 backdrop-blur-md border border-white/20 text-white flex items-center justify-between gap-1.5 sm:gap-3 shadow-lg pointer-events-none">

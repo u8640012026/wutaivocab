@@ -56,6 +56,34 @@ function resolveOutdoorNpcCollisions(nx, nz) {
   return [rx, rz];
 }
 
+const INDOOR_DOORS = {
+  wutai_school_indoor: {
+    sceneId: 'wutai_school_indoor',
+    outdoor: [0, -6.2],
+    spawn: [0, 7.2],
+    exit: [0, 8.45],
+    maxX: 9.0,
+    minZ: -7.8,
+    maxZ: 8.45
+  },
+  wutai_home_indoor: {
+    sceneId: 'wutai_home_indoor',
+    outdoor: [-10.4, 15.8],
+    spawn: [0, 7.25],
+    exit: [0, 8.45],
+    maxX: 10.0,
+    minZ: -7.8,
+    maxZ: 8.45
+  }
+};
+
+function resolveIndoorNpcBounds(sceneId, nx, nz) {
+  const door = INDOOR_DOORS[sceneId] || INDOOR_DOORS.wutai_school_indoor;
+  const rx = Math.max(-door.maxX, Math.min(door.maxX, Number.isFinite(nx) ? nx : 0));
+  const rz = Math.max(door.minZ, Math.min(door.maxZ, Number.isFinite(nz) ? nz : 6));
+  return [rx, rz];
+}
+
 function createInitialBrain(index, now) {
   const initialProp = NPC_PROP_POOL[(index + Math.floor(Math.random() * NPC_PROP_POOL.length)) % NPC_PROP_POOL.length];
   return {
@@ -68,7 +96,8 @@ function createInitialBrain(index, now) {
     stuckTimer: 0,
     lastCheckX: 0,
     lastCheckZ: 0,
-    escapeTurnDir: index % 2 === 0 ? 1 : -1
+    escapeTurnDir: index % 2 === 0 ? 1 : -1,
+    doorCooldownUntil: 0
   };
 }
 
@@ -101,10 +130,13 @@ export class TagNpcController {
         brain.lastCheckZ = clone.z || 8;
         this.brains.set(sn.id, brain);
       } else {
-        // Keep authoritative protection timestamps & variant synced
+        // Keep authoritative protection timestamps, variant & sceneId synced
         cur.displayName = sn.displayName || cur.displayName;
         cur.npcVariant = sn.npcVariant || cur.npcVariant;
         cur.tagProtectedUntil = Number(sn.tagProtectedUntil) || 0;
+        if (sn.sceneId && (sn.sceneId === 'wutai' || INDOOR_DOORS[sn.sceneId])) {
+          cur.sceneId = sn.sceneId;
+        }
       }
     });
     for (const key of this.npcs.keys()) {
@@ -115,30 +147,61 @@ export class TagNpcController {
     }
   }
 
-  step({ dt, now = Date.now(), tagState = null, outdoorPlayers = [] }) {
+  step({ dt, now = Date.now(), tagState = null, realTagPlayers = null, outdoorPlayers = [] }) {
     const safeDt = Math.min(0.25, Math.max(0.01, dt));
     const list = Array.from(this.npcs.values());
     if (list.length === 0) return [];
 
-    const allParticipants = [
-      ...outdoorPlayers.filter((p) => p && p.sceneId === 'wutai'),
-      ...list.map((n) => ({
-        id: n.id,
-        sceneId: 'wutai',
-        x: n.x,
-        z: n.z,
-        tagProtectedUntil: n.tagProtectedUntil
-      }))
+    const realList = (Array.isArray(realTagPlayers) ? realTagPlayers : outdoorPlayers || []).filter(
+      (p) => p && !String(p.id || '').startsWith('tag_npc_')
+    );
+    const ghostId = tagState?.phase === 'playing' ? String(tagState.ghostId || '') : '';
+    const realRunners = realList.filter((p) => p.id !== ghostId);
+    const outdoorRealRunners = realRunners.filter((p) => (p.sceneId || 'wutai') === 'wutai');
+    const indoorRealRunners = realRunners.filter((p) => Boolean(INDOOR_DOORS[p.sceneId]));
+    const npcStreakMs = tagState?.npcGhostStreakStartAt > 0 ? Math.max(0, now - tagState.npcGhostStreakStartAt) : 0;
+    const shouldHuntIndoors =
+      indoorRealRunners.length > 0 && (outdoorRealRunners.length === 0 || npcStreakMs >= 60000);
+
+    const allOutdoorParticipants = [
+      ...realList.filter((p) => (p.sceneId || 'wutai') === 'wutai'),
+      ...list
+        .filter((n) => (n.sceneId || 'wutai') === 'wutai')
+        .map((n) => ({
+          id: n.id,
+          sceneId: 'wutai',
+          x: n.x,
+          z: n.z,
+          tagProtectedUntil: n.tagProtectedUntil
+        }))
     ];
 
     const ghostParticipant =
       tagState?.phase === 'playing' && tagState.ghostId
-        ? allParticipants.find((p) => p.id === tagState.ghostId) || null
+        ? [
+            ...realList,
+            ...list.map((n) => ({
+              id: n.id,
+              sceneId: n.sceneId || 'wutai',
+              x: n.x,
+              z: n.z,
+              tagProtectedUntil: n.tagProtectedUntil
+            }))
+          ].find((p) => p.id === tagState.ghostId) || null
         : null;
+
+    const isCatchable = (cand) => {
+      if ((Number(cand.tagProtectedUntil) || 0) > now) return false;
+      if (cand.id === tagState?.lastOldGhostId && (Number(tagState?.oldGhostProtectedUntil) || 0) > now) {
+        return false;
+      }
+      return true;
+    };
 
     for (const npc of list) {
       const brain = this.brains.get(npc.id) || createInitialBrain(0, now);
       this.brains.set(npc.id, brain);
+      if (!npc.sceneId) npc.sceneId = 'wutai';
 
       if (now >= brain.nextPropSwitchAt) {
         brain.propType = NPC_PROP_POOL[Math.floor(Math.random() * NPC_PROP_POOL.length)];
@@ -172,48 +235,111 @@ export class TagNpcController {
         ghostActiveSec,
         hasSpeedBoost: npc.tagSpeedBoost
       });
-      const speed = 7.0 * mult;
+      const isNpcIndoor = Boolean(INDOOR_DOORS[npc.sceneId]);
+      const speed = (isNpcIndoor ? 5.0 : 7.0) * mult;
 
       let dirX = 0;
       let dirZ = 0;
       let shouldMove = true;
 
-      if (isGhost) {
+      if (isNpcIndoor) {
+        // Inside school or home: only Ghost actively hunting room runners stays; otherwise exit to town
+        npc.tagDisguise = null;
+        brain.standStillSec = 0;
+        brain.hideUntil = 0;
+        const door = INDOOR_DOORS[npc.sceneId];
+        const roomRunners = realRunners.filter((p) => p.sceneId === npc.sceneId);
+
+        if (isGhost && roomRunners.length > 0) {
+          let target = null;
+          let bestDist = Infinity;
+          for (const cand of roomRunners) {
+            if (!isCatchable(cand)) continue;
+            const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
+            if (d < bestDist) {
+              bestDist = d;
+              target = cand;
+            }
+          }
+          if (!target) target = roomRunners[0];
+          dirX = target.x - npc.x;
+          dirZ = target.z - npc.z;
+        } else {
+          const distExit = Math.hypot(door.exit[0] - npc.x, door.exit[1] - npc.z);
+          if (distExit <= 1.75 && now >= brain.doorCooldownUntil) {
+            npc.sceneId = 'wutai';
+            npc.x = door.outdoor[0];
+            npc.z = door.outdoor[1];
+            npc.yaw = 0;
+            brain.doorCooldownUntil = now + 4000;
+            continue;
+          }
+          dirX = door.exit[0] - npc.x;
+          dirZ = door.exit[1] - npc.z;
+        }
+      } else if (isGhost) {
         npc.tagDisguise = null;
         brain.standStillSec = 0;
         brain.hideUntil = 0;
 
-        // Target nearest unprotected outdoor runner (player or sibling NPC)
-        let nearest = null;
-        let nearestDist = Infinity;
-        for (const cand of allParticipants) {
-          if (cand.id === npc.id) continue;
-          if ((Number(cand.tagProtectedUntil) || 0) > now) continue;
-          if (cand.id === tagState?.lastOldGhostId && (Number(tagState?.oldGhostProtectedUntil) || 0) > now) {
-            continue;
-          }
-          const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
-          if (d < nearestDist) {
-            nearestDist = d;
-            nearest = cand;
+        // If all real runners hide indoors OR NPC Ghost streak >= 60s, enter occupied building door!
+        let doorTarget = null;
+        if (shouldHuntIndoors) {
+          let bestDoorDist = Infinity;
+          for (const ir of indoorRealRunners) {
+            const candidateDoor = INDOOR_DOORS[ir.sceneId];
+            if (!candidateDoor) continue;
+            const d = Math.hypot(candidateDoor.outdoor[0] - npc.x, candidateDoor.outdoor[1] - npc.z);
+            if (d < bestDoorDist) {
+              bestDoorDist = d;
+              doorTarget = candidateDoor;
+            }
           }
         }
 
-        if (nearest) {
-          dirX = nearest.x - npc.x;
-          dirZ = nearest.z - npc.z;
-        } else {
-          const wp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
-          if (Math.hypot(wp[0] - npc.x, wp[1] - npc.z) < 2.2) {
-            brain.waypointIdx = (brain.waypointIdx + 1) % OUTDOOR_WAYPOINTS.length;
+        if (doorTarget) {
+          const dDoor = Math.hypot(doorTarget.outdoor[0] - npc.x, doorTarget.outdoor[1] - npc.z);
+          if (dDoor <= 1.85 && now >= brain.doorCooldownUntil) {
+            npc.sceneId = doorTarget.sceneId;
+            npc.x = doorTarget.spawn[0];
+            npc.z = doorTarget.spawn[1];
+            npc.yaw = Math.PI;
+            npc.tagDisguise = null;
+            brain.doorCooldownUntil = now + 4000;
+            continue;
           }
-          const nextWp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
-          dirX = nextWp[0] - npc.x;
-          dirZ = nextWp[1] - npc.z;
+          dirX = doorTarget.outdoor[0] - npc.x;
+          dirZ = doorTarget.outdoor[1] - npc.z;
+        } else {
+          let nearest = null;
+          let nearestDist = Infinity;
+          for (const cand of allOutdoorParticipants) {
+            if (cand.id === npc.id) continue;
+            if (!isCatchable(cand)) continue;
+            const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
+            if (d < nearestDist) {
+              nearestDist = d;
+              nearest = cand;
+            }
+          }
+
+          if (nearest) {
+            dirX = nearest.x - npc.x;
+            dirZ = nearest.z - npc.z;
+          } else {
+            const wp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
+            if (Math.hypot(wp[0] - npc.x, wp[1] - npc.z) < 2.2) {
+              brain.waypointIdx = (brain.waypointIdx + 1) % OUTDOOR_WAYPOINTS.length;
+            }
+            const nextWp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
+            dirX = nextWp[0] - npc.x;
+            dirZ = nextWp[1] - npc.z;
+          }
         }
       } else {
-        // Runner behavior: evade ghost, wander roads, or hide in place with disguise prop
-        const ghostDist = ghostParticipant && ghostParticipant.id !== npc.id
+        // Runner behavior: stay outdoors, evade outdoor ghost, wander roads, or hide in place with disguise prop
+        const ghostSameScene = ghostParticipant && ghostParticipant.id !== npc.id && (ghostParticipant.sceneId || 'wutai') === 'wutai';
+        const ghostDist = ghostSameScene
           ? Math.hypot(ghostParticipant.x - npc.x, ghostParticipant.z - npc.z)
           : 999;
 
@@ -251,7 +377,7 @@ export class TagNpcController {
           wx /= wLen;
           wz /= wLen;
 
-          if (ghostParticipant && ghostDist < 17) {
+          if (ghostSameScene && ghostDist < 17) {
             let fx = npc.x - ghostParticipant.x;
             let fz = npc.z - ghostParticipant.z;
             const fLen = Math.hypot(fx, fz) || 1;
@@ -273,8 +399,7 @@ export class TagNpcController {
           let vx = dirX / len;
           let vz = dirZ / len;
 
-          // Obstacle anti-stuck slide steer
-          if (brain.stuckTimer > 0.35) {
+          if (!isNpcIndoor && brain.stuckTimer > 0.35) {
             const ang = brain.escapeTurnDir * 1.15;
             const cos = Math.cos(ang);
             const sin = Math.sin(ang);
@@ -284,12 +409,11 @@ export class TagNpcController {
             vz = rz;
           }
 
-          const [nx, nz] = resolveOutdoorNpcCollisions(
-            npc.x + vx * speed * safeDt,
-            npc.z + vz * speed * safeDt
-          );
+          const [nx, nz] = isNpcIndoor
+            ? resolveIndoorNpcBounds(npc.sceneId, npc.x + vx * speed * safeDt, npc.z + vz * speed * safeDt)
+            : resolveOutdoorNpcCollisions(npc.x + vx * speed * safeDt, npc.z + vz * speed * safeDt);
           const moved = Math.hypot(nx - npc.x, nz - npc.z);
-          if (moved < speed * safeDt * 0.28) {
+          if (!isNpcIndoor && moved < speed * safeDt * 0.28) {
             brain.stuckTimer += safeDt;
             if (brain.stuckTimer > 1.4) {
               brain.escapeTurnDir *= -1;
@@ -312,7 +436,7 @@ export class TagNpcController {
       displayName: n.displayName,
       isTagNpc: true,
       npcVariant: n.npcVariant,
-      sceneId: 'wutai',
+      sceneId: n.sceneId || 'wutai',
       x: Number(n.x.toFixed(2)),
       z: Number(n.z.toFixed(2)),
       yaw: Number((n.yaw || 0).toFixed(2)),

@@ -70,6 +70,7 @@ export function useTownMultiplayer({
   const [tagCaughtEvent, setTagCaughtEvent] = useState(null);
   const [localTagNpcs, setLocalTagNpcs] = useState([]);
   const [remoteTagNpcs, setRemoteTagNpcs] = useState([]);
+  const [globalSeasonOverride, setGlobalSeasonOverrideState] = useState('auto');
 
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
@@ -132,7 +133,9 @@ export function useTownMultiplayer({
     });
     activeTagNpcs.forEach((n) => {
       if (tagState?.phase === 'playing' && n.id === tagState.ghostId) return;
-      counts.outdoor += 1;
+      if (n.sceneId === 'wutai_school_indoor') counts.school += 1;
+      else if (n.sceneId === 'wutai_home_indoor') counts.home += 1;
+      else counts.outdoor += 1;
     });
     return counts;
   })();
@@ -213,6 +216,7 @@ export function useTownMultiplayer({
           setMyQuestStatus(msg.self?.questStatus || 'none');
           setLockClass(msg.lockClass || null);
           setLectureMode(Boolean(msg.lectureMode));
+          if (msg.seasonOverride) setGlobalSeasonOverrideState(msg.seasonOverride);
           setInTagMode(Boolean(msg.self?.inTag));
           if (msg.tagState) {
             setTagState(msg.tagState);
@@ -411,6 +415,8 @@ export function useTownMultiplayer({
           setLockClass(msg.lockClass || null);
         } else if (msg.type === 'lecture_mode_updated') {
           setLectureMode(Boolean(msg.lectureMode));
+        } else if (msg.type === 'season_updated') {
+          if (msg.seasonOverride) setGlobalSeasonOverrideState(msg.seasonOverride);
         } else if (msg.type === 'idle_kicked') {
           setWsStatus('rejected');
           setRejectionReason('idle_timeout');
@@ -872,6 +878,19 @@ export function useTownMultiplayer({
     }
   }, [sendPacket, wsUrl]);
 
+  const setGlobalSeasonOverride = useCallback((seasonOverride) => {
+    const clean = String(seasonOverride || 'auto');
+    const sent = sendPacket({ type: 'admin_set_season', seasonOverride: clean });
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return false;
+      }
+      setGlobalSeasonOverrideState(clean);
+    }
+    return true;
+  }, [sendPacket, wsUrl]);
+
   return {
     isWorkerEnabled: Boolean(wsUrl),
     wsStatus,
@@ -886,6 +905,7 @@ export function useTownMultiplayer({
     myQuestStatus,
     lockClass,
     lectureMode,
+    globalSeasonOverride,
     seatDeniedSignal,
     isSim30Active,
     setIsSim30Active,
@@ -929,6 +949,7 @@ export function useTownMultiplayer({
     removeFurniture,
     kickPlayer,
     toggleClassLock,
-    toggleLectureMode
+    toggleLectureMode,
+    setGlobalSeasonOverride
   };
 }

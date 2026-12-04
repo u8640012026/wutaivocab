@@ -29,6 +29,8 @@ const TAG_RECONNECT_GRACE_MS = 15000;
 const TAG_CATCH_RADIUS = 1.85;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
+const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor']);
+const VALID_TOWN_SEASONS = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
 const ALLOWED_FURNITURE = new Set(['plant', 'lantern', 'trophy', 'easel', 'bench', 'apple_crate']);
 const finiteCoord = (val, fallback) => {
   const n = Number(val);
@@ -596,7 +598,12 @@ export default {
       return Response.json({ ok: true, service: 'wutai-town-do' }, { headers: corsHeaders(origin) });
     }
 
-    if (url.pathname === '/ws/town' || url.pathname === '/api/town-queue' || url.pathname === '/api/teacher-auth') {
+    if (
+      url.pathname === '/ws/town' ||
+      url.pathname === '/api/town-queue' ||
+      url.pathname === '/api/teacher-auth' ||
+      url.pathname === '/api/town-season'
+    ) {
       const id = env.WUTAI_TOWN_ROOM.idFromName('wutai-main-town');
       const stub = env.WUTAI_TOWN_ROOM.get(id);
       const resp = await stub.fetch(request);
@@ -804,6 +811,11 @@ export class WutaiTownRoom extends DurableObject {
     return row?.value || null;
   }
 
+  _getTownSeason() {
+    const val = String(this._getConfig('town_season') || 'auto').trim().toLowerCase();
+    return VALID_TOWN_SEASONS.has(val) ? val : 'auto';
+  }
+
   _getQuestReceiptForStudent(questId, studentId) {
     if (!questId || !studentId) return { status: 'none', paymentMethod: 'coins', buyOpId: '', targetItemId: '', settledToCloud: 0, settlementJson: '' };
     const row = this.ctx.storage.sql.exec(
@@ -857,7 +869,8 @@ export class WutaiTownRoom extends DurableObject {
       disconnectedGhost: null,
       npcOwnerId: '',
       npcOwnerName: '',
-      npcs: []
+      npcs: [],
+      npcGhostStreakStartAt: 0
     };
   }
 
@@ -1099,6 +1112,10 @@ export class WutaiTownRoom extends DurableObject {
       ? (2500 + Math.floor(Math.random() * 4000))
       : TAG_GHOST_QUIZ_MAX_MS;
 
+    const nextNpcStreakStartAt = caught.isNpc
+      ? (this._isNpcId(ghost.id) && state.npcGhostStreakStartAt > 0 ? state.npcGhostStreakStartAt : now)
+      : 0;
+
     const nextState = this._saveTagState({
       phase: 'playing',
       countdownEndsAt: 0,
@@ -1110,6 +1127,7 @@ export class WutaiTownRoom extends DurableObject {
       lastOldGhostId: ghost.id,
       oldGhostProtectedUntil: 0,
       disconnectedGhost: null,
+      npcGhostStreakStartAt: nextNpcStreakStartAt,
       ...npcSlice
     });
 
@@ -1214,6 +1232,7 @@ export class WutaiTownRoom extends DurableObject {
         lastOldGhostId: '',
         oldGhostProtectedUntil: 0,
         disconnectedGhost: null,
+        npcGhostStreakStartAt: this._isNpcId(chosen.id) ? state.countdownEndsAt : 0,
         ...npcSlice
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
@@ -1226,12 +1245,16 @@ export class WutaiTownRoom extends DurableObject {
 
     if (state.phase === 'playing' && state.ghostActiveSince === 0 && state.ghostQuizEndsAt > 0 && now >= state.ghostQuizEndsAt) {
       const { protectUntil, npcs } = this._grantOldGhostProtection(state, now);
+      const npcGhostStreakStartAt = this._isNpcId(state.ghostId)
+        ? (state.npcGhostStreakStartAt > 0 ? state.npcGhostStreakStartAt : now)
+        : 0;
       const nextState = this._saveTagState({
         ...state,
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
         ghostActiveSince: now,
         oldGhostProtectedUntil: protectUntil,
+        npcGhostStreakStartAt,
         ...(state.npcOwnerId ? { npcs } : {})
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
@@ -1723,6 +1746,40 @@ export class WutaiTownRoom extends DurableObject {
       );
     }
 
+    if (url.pathname === '/api/town-season') {
+      if (request.method === 'GET') {
+        return Response.json({ ok: true, seasonOverride: this._getTownSeason() });
+      }
+      if (request.method === 'POST') {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return Response.json({ ok: false, error: 'Bad request' }, { status: 400 });
+        }
+        const nextSeason = String(body?.seasonOverride || '').trim().toLowerCase();
+        if (!VALID_TOWN_SEASONS.has(nextSeason)) {
+          return Response.json({ ok: false, error: 'Invalid season mode' }, { status: 400 });
+        }
+        let isAuthorizedSuper = false;
+        if (body?.teacherToken && typeof body.teacherToken === 'string' && jwtSecret) {
+          const tok = await verifyTeacherToken(body.teacherToken, jwtSecret);
+          if (tok.valid && tok.isSuperuser) isAuthorizedSuper = true;
+        }
+        if (!isAuthorizedSuper && body?.rpcToken && typeof body.rpcToken === 'string') {
+          const sbCheck = await verifySupabaseTeacherRpcToken(this.env, body.rpcToken);
+          if (sbCheck.valid && sbCheck.tier === 'superuser') isAuthorizedSuper = true;
+        }
+        if (!isAuthorizedSuper) {
+          return Response.json({ ok: false, error: 'Superuser 980000 required' }, { status: 403 });
+        }
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO room_config (key, value) VALUES ('town_season', ?)", nextSeason);
+        this._broadcast({ type: 'season_updated', seasonOverride: nextSeason });
+        return Response.json({ ok: true, seasonOverride: nextSeason });
+      }
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+
     const rawQueryStudentId = String(url.searchParams.get('studentId') || '999999').slice(0, 12);
     const teacherToken = url.searchParams.get('teacherToken') || '';
     const townTicket = url.searchParams.get('townTicket') || '';
@@ -1992,6 +2049,7 @@ export class WutaiTownRoom extends DurableObject {
         : null,
       lockClass: this._getConfig('lock_class'),
       lectureMode: this._getConfig('lecture_mode') === '1',
+      seasonOverride: this._getTownSeason(),
       tagState,
       tagQuitBoard,
       myTagQuitCount
@@ -2386,16 +2444,21 @@ export class WutaiTownRoom extends DurableObject {
           state.phase === 'countdown' ||
           Boolean(state.disconnectedGhost) ||
           (isCurrentGhost && state.ghostActiveSince === 0);
+        const reqScene = String(patch.sceneId || existing.sceneId || 'wutai');
+        const safeScene = TAG_ALLOWED_SCENES.has(reqScene) ? reqScene : 'wutai';
+        const maxAbsX = safeScene === 'wutai' ? 44 : (safeScene === 'wutai_school_indoor' ? 9.5 : 10.5);
+        const minZ = safeScene === 'wutai' ? -44 : -8.2;
+        const maxZ = safeScene === 'wutai' ? 44 : 8.4;
         const reqDisguise = patch.tagDisguise ? String(patch.tagDisguise) : null;
         return {
           ...existing,
-          sceneId: 'wutai',
-          x: Math.max(-44, Math.min(44, finiteCoord(patch.x, existing.x))),
-          z: Math.max(-44, Math.min(44, finiteCoord(patch.z, existing.z))),
+          sceneId: safeScene,
+          x: Math.max(-maxAbsX, Math.min(maxAbsX, finiteCoord(patch.x, existing.x))),
+          z: Math.max(minZ, Math.min(maxZ, finiteCoord(patch.z, existing.z))),
           yaw: finiteCoord(patch.yaw, existing.yaw || 0),
           tagSpeedBoost: Boolean(patch.tagSpeedBoost),
           tagDisguise:
-            !isCurrentGhost && !isFreezeOrCountdown && reqDisguise && TAG_ALLOWED_DISGUISES.has(reqDisguise)
+            safeScene === 'wutai' && !isCurrentGhost && !isFreezeOrCountdown && reqDisguise && TAG_ALLOWED_DISGUISES.has(reqDisguise)
               ? reqDisguise
               : null
         };
@@ -3017,6 +3080,15 @@ export class WutaiTownRoom extends DurableObject {
     if (msg.type === 'admin_clear_queue' && (await this._assertLiveAdmin(ws, att, { requireSuperuser: true }))) {
       ws.serializeAttachment(att);
       this.ctx.storage.sql.exec('DELETE FROM waiting_queue');
+      return;
+    }
+
+    if (msg.type === 'admin_set_season' && (await this._assertLiveAdmin(ws, att, { requireSuperuser: true }))) {
+      ws.serializeAttachment(att);
+      const nextSeason = String(msg.seasonOverride || 'auto').trim().toLowerCase();
+      const safeSeason = VALID_TOWN_SEASONS.has(nextSeason) ? nextSeason : 'auto';
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO room_config (key, value) VALUES ('town_season', ?)", safeSeason);
+      this._broadcast({ type: 'season_updated', seasonOverride: safeSeason });
       return;
     }
 

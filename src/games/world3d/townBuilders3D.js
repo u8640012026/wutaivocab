@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SEASON_META } from '../../services/townSeasonService.js';
 import {
   getRukaiSlateWallTexture,
   getRukaiDiamondTrimTexture,
@@ -76,39 +77,162 @@ export function createEnvironmentLighting(scene, isDark) {
     sun,
     celestialOrb,
     stars,
+    isDark: Boolean(isDark),
+    season: 'summer',
     windowMats: [],
     lampLights: [],
     slateMats: [],
-    signMats: []
+    signMats: [],
+    groundMat: null,
+    mountainMats: [],
+    foliageMats: null,
+    roofSnowMeshes: []
   };
-  applyDayNightTheme(refs, isDark);
+  applySeasonTheme(refs, 'summer', isDark);
   return refs;
 }
 
-export function applyDayNightTheme(envRefs, isDark) {
+const SEASON_LIGHT_PALETTES = {
+  spring: {
+    dayBg: 0x93d5f6,
+    dayFog: 0xdbeafe,
+    dayFogDensity: 0.0074,
+    dayHemiSky: 0xe0f2fe,
+    dayHemiGround: 0x65a30d,
+    dayHemiInt: 1.08,
+    daySunColor: 0xfffbeb,
+    daySunInt: 1.44,
+    nightBg: 0x10182f,
+    nightFog: 0x10182f,
+    nightFogDensity: 0.01,
+    nightHemiSky: 0x64748b,
+    nightHemiGround: 0x0f172a,
+    nightSunColor: 0x93c5fd,
+    nightSunInt: 0.72,
+    groundDay: 0x599f5c,
+    groundNight: 0x3b6e44,
+    mtnDay: [0x246148, 0x1a5b35],
+    mtnNight: [0x1c4a39, 0x143e28],
+    leafNormal: 0xf472b6,
+    leafAccent: 0xfbcfe8,
+    leafExtra: 0x16a34a
+  },
+  summer: {
+    dayBg: 0x87ceeb,
+    dayFog: 0xbae6fd,
+    dayFogDensity: 0.0085,
+    dayHemiSky: 0xe0f2fe,
+    dayHemiGround: 0x4d7c0f,
+    dayHemiInt: 1.05,
+    daySunColor: 0xfffbeb,
+    daySunInt: 1.45,
+    nightBg: 0x0b1224,
+    nightFog: 0x0b1224,
+    nightFogDensity: 0.011,
+    nightHemiSky: 0x64748b,
+    nightHemiGround: 0x0f172a,
+    nightSunColor: 0x93c5fd,
+    nightSunInt: 0.72,
+    groundDay: 0x4d8b55,
+    groundNight: 0x4d8b55,
+    mtnDay: [0x1e4d3b, 0x14532d],
+    mtnNight: [0x1e4d3b, 0x14532d],
+    leafNormal: 0x16a34a,
+    leafAccent: 0xf472b6,
+    leafExtra: 0x15803d
+  },
+  autumn: {
+    dayBg: 0x93c5fd,
+    dayFog: 0xfde68a,
+    dayFogDensity: 0.0072,
+    dayHemiSky: 0xfef3c7,
+    dayHemiGround: 0x854d0e,
+    dayHemiInt: 1.02,
+    daySunColor: 0xfef08a,
+    daySunInt: 1.42,
+    nightBg: 0x141526,
+    nightFog: 0x1e1b2e,
+    nightFogDensity: 0.01,
+    nightHemiSky: 0x78716c,
+    nightHemiGround: 0x1c1917,
+    nightSunColor: 0xfdba74,
+    nightSunInt: 0.7,
+    groundDay: 0x7c8642,
+    groundNight: 0x575d30,
+    mtnDay: [0x7c2d12, 0x854d0e],
+    mtnNight: [0x5c2814, 0x5c3c12],
+    leafNormal: 0xd97706,
+    leafAccent: 0xdc2626,
+    leafExtra: 0xf59e0b
+  },
+  winter: {
+    dayBg: 0xcbd5e1,
+    dayFog: 0xe2e8f0,
+    dayFogDensity: 0.01,
+    dayHemiSky: 0xf1f5f9,
+    dayHemiGround: 0x94a3b8,
+    dayHemiInt: 1.12,
+    daySunColor: 0xf8fafc,
+    daySunInt: 1.32,
+    nightBg: 0x0f172a,
+    nightFog: 0x1e293b,
+    nightFogDensity: 0.012,
+    nightHemiSky: 0x94a3b8,
+    nightHemiGround: 0x334155,
+    nightSunColor: 0xcbd5e1,
+    nightSunInt: 0.82,
+    groundDay: 0xdce7f3,
+    groundNight: 0x64748b,
+    mtnDay: [0x94a3b8, 0x64748b],
+    mtnNight: [0x475569, 0x334155],
+    leafNormal: 0xe2e8f0,
+    leafAccent: 0xf8fafc,
+    leafExtra: 0x94a3b8
+  }
+};
+
+export function applySeasonTheme(envRefs, season = 'summer', isDark = false) {
   if (!envRefs) return;
-  const { scene, hemi, sun, celestialOrb, stars, windowMats, lampLights, slateMats, signMats } = envRefs;
+  const safeSeason = SEASON_LIGHT_PALETTES[season] ? season : 'summer';
+  envRefs.season = safeSeason;
+  envRefs.isDark = Boolean(isDark);
+  const pal = SEASON_LIGHT_PALETTES[safeSeason];
+  const {
+    scene,
+    hemi,
+    sun,
+    celestialOrb,
+    stars,
+    windowMats,
+    lampLights,
+    slateMats,
+    signMats,
+    groundMat,
+    mountainMats,
+    foliageMats,
+    roofSnowMeshes
+  } = envRefs;
 
   if (isDark) {
-    scene.background = new THREE.Color(0x0b1224);
-    scene.fog = new THREE.FogExp2(0x0b1224, 0.011);
-    hemi.color.setHex(0x64748b);
-    hemi.groundColor.setHex(0x0f172a);
+    scene.background = new THREE.Color(pal.nightBg);
+    scene.fog = new THREE.FogExp2(pal.nightFog, pal.nightFogDensity);
+    hemi.color.setHex(pal.nightHemiSky);
+    hemi.groundColor.setHex(pal.nightHemiGround);
     hemi.intensity = 0.65;
-    sun.color.setHex(0x93c5fd);
-    sun.intensity = 0.72;
+    sun.color.setHex(pal.nightSunColor);
+    sun.intensity = pal.nightSunInt;
     sun.position.set(-22, 36, -24);
     celestialOrb.material.color.setHex(0xfef9c3);
     celestialOrb.position.set(-34, 42, -45);
     stars.material.opacity = 0.92;
   } else {
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.FogExp2(0xbae6fd, 0.0085);
-    hemi.color.setHex(0xe0f2fe);
-    hemi.groundColor.setHex(0x4d7c0f);
-    hemi.intensity = 1.05;
-    sun.color.setHex(0xfffbeb);
-    sun.intensity = 1.45;
+    scene.background = new THREE.Color(pal.dayBg);
+    scene.fog = new THREE.FogExp2(pal.dayFog, pal.dayFogDensity);
+    hemi.color.setHex(pal.dayHemiSky);
+    hemi.groundColor.setHex(pal.dayHemiGround);
+    hemi.intensity = pal.dayHemiInt;
+    sun.color.setHex(pal.daySunColor);
+    sun.intensity = pal.daySunInt;
     sun.position.set(28, 42, 22);
     celestialOrb.material.color.setHex(0xfde047);
     celestialOrb.position.set(36, 48, -42);
@@ -135,6 +259,130 @@ export function applyDayNightTheme(envRefs, isDark) {
   signMats?.forEach((mat) => {
     mat.emissiveIntensity = isDark ? 1.1 : 0.38;
   });
+
+  if (groundMat) {
+    groundMat.color.setHex(isDark ? pal.groundNight : pal.groundDay);
+  }
+  if (Array.isArray(mountainMats) && mountainMats.length >= 2) {
+    const mPair = isDark ? pal.mtnNight : pal.mtnDay;
+    mountainMats[0].color.setHex(mPair[0]);
+    mountainMats[1].color.setHex(mPair[1]);
+  }
+  if (foliageMats) {
+    if (foliageMats.normal) foliageMats.normal.color.setHex(pal.leafNormal);
+    if (foliageMats.accent) foliageMats.accent.color.setHex(pal.leafAccent);
+    if (foliageMats.extra) foliageMats.extra.color.setHex(pal.leafExtra);
+  }
+  const showSnow = safeSeason === 'winter';
+  roofSnowMeshes?.forEach((mesh) => {
+    mesh.visible = showSnow;
+  });
+}
+
+export function applyDayNightTheme(envRefs, isDark) {
+  if (!envRefs) return;
+  applySeasonTheme(envRefs, envRefs.season || 'summer', isDark);
+}
+
+const SEASONAL_TEXTURE_CACHE = new Map();
+const TEXTURE_LOADER = new THREE.TextureLoader();
+
+function getCachedSeasonalTexture(url) {
+  if (SEASONAL_TEXTURE_CACHE.has(url)) {
+    return SEASONAL_TEXTURE_CACHE.get(url);
+  }
+  const tex = TEXTURE_LOADER.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  SEASONAL_TEXTURE_CACHE.set(url, tex);
+  return tex;
+}
+
+export function createSeasonalParticles3D(scene, season = 'summer', isTouchDevice = false) {
+  const sprites = SEASON_META[season]?.particleSprites || [];
+  if (!scene || sprites.length === 0) return null;
+
+  const group = new THREE.Group();
+  group.name = `seasonal_particles_${season}`;
+  const perSpriteCount = isTouchDevice ? 15 : 28;
+  const radius = 42;
+  const maxHeight = 22;
+  const layers = [];
+
+  const fallBase = season === 'winter' ? 1.65 : season === 'autumn' ? 1.25 : 1.02;
+  const pointSize = season === 'winter' ? 0.56 : season === 'autumn' ? 0.52 : 0.44;
+  const baseOpacity = season === 'winter' ? 0.9 : 0.88;
+
+  sprites.forEach((url, idx) => {
+    const positions = new Float32Array(perSpriteCount * 3);
+    const speeds = new Float32Array(perSpriteCount);
+    const phases = new Float32Array(perSpriteCount);
+
+    for (let i = 0; i < perSpriteCount; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Math.sqrt(Math.random()) * radius;
+      positions[i * 3] = Math.cos(ang) * dist;
+      positions[i * 3 + 1] = 0.6 + Math.random() * maxHeight;
+      positions[i * 3 + 2] = Math.sin(ang) * dist;
+      speeds[i] = fallBase + Math.random() * 0.7;
+      phases[i] = Math.random() * Math.PI * 2 + idx * 0.6;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: getCachedSeasonalTexture(url),
+      size: pointSize,
+      transparent: true,
+      opacity: baseOpacity,
+      alphaTest: 0.08,
+      depthWrite: false,
+      sizeAttenuation: true
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    group.add(points);
+    layers.push({ geo, mat, positions, speeds, phases });
+  });
+
+  scene.add(group);
+
+  return {
+    group,
+    season,
+    update(dt, tSec, isTagActive = false) {
+      const safeDt = Math.min(0.08, Math.max(0.005, dt));
+      const targetOpacity = isTagActive ? 0.58 : baseOpacity;
+      for (let l = 0; l < layers.length; l++) {
+        const layer = layers[l];
+        layer.mat.opacity = targetOpacity;
+        const pos = layer.positions;
+        const spd = layer.speeds;
+        const phs = layer.phases;
+        for (let i = 0; i < perSpriteCount; i++) {
+          const i3 = i * 3;
+          pos[i3 + 1] -= spd[i] * safeDt;
+          pos[i3] += Math.sin(tSec * 1.15 + phs[i]) * 0.35 * safeDt;
+          pos[i3 + 2] += Math.cos(tSec * 0.95 + phs[i]) * 0.28 * safeDt;
+
+          if (pos[i3 + 1] < 0.35) {
+            pos[i3 + 1] = maxHeight + Math.random() * 2.5;
+            const ang = Math.random() * Math.PI * 2;
+            const dist = Math.sqrt(Math.random()) * radius;
+            pos[i3] = Math.cos(ang) * dist;
+            pos[i3 + 2] = Math.sin(ang) * dist;
+          }
+        }
+        layer.geo.attributes.position.needsUpdate = true;
+      }
+    },
+    dispose() {
+      scene.remove(group);
+      layers.forEach((l) => {
+        l.geo.dispose();
+        l.mat.dispose();
+      });
+    }
+  };
 }
 
 export function buildTerrainAndScenery(world, envRefs) {
@@ -148,6 +396,7 @@ export function buildTerrainAndScenery(world, envRefs) {
     color: 0x4d8b55,
     roughness: 0.92
   });
+  envRefs.groundMat = groundMat;
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.receiveShadow = true;
   ground.name = 'walkable_ground';
@@ -229,6 +478,7 @@ export function buildTerrainAndScenery(world, envRefs) {
   // 4. Dawu Mountain Ring around the perimeter
   const mountainMatA = new THREE.MeshStandardMaterial({ color: 0x1e4d3b, roughness: 0.95, flatShading: true });
   const mountainMatB = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.95, flatShading: true });
+  envRefs.mountainMats = [mountainMatA, mountainMatB];
   const peakCount = 22;
   for (let i = 0; i < peakCount; i++) {
     const angle = (i / peakCount) * Math.PI * 2;
@@ -248,6 +498,8 @@ export function buildTerrainAndScenery(world, envRefs) {
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
   const leafMatA = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85, flatShading: true });
   const leafMatB = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.8, flatShading: true }); // Mountain cherry accents
+  const leafMatC = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true });
+  envRefs.foliageMats = { normal: leafMatA, accent: leafMatB, extra: leafMatC };
 
   world.trees.forEach(([tx, tz], idx) => {
     const tree = new THREE.Group();
@@ -259,8 +511,7 @@ export function buildTerrainAndScenery(world, envRefs) {
     trunk.castShadow = true;
     tree.add(trunk);
 
-    const isSakura = idx % 4 === 1;
-    const canopyMat = isSakura ? leafMatB : leafMatA;
+    const canopyMat = idx % 4 === 1 ? leafMatB : (idx % 3 === 0 ? leafMatC : leafMatA);
     const crown1 = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.3, 7), canopyMat);
     crown1.position.y = 2.45;
     crown1.castShadow = true;
@@ -347,6 +598,13 @@ export function buildLandmarkBuilding(cfg, envRefs) {
 
   const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.8 });
   const roofMat = new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.7 });
+  const roofSnowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.92 });
+  const addRoofSnowCap = (mesh) => {
+    mesh.visible = envRefs.season === 'winter';
+    envRefs.roofSnowMeshes.push(mesh);
+    building.add(mesh);
+    return mesh;
+  };
   const trimMat = new THREE.MeshStandardMaterial({ color: cfg.trimColor, roughness: 0.55 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
   const winMat = new THREE.MeshStandardMaterial({
@@ -388,6 +646,11 @@ export function buildLandmarkBuilding(cfg, envRefs) {
     gazeboRoof.castShadow = true;
     gazeboRoof.userData = { locationId: cfg.locationId };
     building.add(gazeboRoof);
+    const gazeboSnow = new THREE.Mesh(SHARED_GEO.cone4, roofSnowMat);
+    gazeboSnow.scale.set(w * 0.54, 1.55, d * 0.54);
+    gazeboSnow.position.set(-0.6, 3.84, 0);
+    gazeboSnow.rotation.y = Math.PI / 4;
+    addRoofSnowCap(gazeboSnow);
 
     // Park bench inside gazebo
     addBoxMesh(building, 2.2, 0.16, 0.7, -0.6, 0.65, 0, woodMat);
@@ -461,18 +724,36 @@ export function buildLandmarkBuilding(cfg, envRefs) {
     gableRoof.rotation.y = Math.PI / 4;
     gableRoof.castShadow = true;
     building.add(gableRoof);
+    const gableSnow = new THREE.Mesh(SHARED_GEO.cone4, roofSnowMat);
+    gableSnow.scale.set(w * 0.77, 2.55, d * 0.77);
+    gableSnow.position.y = h + 1.72;
+    gableSnow.rotation.y = Math.PI / 4;
+    addRoofSnowCap(gableSnow);
     addBoxMesh(building, w * 0.92, 0.22, 0.28, 0, h + 2.85, 0, woodMat);
   } else if (cfg.style === 'cinema') {
     // Stepped Art-Deco flat parapet roof
     addBoxMesh(building, w + 0.35, 0.45, d + 0.35, 0, h + 0.22, 0, roofMat);
     addBoxMesh(building, w * 0.72, 0.75, 0.55, 0, h + 0.8, d / 2 - 0.3, roofMat);
+    const cinSnow = new THREE.Mesh(SHARED_GEO.box1, roofSnowMat);
+    cinSnow.scale.set(w + 0.2, 0.14, d + 0.2);
+    cinSnow.position.set(0, h + 0.5, 0);
+    addRoofSnowCap(cinSnow);
   } else if (cfg.style === 'clinic') {
     // Clean flat modern clinic roof with overhang trim
     addBoxMesh(building, w + 0.45, 0.38, d + 0.45, 0, h + 0.18, 0, roofMat);
+    const clSnow = new THREE.Mesh(SHARED_GEO.box1, roofSnowMat);
+    clSnow.scale.set(w + 0.32, 0.14, d + 0.32);
+    clSnow.position.set(0, h + 0.42, 0);
+    addRoofSnowCap(clSnow);
   } else if (cfg.style === 'station') {
     // Slanted transit roof
     const stRoof = addBoxMesh(building, w + 0.4, 0.34, d + 0.6, 0, h + 0.16, 0.15, roofMat);
     stRoof.rotation.x = 0.08;
+    const stSnow = new THREE.Mesh(SHARED_GEO.box1, roofSnowMat);
+    stSnow.scale.set(w + 0.26, 0.13, d + 0.48);
+    stSnow.position.set(0, h + 0.38, 0.15);
+    stSnow.rotation.x = 0.08;
+    addRoofSnowCap(stSnow);
   } else {
     // Classic pitched roof
     const roof = new THREE.Mesh(SHARED_GEO.cone4, roofMat);
@@ -481,6 +762,11 @@ export function buildLandmarkBuilding(cfg, envRefs) {
     roof.rotation.y = Math.PI / 4;
     roof.castShadow = true;
     building.add(roof);
+    const pitchedSnow = new THREE.Mesh(SHARED_GEO.cone4, roofSnowMat);
+    pitchedSnow.scale.set(w * 0.73, 1.88, d * 0.73);
+    pitchedSnow.position.y = h + 1.28;
+    pitchedSnow.rotation.y = Math.PI / 4;
+    addRoofSnowCap(pitchedSnow);
   }
 
   // Entrance Door

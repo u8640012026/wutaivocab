@@ -120,6 +120,18 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-04 鬼抓人「NPC 條件進室內」＋ 2D／3D 霧臺小鎮四季原畫／粒子與 `980000` 超級主控台開關（Worker `2363c33e-b43d-4a5f-86e7-479e0458bcdf`）**：
+  1. **鬼抓人 NPC 鬼「條件式破門追捕」（`tagNpcEngine.js` / `workers/wutai-town-do/src/index.js`）**：
+     - 修復學生全體躲進教室／家裡時 2 名 NPC 在室外永遠互抓之漏洞：當場上「**室外真人逃跑者為 0**」或「**兩位 NPC 連續互當鬼滿 60 秒（`npcGhostStreakStartAt`）**」且有人躲於室內時，現任 NPC 鬼自動走向對應門口（遵守 4 秒進出門冷卻）進入 `wutai_school_indoor` 或 `wutai_home_indoor` 抓人；抓到人或該屋清空即退回廣場。NPC 當逃跑者時仍維持室外限定，不躲室內。
+  2. **Nano Banana 精繪 6 張三季日夜全景圖 ＋ 24 款精細去背粒子貼圖（`public/assets/town/`）**：
+     - 以 `town_map_panorama.webp`／`_night.webp` 圖生圖嚴格鎖定建築座標產出 `spring`（春櫻與落櫻）、`autumn`（秋楓金杏與各色枯葉堆）、`winter`（屋頂／樹梢／廣場積雪）共 6 張 `1672×940` `.webp` 原畫（夏沿用原圖）。
+     - 同步產出春櫻花瓣 8 款、秋楓落葉 8 款、冬結晶雪花 8 款共 24 張透明 `.png`（`128×128`），供 **2D 與 3D 共用**：2D 版採 8 個樹冠／山坡定點「極克制局部微飄」（同時最多 6 片極小落點入堆淡出）；3D 版（`townBuilders3D.js` / `World3DCanvas.jsx`）搭配季節天色／霧效／山林樹冠變色／冬季屋頂白雪帽與 8 貼圖輕量粒子（觸控版自動減半 `120` 顆、進室內關閉）。
+  3. **`980000` 超級管理員主控台四季開關（頂列 0 新增按鈕，`townSeasonService.js`）**：
+     - 預設依台灣月份自動切換（3–5 春櫻、6–8 夏翠、9–11 秋楓、12–2 冬雪）。僅限 `980000` 登入後於大廳「帳號授權」頁（`TeacherHub.jsx`）與「超級管理者 3D 控台」（`WutaiTown3DGame.jsx`）同步切換「全校廣播（Worker DO `town_season`）」或「僅本機預覽（`sessionStorage`）」。
+  4. **驗證與正式部署完成**：
+     - 通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（24.82s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+     - Cloudflare Worker `wutai-town-do` 已部署上線（Version ID：`2363c33e-b43d-4a5f-86e7-479e0458bcdf`）。
+
 - **2026-12-04 3D 霧臺小鎮鬼抓人新增「+2 NPC」單人自我驗收／AI 陪玩機制（Worker `b64e2d50-af94-4c90-97ca-183f7ab2bded`）**：
   1. **房客端主算（Owner-Computed）公平切換權**：
      - 任一進入鬼抓人的玩家皆可勾選頂列 `🤖 +2 NPC` 核選框（支援繁英雙語、日夜版配色、`< 640px` 手機精簡顯示為 `🤖 +2`），1 人進入鬼抓人即可自動湊滿 3 人開局自我驗收或陪玩。
