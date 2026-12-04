@@ -118,7 +118,7 @@ const DOMAIN_CAPSULES = [
   { id: 'vocab', zh: '單字與排行', en: 'Vocab & Scores', icon: FileSpreadsheet, defaultTab: 'words', activeCls: 'bg-emerald-600 text-white shadow-emerald-600/30' },
   { id: 'exam', zh: '檢定與精熟', en: 'Assessment', icon: Award, defaultTab: 'mastery', activeCls: 'bg-sky-600 text-white shadow-sky-600/30' },
   { id: 'priori', zh: '學扶 PRIORI', en: 'PRIORI Remedial', icon: BookOpen, defaultTab: 'priori-panel', activeCls: 'bg-teal-600 text-white shadow-teal-600/30' },
-  { id: 'town-3d', zh: '3D 霧臺小鎮', en: '3D Wutai Town', icon: Compass, defaultTab: 'town-3d-panel', activeCls: 'bg-amber-600 text-white shadow-amber-600/30' },
+  { id: 'town-3d', zh: '2D/3D 霧臺小鎮', en: '2D/3D Wutai Town', icon: Compass, defaultTab: 'town-3d-panel', activeCls: 'bg-amber-600 text-white shadow-amber-600/30' },
   { id: 'system', zh: '名冊與系統', en: 'Roster & System', icon: GraduationCap, defaultTab: 'promotion', activeCls: 'bg-violet-600 text-white shadow-violet-600/30' }
 ];
 
@@ -644,6 +644,117 @@ export const TeacherHub = ({
       </div>
     );
   }
+
+  const isSuper = teacherTier === 'superuser' || isSuperuserSession();
+
+  const renderTownSeasonCard = () => (
+    <GlassCard className="p-5 sm:p-6 border-2 border-sky-300/70 dark:border-sky-700/60 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 className="text-sm sm:text-base font-black text-slate-800 dark:text-white flex items-center gap-1.5">
+            <span>🌦️</span>
+            <span>{isZh ? '霧臺小鎮四季風格管理（2D ＋ 3D 全校同步）' : 'Wutai Town Seasons (2D + 3D Sync)'}</span>
+          </h4>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+            {isZh
+              ? '全校設定平時預設依台灣日期自動切換（頂列零按鈕），備課時可一鍵全校換季或只改本機預覽。'
+              : 'Global theme defaults to Taiwan calendar auto-season; switch school-wide or preview locally.'}
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 text-xs font-black border border-sky-300/60 dark:border-sky-700/60">
+          {SEASON_META[townEffectiveSeason]?.icon}{' '}
+          {isZh
+            ? `目前顯示：${SEASON_META[townEffectiveSeason]?.zh}`
+            : `Active: ${SEASON_META[townEffectiveSeason]?.en}`}
+        </span>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+          {isZh ? '全校同步設定（寫入雲端並即時廣播全體 2D／3D 小鎮）' : 'School-Wide Sync (Cloud + Live Broadcast)'}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {VALID_SEASON_OVERRIDES.map((mode) => {
+            const meta = SEASON_META[mode];
+            const active = townGlobalSeason === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                disabled={isSavingSeason}
+                onClick={async () => {
+                  setIsSavingSeason(true);
+                  const res = await saveTownGlobalSeason(mode);
+                  setIsSavingSeason(false);
+                  if (res?.ok) {
+                    showToast(
+                      isZh
+                        ? `已切換全校霧臺小鎮風格為「${meta.icon} ${meta.zh}」！`
+                        : `Global Town season updated to ${meta.en}!`
+                    );
+                  } else {
+                    showToast(res?.error || (isZh ? '切換失敗，請確認 980000 授權' : 'Update failed'), 'error');
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 border transition-all cursor-pointer disabled:opacity-60 ${
+                  active
+                    ? 'bg-sky-600 border-sky-300 text-white shadow-md'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                <span>{meta.icon}</span>
+                <span>{isZh ? meta.shortZh : meta.shortEn}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+        <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
+          {isZh ? '僅本機預覽（不影響線上學生畫面）' : 'Local-Only Preview (Current Browser Only)'}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setTownLocalPreview(null);
+              showToast(isZh ? '已關閉本機預覽，恢復跟隨全校設定' : 'Local preview cleared');
+            }}
+            className={`px-2.5 py-1 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+              !townLocalPreview
+                ? 'bg-emerald-600 border-emerald-300 text-white shadow-sm'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {isZh ? '跟隨全校' : 'Follow Global'}
+          </button>
+          {CONCRETE_SEASONS.map((s) => {
+            const meta = SEASON_META[s];
+            const active = townLocalPreview === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setTownLocalPreview(s);
+                  showToast(isZh ? `僅本機預覽：${meta.icon} ${meta.zh}` : `Local preview: ${meta.en}`);
+                }}
+                className={`px-2.5 py-1 rounded-xl text-xs font-black border cursor-pointer transition-all flex items-center gap-1 ${
+                  active
+                    ? 'bg-violet-600 border-violet-300 text-white shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                <span>{meta.icon}</span>
+                <span>{isZh ? meta.shortZh : meta.shortEn}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </GlassCard>
+  );
 
   return (
     <div className="max-w-6xl mx-auto p-3 sm:p-6 animate-fadeIn pb-20">
@@ -1599,116 +1710,9 @@ export const TeacherHub = ({
             </div>
           </GlassCard>
 
-          {isSuperuserSession() && (
-            <GlassCard className="p-5 sm:p-6 border-2 border-sky-300/70 dark:border-sky-700/60 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-sm sm:text-base font-black text-slate-800 dark:text-white flex items-center gap-1.5">
-                    <span>🌦️</span>
-                    <span>{isZh ? '霧臺小鎮四季風格管理（2D ＋ 3D 全校同步）' : 'Wutai Town Seasons (2D + 3D Sync)'}</span>
-                  </h4>
-                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isZh
-                      ? '全校設定平時預設依台灣日期自動切換（頂列零按鈕），教師備課時可一鍵全校換季或只改本機預覽。'
-                      : 'Global theme defaults to Taiwan calendar auto-season; switch school-wide or preview locally.'}
-                  </p>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 text-xs font-black border border-sky-300/60 dark:border-sky-700/60">
-                  {SEASON_META[townEffectiveSeason]?.icon}{' '}
-                  {isZh
-                    ? `目前顯示：${SEASON_META[townEffectiveSeason]?.zh}`
-                    : `Active: ${SEASON_META[townEffectiveSeason]?.en}`}
-                </span>
-              </div>
+          {isSuper && renderTownSeasonCard()}
 
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                  {isZh ? '全校同步設定（寫入雲端並即時廣播全體 2D／3D 小鎮）' : 'School-Wide Sync (Cloud + Live Broadcast)'}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {VALID_SEASON_OVERRIDES.map((mode) => {
-                    const meta = SEASON_META[mode];
-                    const active = townGlobalSeason === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        disabled={isSavingSeason}
-                        onClick={async () => {
-                          setIsSavingSeason(true);
-                          const res = await saveTownGlobalSeason(mode);
-                          setIsSavingSeason(false);
-                          if (res?.ok) {
-                            showToast(
-                              isZh
-                                ? `已切換全校霧臺小鎮風格為「${meta.icon} ${meta.zh}」！`
-                                : `Global Town season updated to ${meta.en}!`
-                            );
-                          } else {
-                            showToast(res?.error || (isZh ? '切換失敗，請確認 980000 授權' : 'Update failed'), 'error');
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 border transition-all cursor-pointer disabled:opacity-60 ${
-                          active
-                            ? 'bg-sky-600 border-sky-300 text-white shadow-md'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>{meta.icon}</span>
-                        <span>{isZh ? meta.shortZh : meta.shortEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
-                <div className="text-[11px] font-black text-slate-600 dark:text-slate-300">
-                  {isZh ? '僅本機預覽（不影響線上學生畫面）' : 'Local-Only Preview (Current Browser Only)'}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTownLocalPreview(null);
-                      showToast(isZh ? '已關閉本機預覽，恢復跟隨全校設定' : 'Local preview cleared');
-                    }}
-                    className={`px-2.5 py-1 rounded-xl text-xs font-black border cursor-pointer transition-all ${
-                      !townLocalPreview
-                        ? 'bg-emerald-600 border-emerald-300 text-white shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {isZh ? '跟隨全校' : 'Follow Global'}
-                  </button>
-                  {CONCRETE_SEASONS.map((s) => {
-                    const meta = SEASON_META[s];
-                    const active = townLocalPreview === s;
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => {
-                          setTownLocalPreview(s);
-                          showToast(isZh ? `僅本機預覽：${meta.icon} ${meta.zh}` : `Local preview: ${meta.en}`);
-                        }}
-                        className={`px-2.5 py-1 rounded-xl text-xs font-black border cursor-pointer transition-all flex items-center gap-1 ${
-                          active
-                            ? 'bg-violet-600 border-violet-300 text-white shadow-sm'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>{meta.icon}</span>
-                        <span>{isZh ? meta.shortZh : meta.shortEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </GlassCard>
-          )}
-
-          {isSuperuserSession() && (
+          {isSuper && (
             <GlassCard className="p-5 sm:p-6 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-black text-slate-800 dark:text-white">
@@ -1809,13 +1813,22 @@ export const TeacherHub = ({
                     : '30-seat classroom, 5-min timed quests with optional allowance, and live moderation.'}
                 </p>
               </div>
-              <Button3D
-                variant="amber"
-                size="sm"
-                onClick={() => (onNavigate ? onNavigate('town-3d') : window.location.assign('?view=town-3d'))}
-              >
-                {isZh ? '進入 3D 小鎮即時控台 →' : 'Launch 3D Classroom →'}
-              </Button3D>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button3D
+                  variant="slate"
+                  size="sm"
+                  onClick={() => (onNavigate ? onNavigate('town') : window.location.assign('?view=town'))}
+                >
+                  {isZh ? '2D 小鎮預覽 →' : '2D Town →'}
+                </Button3D>
+                <Button3D
+                  variant="amber"
+                  size="sm"
+                  onClick={() => (onNavigate ? onNavigate('town-3d') : window.location.assign('?view=town-3d'))}
+                >
+                  {isZh ? '進入 3D 小鎮即時控台 →' : 'Launch 3D Classroom →'}
+                </Button3D>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-bold">
@@ -1839,6 +1852,8 @@ export const TeacherHub = ({
               </div>
             </div>
           </GlassCard>
+
+          {isSuper && renderTownSeasonCard()}
 
           <GlassCard className="p-5 sm:p-6 space-y-3">
             <h4 className="text-sm font-black text-slate-800 dark:text-white">
