@@ -854,8 +854,90 @@ export class WutaiTownRoom extends DurableObject {
       ghostActiveSince: 0,
       lastOldGhostId: '',
       oldGhostProtectedUntil: 0,
-      disconnectedGhost: null
+      disconnectedGhost: null,
+      npcOwnerId: '',
+      npcOwnerName: '',
+      npcs: []
     };
+  }
+
+  _isNpcId(id) {
+    return String(id || '').startsWith('tag_npc_');
+  }
+
+  _createTagNpcs(now = Date.now()) {
+    const protUntil = now + TAG_JOIN_PROTECT_MS;
+    return [
+      {
+        id: 'tag_npc_1',
+        displayName: '阿豹 NPC',
+        isTagNpc: true,
+        npcVariant: 'neon_lime',
+        sceneId: 'wutai',
+        x: -9,
+        z: 8,
+        yaw: 0,
+        inTag: true,
+        tagDisguise: null,
+        tagSpeedBoost: false,
+        tagProtectedUntil: protUntil
+      },
+      {
+        id: 'tag_npc_2',
+        displayName: '小鹿 NPC',
+        isTagNpc: true,
+        npcVariant: 'neon_pink',
+        sceneId: 'wutai',
+        x: 9,
+        z: 8,
+        yaw: Math.PI,
+        inTag: true,
+        tagDisguise: null,
+        tagSpeedBoost: false,
+        tagProtectedUntil: protUntil
+      }
+    ];
+  }
+
+  _getActiveNpcs(state) {
+    if (!state || !state.npcOwnerId || !Array.isArray(state.npcs)) return [];
+    return state.npcs;
+  }
+
+  _npcSlice(state) {
+    const npcs = this._getActiveNpcs(state);
+    return {
+      npcOwnerId: npcs.length > 0 ? String(state.npcOwnerId || '') : '',
+      npcOwnerName: npcs.length > 0 ? String(state.npcOwnerName || '') : '',
+      npcs
+    };
+  }
+
+  _getTagParticipants(state, tagSockets = this._getTagSockets()) {
+    const out = tagSockets.map((s) => ({
+      id: s.att.id,
+      name: this._formatTagName(s.att),
+      sceneId: s.att.sceneId,
+      x: Number(s.att.x) || 0,
+      z: Number(s.att.z) || 0,
+      tagProtectedUntil: Number(s.att.tagProtectedUntil) || 0,
+      isNpc: false,
+      sockEntry: s
+    }));
+    const activeNpcs = this._getActiveNpcs(state);
+    for (const n of activeNpcs) {
+      out.push({
+        id: n.id,
+        name: n.displayName || n.id,
+        sceneId: n.sceneId || 'wutai',
+        x: finiteCoord(n.x, 0),
+        z: finiteCoord(n.z, 8),
+        tagProtectedUntil: Number(n.tagProtectedUntil) || 0,
+        isNpc: true,
+        npcRef: n
+      });
+    }
+    return out;
   }
 
   _getTagState() {
@@ -959,101 +1041,198 @@ export class WutaiTownRoom extends DurableObject {
 
   _grantOldGhostProtection(state, now = Date.now()) {
     const oldId = String(state?.lastOldGhostId || '').trim();
-    if (!oldId) return 0;
+    if (!oldId) return { protectUntil: 0, npcs: this._getActiveNpcs(state) };
     const protectUntil = now + TAG_OLD_GHOST_PROTECT_MS;
+    if (this._isNpcId(oldId)) {
+      const updatedNpcs = this._getActiveNpcs(state).map((n) =>
+        n.id === oldId
+          ? { ...n, tagProtectedUntil: Math.max(Number(n.tagProtectedUntil) || 0, protectUntil) }
+          : n
+      );
+      return { protectUntil, npcs: updatedNpcs };
+    }
     const oldEntry = this._findActiveSocketByPlayerId(oldId);
     if (oldEntry && oldEntry.att.inTag) {
       oldEntry.att.tagProtectedUntil = Math.max(Number(oldEntry.att.tagProtectedUntil) || 0, protectUntil);
       oldEntry.sock.serializeAttachment(oldEntry.att);
       this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(oldEntry.att) }, { tagFilter: 'tag' });
     }
-    return protectUntil;
+    return { protectUntil, npcs: this._getActiveNpcs(state) };
+  }
+
+  async _checkTagCatch(state, now = Date.now()) {
+    if (!state || state.phase !== 'playing' || state.ghostActiveSince <= 0 || state.disconnectedGhost) {
+      return state;
+    }
+    const participants = this._getTagParticipants(state);
+    const ghost = participants.find((p) => p.id === state.ghostId);
+    if (!ghost) return state;
+
+    let caught = null;
+    for (const cand of participants) {
+      if (cand.id === ghost.id) continue;
+      if (cand.sceneId !== ghost.sceneId) continue;
+      if (cand.tagProtectedUntil > now) continue;
+      if (cand.id === state.lastOldGhostId && (state.oldGhostProtectedUntil || 0) > now) continue;
+      if (Math.hypot(cand.x - ghost.x, cand.z - ghost.z) <= TAG_CATCH_RADIUS) {
+        caught = cand;
+        break;
+      }
+    }
+    if (!caught) return state;
+
+    const npcSlice = this._npcSlice(state);
+    if (caught.isNpc) {
+      npcSlice.npcs = npcSlice.npcs.map((n) =>
+        n.id === caught.id ? { ...n, tagDisguise: null } : n
+      );
+    } else if (caught.sockEntry) {
+      caught.sockEntry.att.tagDisguise = null;
+      caught.sockEntry.sock.serializeAttachment(caught.sockEntry.att);
+      this._broadcast(
+        { type: 'player_updated', player: this._toPublicPlayer(caught.sockEntry.att) },
+        { tagFilter: 'tag' }
+      );
+    }
+
+    const quizWindowMs = caught.isNpc
+      ? (2500 + Math.floor(Math.random() * 4000))
+      : TAG_GHOST_QUIZ_MAX_MS;
+
+    const nextState = this._saveTagState({
+      phase: 'playing',
+      countdownEndsAt: 0,
+      pendingGhostId: '',
+      ghostId: caught.id,
+      ghostFreezeEndsAt: now + TAG_GHOST_FREEZE_MS,
+      ghostQuizEndsAt: now + TAG_GHOST_FREEZE_MS + quizWindowMs,
+      ghostActiveSince: 0,
+      lastOldGhostId: ghost.id,
+      oldGhostProtectedUntil: 0,
+      disconnectedGhost: null,
+      ...npcSlice
+    });
+
+    this._broadcast(
+      {
+        type: 'tag_caught',
+        oldGhostId: ghost.id,
+        newGhostId: caught.id,
+        newGhostName: caught.name,
+        tagState: nextState
+      },
+      { tagFilter: 'tag' }
+    );
+    this._broadcast(
+      { type: 'tag_marquee', text: `${caught.name} 成為新的鬼`, kind: 'new_ghost' },
+      { tagFilter: 'tag' }
+    );
+    await this._scheduleNextAlarm();
+    return nextState;
   }
 
   _advanceTagTimers(now = Date.now()) {
     const state = this._getTagState();
     const tagSockets = this._getTagSockets();
+    const participants = this._getTagParticipants(state, tagSockets);
 
     if (state.disconnectedGhost) {
       const dg = state.disconnectedGhost;
       if (now < dg.expiresAt) {
-        // Keep grace alive while at least 2 runners remain online (3 total with disconnected ghost)
-        if (tagSockets.length < 2) {
-          const idleState = this._saveTagState(this._defaultTagState());
+        // Keep grace alive while at least 2 participants remain (3 total with disconnected ghost)
+        if (participants.length < 2) {
+          const idleState = this._saveTagState({
+            ...this._defaultTagState(),
+            ...this._npcSlice(state)
+          });
           this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
           return idleState;
         }
         return state;
       }
 
-      // 15s reconnect grace expired -> apply penalty (if >= 4 players) and rotate ghost
+      // 15s reconnect grace expired -> apply penalty (if >= 4 real players) and rotate ghost
       this._applyGhostQuitPenalty(dg, now);
-      if (tagSockets.length < 3) {
-        const idleState = this._saveTagState(this._defaultTagState());
+      if (participants.length < 3) {
+        const idleState = this._saveTagState({
+          ...this._defaultTagState(),
+          ...this._npcSlice(state)
+        });
         this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
         return idleState;
       }
-      const nextGhost = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+      const nextGhost = participants[Math.floor(Math.random() * participants.length)];
       const countdownState = this._saveTagState({
         phase: 'countdown',
         countdownEndsAt: now + TAG_COUNTDOWN_MS,
-        pendingGhostId: nextGhost.att.id,
+        pendingGhostId: nextGhost.id,
         ghostId: '',
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
         ghostActiveSince: 0,
         lastOldGhostId: '',
         oldGhostProtectedUntil: 0,
-        disconnectedGhost: null
+        disconnectedGhost: null,
+        ...this._npcSlice(state)
       });
       this._broadcast({ type: 'tag_state', tagState: countdownState }, { tagFilter: 'tag' });
       return countdownState;
     }
 
-    if (state.phase !== 'idle' && tagSockets.length < 3) {
-      const idleState = this._saveTagState(this._defaultTagState());
+    if (state.phase !== 'idle' && participants.length < 3) {
+      const idleState = this._saveTagState({
+        ...this._defaultTagState(),
+        ...this._npcSlice(state)
+      });
       this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
       return idleState;
     }
 
     if (state.phase === 'countdown' && state.countdownEndsAt > 0 && now >= state.countdownEndsAt) {
-      let chosen = tagSockets.find((item) => item.att.id === state.pendingGhostId);
+      let chosen = participants.find((item) => item.id === state.pendingGhostId);
       if (!chosen) {
-        chosen = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+        chosen = participants[Math.floor(Math.random() * participants.length)];
       }
-      if (chosen.att.tagDisguise) {
-        chosen.att.tagDisguise = null;
-        chosen.sock.serializeAttachment(chosen.att);
-        this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(chosen.att) }, { tagFilter: 'tag' });
+      const npcSlice = this._npcSlice(state);
+      if (chosen.isNpc) {
+        npcSlice.npcs = npcSlice.npcs.map((n) =>
+          n.id === chosen.id ? { ...n, tagDisguise: null } : n
+        );
+      } else if (chosen.sockEntry?.att?.tagDisguise) {
+        chosen.sockEntry.att.tagDisguise = null;
+        chosen.sockEntry.sock.serializeAttachment(chosen.sockEntry.att);
+        this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(chosen.sockEntry.att) }, { tagFilter: 'tag' });
       }
       const nextState = this._saveTagState({
         phase: 'playing',
         countdownEndsAt: 0,
         pendingGhostId: '',
-        ghostId: chosen.att.id,
+        ghostId: chosen.id,
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
         ghostActiveSince: state.countdownEndsAt,
         lastOldGhostId: '',
         oldGhostProtectedUntil: 0,
-        disconnectedGhost: null
+        disconnectedGhost: null,
+        ...npcSlice
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
       this._broadcast(
-        { type: 'tag_marquee', text: `${this._formatTagName(chosen.att)} 成為新的鬼`, kind: 'new_ghost' },
+        { type: 'tag_marquee', text: `${chosen.name} 成為新的鬼`, kind: 'new_ghost' },
         { tagFilter: 'tag' }
       );
       return nextState;
     }
 
     if (state.phase === 'playing' && state.ghostActiveSince === 0 && state.ghostQuizEndsAt > 0 && now >= state.ghostQuizEndsAt) {
-      const oldProtect = this._grantOldGhostProtection(state, now);
+      const { protectUntil, npcs } = this._grantOldGhostProtection(state, now);
       const nextState = this._saveTagState({
         ...state,
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
         ghostActiveSince: now,
-        oldGhostProtectedUntil: oldProtect
+        oldGhostProtectedUntil: protectUntil,
+        ...(state.npcOwnerId ? { npcs } : {})
       });
       this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
       return nextState;
@@ -1066,19 +1245,43 @@ export class WutaiTownRoom extends DurableObject {
     if (!att || !att.inTag) return;
     const state = this._advanceTagTimers(now);
     const remainingBeforeUpdate = this._getTagSockets().filter((item) => item.att.id !== att.id);
-    const totalBefore = remainingBeforeUpdate.length + 1 + (state.disconnectedGhost ? 1 : 0);
-    const wasGhost =
+    const realTotalBefore = remainingBeforeUpdate.length + 1 + (state.disconnectedGhost ? 1 : 0);
+    const wasRealGhost =
       (state.phase === 'playing' && state.ghostId === att.id) ||
       (state.phase === 'countdown' && state.pendingGhostId === att.id);
+    const wasNpcOwner = Boolean(state.npcOwnerId && state.npcOwnerId === att.id);
+    const npcWasGhost = wasNpcOwner && (
+      (state.phase === 'playing' && this._isNpcId(state.ghostId)) ||
+      (state.phase === 'countdown' && this._isNpcId(state.pendingGhostId))
+    );
 
     att.inTag = false;
     att.tagDisguise = null;
     att.tagProtectedUntil = 0;
 
-    if (wasGhost && !isExplicitLeave) {
-      if (remainingBeforeUpdate.length < 2) {
-        if (state.phase !== 'idle') {
-          const idleState = this._saveTagState(this._defaultTagState());
+    // If NPC owner leaves/disconnects, immediately remove their +2 NPCs and clear ownership
+    let workingState = state;
+    if (wasNpcOwner) {
+      workingState = this._saveTagState({
+        ...state,
+        npcOwnerId: '',
+        npcOwnerName: '',
+        npcs: []
+      });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${this._formatTagName(att)} 離開，2 位 AI 夥伴已退場`, kind: 'info' },
+        { tagFilter: 'tag' }
+      );
+    }
+
+    if (wasRealGhost && !isExplicitLeave) {
+      const remainingTotalForGrace = remainingBeforeUpdate.length + this._getActiveNpcs(workingState).length;
+      if (remainingTotalForGrace < 2) {
+        if (workingState.phase !== 'idle' || wasNpcOwner) {
+          const idleState = this._saveTagState({
+            ...this._defaultTagState(),
+            ...this._npcSlice(workingState)
+          });
           this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
         }
         return;
@@ -1086,22 +1289,22 @@ export class WutaiTownRoom extends DurableObject {
 
       const ghostName = this._formatTagName(att);
       const graceState = this._saveTagState({
-        ...state,
+        ...workingState,
         disconnectedGhost: {
           playerId: att.id,
           tagSeatId: String(att.tagSeatId || '').trim(),
           displayName: ghostName,
           isVerifiedTeacher: Boolean(att.isVerifiedTeacher),
-          totalBefore,
+          totalBefore: realTotalBefore,
           expiresAt: now + TAG_RECONNECT_GRACE_MS,
           prevSceneId: att.sceneId || 'wutai',
           prevX: finiteCoord(att.x, 0),
           prevZ: finiteCoord(att.z, 14),
           prevSpeedBoost: Boolean(att.tagSpeedBoost),
-          wasCountdown: state.phase === 'countdown',
-          prevFreezeEndsAt: state.ghostFreezeEndsAt || 0,
-          prevQuizEndsAt: state.ghostQuizEndsAt || 0,
-          prevActiveSince: state.ghostActiveSince || 0
+          wasCountdown: workingState.phase === 'countdown',
+          prevFreezeEndsAt: workingState.ghostFreezeEndsAt || 0,
+          prevQuizEndsAt: workingState.ghostQuizEndsAt || 0,
+          prevActiveSince: workingState.ghostActiveSince || 0
         }
       });
       this._broadcast({ type: 'tag_state', tagState: graceState }, { tagFilter: 'tag' });
@@ -1112,42 +1315,51 @@ export class WutaiTownRoom extends DurableObject {
       return;
     }
 
-    if (wasGhost) {
+    if (wasRealGhost) {
       this._applyGhostQuitPenalty(
         {
           tagSeatId: att.tagSeatId,
           displayName: this._formatTagName(att),
           isVerifiedTeacher: att.isVerifiedTeacher,
-          totalBefore
+          totalBefore: realTotalBefore
         },
         now
       );
     }
 
-    const effectiveRemaining = remainingBeforeUpdate.length + (state.disconnectedGhost ? 1 : 0);
+    const activeNpcsLeft = this._getActiveNpcs(workingState);
+    const effectiveRemaining =
+      remainingBeforeUpdate.length + activeNpcsLeft.length + (workingState.disconnectedGhost ? 1 : 0);
     if (effectiveRemaining < 3) {
-      if (state.phase !== 'idle' || state.disconnectedGhost) {
-        const idleState = this._saveTagState(this._defaultTagState());
+      if (workingState.phase !== 'idle' || workingState.disconnectedGhost || wasNpcOwner) {
+        const idleState = this._saveTagState({
+          ...this._defaultTagState(),
+          ...this._npcSlice(workingState)
+        });
         this._broadcast({ type: 'tag_state', tagState: idleState }, { tagFilter: 'tag' });
       }
       return;
     }
 
-    if (wasGhost) {
-      const nextGhost = remainingBeforeUpdate[Math.floor(Math.random() * remainingBeforeUpdate.length)];
+    if (wasRealGhost || npcWasGhost) {
+      const remainingPool = this._getTagParticipants(workingState, remainingBeforeUpdate);
+      const nextGhost = remainingPool[Math.floor(Math.random() * remainingPool.length)];
       const countdownState = this._saveTagState({
         phase: 'countdown',
         countdownEndsAt: now + TAG_COUNTDOWN_MS,
-        pendingGhostId: nextGhost.att.id,
+        pendingGhostId: nextGhost.id,
         ghostId: '',
         ghostFreezeEndsAt: 0,
         ghostQuizEndsAt: 0,
         ghostActiveSince: 0,
         lastOldGhostId: '',
         oldGhostProtectedUntil: 0,
-        disconnectedGhost: null
+        disconnectedGhost: null,
+        ...this._npcSlice(workingState)
       });
       this._broadcast({ type: 'tag_state', tagState: countdownState }, { tagFilter: 'tag' });
+    } else if (wasNpcOwner) {
+      this._broadcast({ type: 'tag_state', tagState: workingState }, { tagFilter: 'tag' });
     }
   }
 
@@ -1959,60 +2171,7 @@ export class WutaiTownRoom extends DurableObject {
 
       if (att.inTag) {
         const tagState = this._advanceTagTimers(now);
-        if (tagState.phase === 'playing' && tagState.ghostActiveSince > 0 && !tagState.disconnectedGhost) {
-          const ghostEntry = this._findActiveSocketByPlayerId(tagState.ghostId);
-          if (ghostEntry && ghostEntry.att.inTag) {
-            const gAtt = ghostEntry.att;
-            const tagSockets = this._getTagSockets();
-            let caughtEntry = null;
-            for (const cand of tagSockets) {
-              if (cand.att.id === gAtt.id) continue;
-              if (cand.att.sceneId !== gAtt.sceneId) continue;
-              if ((cand.att.tagProtectedUntil || 0) > now) continue;
-              if (cand.att.id === tagState.lastOldGhostId && (tagState.oldGhostProtectedUntil || 0) > now) continue;
-              if (Math.hypot(cand.att.x - gAtt.x, cand.att.z - gAtt.z) <= TAG_CATCH_RADIUS) {
-                caughtEntry = cand;
-                break;
-              }
-            }
-            if (caughtEntry) {
-              caughtEntry.att.tagDisguise = null;
-              caughtEntry.sock.serializeAttachment(caughtEntry.att);
-              const nextState = this._saveTagState({
-                phase: 'playing',
-                countdownEndsAt: 0,
-                pendingGhostId: '',
-                ghostId: caughtEntry.att.id,
-                ghostFreezeEndsAt: now + TAG_GHOST_FREEZE_MS,
-                ghostQuizEndsAt: now + TAG_GHOST_FREEZE_MS + TAG_GHOST_QUIZ_MAX_MS,
-                ghostActiveSince: 0,
-                lastOldGhostId: gAtt.id,
-                oldGhostProtectedUntil: 0,
-                disconnectedGhost: null
-              });
-              const newGhostName = this._formatTagName(caughtEntry.att);
-              this._broadcast(
-                { type: 'player_updated', player: this._toPublicPlayer(caughtEntry.att) },
-                { tagFilter: 'tag' }
-              );
-              this._broadcast(
-                {
-                  type: 'tag_caught',
-                  oldGhostId: gAtt.id,
-                  newGhostId: caughtEntry.att.id,
-                  newGhostName,
-                  tagState: nextState
-                },
-                { tagFilter: 'tag' }
-              );
-              this._broadcast(
-                { type: 'tag_marquee', text: `${newGhostName} 成為新的鬼`, kind: 'new_ghost' },
-                { tagFilter: 'tag' }
-              );
-              await this._scheduleNextAlarm();
-            }
-          }
-        }
+        await this._checkTagCatch(tagState, now);
       }
       return;
     }
@@ -2047,17 +2206,18 @@ export class WutaiTownRoom extends DurableObject {
       ws.serializeAttachment(att);
 
       let tagState = this._advanceTagTimers(now);
-      const tagSockets = this._getTagSockets();
-      if (tagState.phase === 'idle' && tagSockets.length >= 3) {
-        const chosen = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+      const participants = this._getTagParticipants(tagState);
+      if (tagState.phase === 'idle' && participants.length >= 3) {
+        const chosen = participants[Math.floor(Math.random() * participants.length)];
         tagState = this._saveTagState({
           phase: 'countdown',
           countdownEndsAt: now + TAG_COUNTDOWN_MS,
-          pendingGhostId: chosen.att.id,
+          pendingGhostId: chosen.id,
           ghostId: '',
           ghostFreezeEndsAt: 0,
           ghostQuizEndsAt: 0,
-          ghostActiveSince: 0
+          ghostActiveSince: 0,
+          ...this._npcSlice(tagState)
         });
       }
 
@@ -2099,6 +2259,160 @@ export class WutaiTownRoom extends DurableObject {
       return;
     }
 
+    if (msg.type === 'tag_toggle_npc') {
+      const now = Date.now();
+      if (!att.inTag) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      let state = this._advanceTagTimers(now);
+      const wantEnable = Boolean(msg.enabled);
+
+      if (wantEnable) {
+        if (state.npcOwnerId && state.npcOwnerId !== att.id) {
+          ws.serializeAttachment(att);
+          try {
+            ws.send(JSON.stringify({ type: 'action_rejected', reason: 'tag_npc_already_active' }));
+          } catch {}
+          return;
+        }
+        if (state.npcOwnerId === att.id && this._getActiveNpcs(state).length >= 2) {
+          ws.serializeAttachment(att);
+          return;
+        }
+        const spawned = this._createTagNpcs(now);
+        const tagSockets = this._getTagSockets();
+        const ownerName = this._formatTagName(att);
+        const allIds = [...tagSockets.map((s) => s.att.id), ...spawned.map((n) => n.id)];
+
+        if (state.phase === 'idle' && allIds.length >= 3) {
+          const chosenId = allIds[Math.floor(Math.random() * allIds.length)];
+          state = this._saveTagState({
+            phase: 'countdown',
+            countdownEndsAt: now + TAG_COUNTDOWN_MS,
+            pendingGhostId: chosenId,
+            ghostId: '',
+            ghostFreezeEndsAt: 0,
+            ghostQuizEndsAt: 0,
+            ghostActiveSince: 0,
+            lastOldGhostId: '',
+            oldGhostProtectedUntil: 0,
+            disconnectedGhost: null,
+            npcOwnerId: att.id,
+            npcOwnerName: ownerName,
+            npcs: spawned
+          });
+        } else {
+          state = this._saveTagState({
+            ...state,
+            npcOwnerId: att.id,
+            npcOwnerName: ownerName,
+            npcs: spawned
+          });
+        }
+        ws.serializeAttachment(att);
+        this._broadcast({ type: 'tag_state', tagState: state }, { tagFilter: 'tag' });
+        this._broadcast(
+          { type: 'tag_marquee', text: `${ownerName} 加入了 2 位 AI 夥伴！`, kind: 'join' },
+          { tagFilter: 'tag' }
+        );
+        await this._scheduleNextAlarm();
+        return;
+      }
+
+      // Disable NPCs (only owner may cancel)
+      if (state.npcOwnerId !== att.id) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const npcWasGhost =
+        (state.phase === 'playing' && this._isNpcId(state.ghostId)) ||
+        (state.phase === 'countdown' && this._isNpcId(state.pendingGhostId));
+      const tagSockets = this._getTagSockets();
+      if (tagSockets.length < 3) {
+        state = this._saveTagState(this._defaultTagState());
+      } else if (npcWasGhost) {
+        const nextReal = tagSockets[Math.floor(Math.random() * tagSockets.length)];
+        state = this._saveTagState({
+          phase: 'countdown',
+          countdownEndsAt: now + TAG_COUNTDOWN_MS,
+          pendingGhostId: nextReal.att.id,
+          ghostId: '',
+          ghostFreezeEndsAt: 0,
+          ghostQuizEndsAt: 0,
+          ghostActiveSince: 0,
+          lastOldGhostId: '',
+          oldGhostProtectedUntil: 0,
+          disconnectedGhost: null,
+          npcOwnerId: '',
+          npcOwnerName: '',
+          npcs: []
+        });
+      } else {
+        state = this._saveTagState({
+          ...state,
+          npcOwnerId: '',
+          npcOwnerName: '',
+          npcs: []
+        });
+      }
+      ws.serializeAttachment(att);
+      this._broadcast({ type: 'tag_state', tagState: state }, { tagFilter: 'tag' });
+      this._broadcast(
+        { type: 'tag_marquee', text: `${this._formatTagName(att)} 收回了 2 位 AI 夥伴`, kind: 'info' },
+        { tagFilter: 'tag' }
+      );
+      await this._scheduleNextAlarm();
+      return;
+    }
+
+    if (msg.type === 'tag_npc_sync') {
+      const now = Date.now();
+      const state = this._advanceTagTimers(now);
+      if (!att.inTag || state.npcOwnerId !== att.id || !Array.isArray(msg.npcs)) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const currentNpcs = this._getActiveNpcs(state);
+      if (currentNpcs.length === 0) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const updatedNpcs = currentNpcs.map((existing) => {
+        const patch = msg.npcs.find((p) => p && p.id === existing.id);
+        if (!patch) return existing;
+        const isCurrentGhost = state.phase === 'playing' && state.ghostId === existing.id;
+        const isFreezeOrCountdown =
+          state.phase === 'countdown' ||
+          Boolean(state.disconnectedGhost) ||
+          (isCurrentGhost && state.ghostActiveSince === 0);
+        const reqDisguise = patch.tagDisguise ? String(patch.tagDisguise) : null;
+        return {
+          ...existing,
+          sceneId: 'wutai',
+          x: Math.max(-44, Math.min(44, finiteCoord(patch.x, existing.x))),
+          z: Math.max(-44, Math.min(44, finiteCoord(patch.z, existing.z))),
+          yaw: finiteCoord(patch.yaw, existing.yaw || 0),
+          tagSpeedBoost: Boolean(patch.tagSpeedBoost),
+          tagDisguise:
+            !isCurrentGhost && !isFreezeOrCountdown && reqDisguise && TAG_ALLOWED_DISGUISES.has(reqDisguise)
+              ? reqDisguise
+              : null
+        };
+      });
+      const syncedState = this._saveTagState({
+        ...state,
+        npcs: updatedNpcs
+      });
+      ws.serializeAttachment(att);
+      this._broadcast(
+        { type: 'tag_npcs_moved', npcs: syncedState.npcs },
+        { excludeConnId: att.connId, tagFilter: 'tag' }
+      );
+      await this._checkTagCatch(syncedState, now);
+      return;
+    }
+
     if (msg.type === 'tag_ping') {
       const now = Date.now();
       this._advanceTagTimers(now);
@@ -2111,13 +2425,14 @@ export class WutaiTownRoom extends DurableObject {
       const now = Date.now();
       const state = this._advanceTagTimers(now);
       if (att.inTag && state.phase === 'playing' && state.ghostId === att.id && state.ghostActiveSince === 0) {
-        const oldProtect = this._grantOldGhostProtection(state, now);
+        const { protectUntil, npcs } = this._grantOldGhostProtection(state, now);
         const nextState = this._saveTagState({
           ...state,
           ghostFreezeEndsAt: 0,
           ghostQuizEndsAt: 0,
           ghostActiveSince: now,
-          oldGhostProtectedUntil: oldProtect
+          oldGhostProtectedUntil: protectUntil,
+          ...(state.npcOwnerId ? { npcs } : {})
         });
         this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
         await this._scheduleNextAlarm();

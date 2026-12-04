@@ -505,8 +505,12 @@ export function createPaperDollAvatar(rawOutfit = {}, opts = {}) {
   }
 
   const skinMat = getCachedMaterial('skin', skinCfg.hex, 0.62);
-  const topMat = getTopMaterial(topCfg);
-  const botMat = getBottomMaterial(botCfg);
+  const topMat = opts.npcSuitColors?.topHex
+    ? getCachedMaterial('npcTop', opts.npcSuitColors.topHex, 0.35)
+    : getTopMaterial(topCfg);
+  const botMat = opts.npcSuitColors?.bottomHex
+    ? getCachedMaterial('npcBot', opts.npcSuitColors.bottomHex, 0.42)
+    : getBottomMaterial(botCfg);
 
   const legX = p.torsoW * 0.26;
   const baseLegY = p.legH * 0.5;
@@ -623,6 +627,15 @@ export function createPaperDollAvatar(rawOutfit = {}, opts = {}) {
 
   headGroup.add(head, eyeL, eyeR);
   buildHairAndAccessories(headGroup, hairCfg, hairColorCfg, p.headR);
+
+  if (opts.npcSuitColors?.accentHex) {
+    const glowBandMat = getCachedMaterial('npcBand', opts.npcSuitColors.accentHex, 0.25);
+    const glowBand = new THREE.Mesh(SHARED_GEO.torus, glowBandMat);
+    glowBand.scale.setScalar(p.headR * 1.05);
+    glowBand.rotation.x = Math.PI / 2;
+    glowBand.position.y = p.headR * 0.42;
+    headGroup.add(glowBand);
+  }
 
   root.add(leftLeg, rightLeg, torso, leftArm, rightArm, headGroup);
 

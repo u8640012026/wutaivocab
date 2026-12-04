@@ -68,6 +68,8 @@ export function useTownMultiplayer({
   const [myTagQuitCount, setMyTagQuitCount] = useState(0);
   const [tagMarquee, setTagMarquee] = useState(null);
   const [tagCaughtEvent, setTagCaughtEvent] = useState(null);
+  const [localTagNpcs, setLocalTagNpcs] = useState([]);
+  const [remoteTagNpcs, setRemoteTagNpcs] = useState([]);
 
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
@@ -101,11 +103,25 @@ export function useTownMultiplayer({
   }, []);
 
   const tagPlayersOnly = livePlayers.filter((p) => Boolean(p.inTag));
+  const isTagNpcOwner = Boolean(inTagMode && tagState?.npcOwnerId && tagState.npcOwnerId === selfPlayerId);
+  const isTagNpcActive = Boolean(tagState?.npcOwnerId && (localTagNpcs.length > 0 || remoteTagNpcs.length > 0 || (tagState.npcs || []).length > 0));
+  const activeTagNpcs = !tagState?.npcOwnerId
+    ? []
+    : isTagNpcOwner && localTagNpcs.length > 0
+      ? localTagNpcs
+      : remoteTagNpcs.length > 0
+        ? remoteTagNpcs
+        : Array.isArray(tagState?.npcs)
+          ? tagState.npcs
+          : [];
   const hasGraceGhost = Boolean(tagState?.disconnectedGhost && tagState.disconnectedGhost.playerId !== selfIdRef.current);
-  const tagPlayerCount = tagPlayersOnly.length + (inTagMode ? 1 : 0) + (hasGraceGhost ? 1 : 0);
-  const remotePlayers = isSim30Active
+  const tagPlayerCount = tagPlayersOnly.length + (inTagMode ? 1 : 0) + activeTagNpcs.length + (hasGraceGhost ? 1 : 0);
+  const remoteRealPlayers = isSim30Active
     ? simPlayers
     : livePlayers.filter((p) => Boolean(p.inTag) === inTagMode);
+  const remotePlayers = !isSim30Active && inTagMode && activeTagNpcs.length > 0
+    ? [...remoteRealPlayers, ...activeTagNpcs]
+    : remoteRealPlayers;
   const runnerSceneCounts = (() => {
     const counts = { outdoor: 0, school: 0, home: 0 };
     tagPlayersOnly.forEach((p) => {
@@ -113,6 +129,10 @@ export function useTownMultiplayer({
       if (p.sceneId === 'wutai_school_indoor') counts.school += 1;
       else if (p.sceneId === 'wutai_home_indoor') counts.home += 1;
       else counts.outdoor += 1;
+    });
+    activeTagNpcs.forEach((n) => {
+      if (tagState?.phase === 'playing' && n.id === tagState.ghostId) return;
+      counts.outdoor += 1;
     });
     return counts;
   })();
@@ -194,7 +214,14 @@ export function useTownMultiplayer({
           setLockClass(msg.lockClass || null);
           setLectureMode(Boolean(msg.lectureMode));
           setInTagMode(Boolean(msg.self?.inTag));
-          if (msg.tagState) setTagState(msg.tagState);
+          if (msg.tagState) {
+            setTagState(msg.tagState);
+            setRemoteTagNpcs(Array.isArray(msg.tagState.npcs) ? msg.tagState.npcs : []);
+            if (msg.tagState.npcOwnerId !== selfId) setLocalTagNpcs([]);
+          } else {
+            setRemoteTagNpcs([]);
+            setLocalTagNpcs([]);
+          }
           setTagQuitBoard(Array.isArray(msg.tagQuitBoard) ? msg.tagQuitBoard : []);
           setMyTagQuitCount(Number(msg.myTagQuitCount) || 0);
           setLocalTagDisguise(msg.self?.tagDisguise || null);
@@ -247,19 +274,38 @@ export function useTownMultiplayer({
           setLivePlayers((prev) => prev.filter((p) => p.id !== msg.id));
         } else if (msg.type === 'tag_joined') {
           setInTagMode(true);
-          if (msg.tagState) setTagState(msg.tagState);
+          if (msg.tagState) {
+            setTagState(msg.tagState);
+            setRemoteTagNpcs(Array.isArray(msg.tagState.npcs) ? msg.tagState.npcs : []);
+            if (msg.tagState.npcOwnerId !== selfIdRef.current) setLocalTagNpcs([]);
+          }
           setLocalTagDisguise(null);
           setLocalTagProtectedUntil(Number(msg.self?.tagProtectedUntil) || 0);
         } else if (msg.type === 'tag_left') {
           setInTagMode(false);
-          if (msg.tagState) setTagState(msg.tagState);
+          if (msg.tagState) {
+            setTagState(msg.tagState);
+            setRemoteTagNpcs(Array.isArray(msg.tagState.npcs) ? msg.tagState.npcs : []);
+          }
+          setLocalTagNpcs([]);
           setLocalTagDisguise(null);
           setLocalTagProtectedUntil(0);
           if (typeof msg.myTagQuitCount === 'number') setMyTagQuitCount(msg.myTagQuitCount);
         } else if (msg.type === 'tag_state') {
-          if (msg.tagState) setTagState(msg.tagState);
+          if (msg.tagState) {
+            setTagState(msg.tagState);
+            setRemoteTagNpcs(Array.isArray(msg.tagState.npcs) ? msg.tagState.npcs : []);
+            if (msg.tagState.npcOwnerId !== selfIdRef.current) setLocalTagNpcs([]);
+          }
+        } else if (msg.type === 'tag_npcs_moved') {
+          if (Array.isArray(msg.npcs)) {
+            setRemoteTagNpcs(msg.npcs);
+          }
         } else if (msg.type === 'tag_caught') {
-          if (msg.tagState) setTagState(msg.tagState);
+          if (msg.tagState) {
+            setTagState(msg.tagState);
+            setRemoteTagNpcs(Array.isArray(msg.tagState.npcs) ? msg.tagState.npcs : []);
+          }
           setLocalTagDisguise(null);
           setTagCaughtEvent({
             oldGhostId: msg.oldGhostId,
@@ -599,6 +645,19 @@ export function useTownMultiplayer({
     return sendPacket({ type: 'tag_ping' });
   }, [sendPacket]);
 
+  const toggleTagNpcs = useCallback((enabled) => {
+    const sent = sendPacket({ type: 'tag_toggle_npc', enabled: Boolean(enabled) });
+    if (!sent && wsUrl) {
+      callbacksRef.current.onActionRejected?.('reconnecting');
+    }
+    return sent;
+  }, [sendPacket, wsUrl]);
+
+  const sendTagNpcSync = useCallback((npcs) => {
+    if (!Array.isArray(npcs) || npcs.length === 0) return false;
+    return sendPacket({ type: 'tag_npc_sync', npcs });
+  }, [sendPacket]);
+
   const refreshTagQuits = useCallback(() => {
     return sendPacket({ type: 'tag_get_quits' });
   }, [sendPacket]);
@@ -840,6 +899,12 @@ export function useTownMultiplayer({
     myTagQuitCount,
     tagMarquee,
     tagCaughtEvent,
+    isTagNpcOwner,
+    isTagNpcActive,
+    tagNpcOwnerName: tagState?.npcOwnerName || '',
+    tagServerNpcs: Array.isArray(tagState?.npcs) ? tagState.npcs : [],
+    remoteRealPlayers,
+    setLocalTagNpcs,
     sendMove,
     sendSceneChange,
     sendSeatClaim,
@@ -851,6 +916,8 @@ export function useTownMultiplayer({
     sendTagQuizDone,
     sendTagSyncProp,
     sendTagPing,
+    toggleTagNpcs,
+    sendTagNpcSync,
     refreshTagQuits,
     resetTagQuitCount,
     issueClassQuest,

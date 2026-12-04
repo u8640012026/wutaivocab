@@ -24,7 +24,12 @@ import {
  * - Renders overhead quest markers (! / ★), bouncing Tag Ghost icon, and 3/2/1 countdowns
  */
 
-function drawBadgeCanvas(labelText, badgeIcon, isTeacher) {
+const NPC_SUIT_PALETTES = {
+  neon_lime: { topHex: '#a3e635', bottomHex: '#facc15', accentHex: '#06b6d4' },
+  neon_pink: { topHex: '#ec4899', bottomHex: '#22d3ee', accentHex: '#facc15' }
+};
+
+function drawBadgeCanvas(labelText, badgeIcon, isTeacher, isTagNpc = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 72;
@@ -33,8 +38,16 @@ function drawBadgeCanvas(labelText, badgeIcon, isTeacher) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Pill background
-  ctx.fillStyle = isTeacher ? 'rgba(217, 119, 6, 0.92)' : 'rgba(15, 23, 42, 0.82)';
-  ctx.strokeStyle = isTeacher ? 'rgba(254, 240, 138, 0.95)' : 'rgba(255, 255, 255, 0.35)';
+  ctx.fillStyle = isTeacher
+    ? 'rgba(217, 119, 6, 0.92)'
+    : isTagNpc
+      ? 'rgba(109, 40, 217, 0.92)'
+      : 'rgba(15, 23, 42, 0.82)';
+  ctx.strokeStyle = isTeacher
+    ? 'rgba(254, 240, 138, 0.95)'
+    : isTagNpc
+      ? 'rgba(103, 232, 249, 0.95)'
+      : 'rgba(255, 255, 255, 0.35)';
   ctx.lineWidth = 3;
 
   const w = 296;
@@ -85,15 +98,25 @@ export class RemotePlayerPool {
   _createAvatar(player) {
     const id = String(player.id);
     const isTeacher = Boolean(player.isVerifiedTeacher);
+    const isTagNpc = Boolean(player.isTagNpc);
+    const npcSuitColors = isTagNpc
+      ? (NPC_SUIT_PALETTES[player.npcVariant] || NPC_SUIT_PALETTES.neon_lime)
+      : null;
     const outfit = this._resolveOutfit(player, id, isTeacher);
-    const outfitKey = JSON.stringify(outfit);
+    const outfitKey = `${JSON.stringify(outfit)}|${player.npcVariant || ''}`;
 
     const group = new THREE.Group();
-    const doll = createPaperDollAvatar(outfit, { useShadowDisc: true, castShadow: false });
+    const doll = createPaperDollAvatar(outfit, {
+      useShadowDisc: true,
+      castShadow: false,
+      npcSuitColors
+    });
     group.add(doll);
 
     const badgeIcon = this._resolveBadgeIcon(player);
-    const tex = new THREE.CanvasTexture(drawBadgeCanvas(player.displayName || id, badgeIcon, isTeacher));
+    const tex = new THREE.CanvasTexture(
+      drawBadgeCanvas(player.displayName || id, badgeIcon, isTeacher, isTagNpc)
+    );
     tex.colorSpace = THREE.SRGBColorSpace;
     const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(spriteMat);
@@ -122,7 +145,7 @@ export class RemotePlayerPool {
       ghostMarker,
       countdownSprite,
       questStatus: player.questStatus || 'none',
-      badgeKey: `${player.displayName}|${badgeIcon}|${isTeacher}`,
+      badgeKey: `${player.displayName}|${badgeIcon}|${isTeacher}|${isTagNpc}`,
       targetX: player.x || 0,
       targetZ: player.z || 0,
       targetYaw: player.yaw || 0,
@@ -136,6 +159,7 @@ export class RemotePlayerPool {
 
   _resolveBadgeIcon(player) {
     if (player.isVerifiedTeacher) return '🏫';
+    if (player.isTagNpc) return '🤖';
     return '';
   }
 
@@ -207,10 +231,11 @@ export class RemotePlayerPool {
 
       const badgeIcon = this._resolveBadgeIcon(p);
       const isTeacher = Boolean(p.isVerifiedTeacher);
-      const nextKey = `${p.displayName}|${badgeIcon}|${isTeacher}`;
+      const isTagNpc = Boolean(p.isTagNpc);
+      const nextKey = `${p.displayName}|${badgeIcon}|${isTeacher}|${isTagNpc}`;
       if (nextKey !== entry.badgeKey) {
         entry.badgeKey = nextKey;
-        const nextTex = new THREE.CanvasTexture(drawBadgeCanvas(p.displayName || id, badgeIcon, isTeacher));
+        const nextTex = new THREE.CanvasTexture(drawBadgeCanvas(p.displayName || id, badgeIcon, isTeacher, isTagNpc));
         nextTex.colorSpace = THREE.SRGBColorSpace;
         entry.tex.dispose();
         entry.tex = nextTex;

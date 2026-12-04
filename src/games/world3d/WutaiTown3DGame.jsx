@@ -32,6 +32,7 @@ import {
 } from './tagPropsCatalog';
 import { groupInventoryItems } from '../../utils/inventoryHelper';
 import { TagQuizModal } from './TagQuizModal';
+import { TagNpcController } from './tagNpcEngine';
 import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
@@ -75,7 +76,8 @@ const ACTION_REJECT_MESSAGES = {
   outfit_already_committed_today: '今日已完成 1 次穿搭確定，明日台灣時間 00:00 重置！',
   outfit_not_committed_in_cloud: '雲端穿搭狀態尚未完成確定，請於更衣室再試一次！',
   quest_in_progress: '目前正在執行課堂任務中，完成後才能加入鬼抓人！',
-  tag_banned_today: '你今日當鬼離線已達 3 次，今日禁止加入鬼抓人（請洽老師於教室公佈欄重置）！'
+  tag_banned_today: '你今日當鬼離線已達 3 次，今日禁止加入鬼抓人（請洽老師於教室公佈欄重置）！',
+  tag_npc_already_active: '場上已由其他同學啟用 AI 夥伴（+2 NPC）！'
 };
 
 /**
@@ -195,6 +197,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const [tagTickNow, setTagTickNow] = useState(() => Date.now());
   const tagDoorCooldownRef = useRef(0);
   const lastTagPingKeyRef = useRef('');
+  const localPosRef = useRef({ sceneId: 'wutai', x: 0, z: 4, yaw: 0 });
+  const npcControllerRef = useRef(null);
+  const npcLoopDataRef = useRef({});
   const [isCompassDrawerOpen, setIsCompassDrawerOpen] = useState(false);
   const [isTownBgmActive, setIsTownBgmActive] = useState(true);
   const [teleportRequest, setTeleportRequest] = useState(null);
@@ -297,6 +302,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     queueInfo,
     selfPlayerId,
     remotePlayers,
+    remoteRealPlayers,
     furniture,
     activeQuest,
     questSecondsLeft,
@@ -317,6 +323,11 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     myTagQuitCount,
     tagMarquee,
     tagCaughtEvent,
+    isTagNpcOwner,
+    isTagNpcActive,
+    tagNpcOwnerName,
+    tagServerNpcs,
+    setLocalTagNpcs,
     sendMove,
     sendSceneChange,
     sendSeatClaim,
@@ -324,6 +335,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     sendCommitOutfit,
     joinTagGame,
     leaveTagGame,
+    toggleTagNpcs,
+    sendTagNpcSync,
     sendTagDisguise,
     sendTagQuizDone,
     sendTagSyncProp,
@@ -472,6 +485,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   }, [sendSeatClaim, sendSeatRelease]);
 
   const handlePositionUpdate = useCallback((pos) => {
+    localPosRef.current = { sceneId: activeSceneId, x: pos.x, z: pos.z, yaw: pos.yaw };
     if (radarDotRef.current) {
       const px = 50 + (pos.x / WUTAI_3D_WORLD.worldRadius) * 44;
       const py = 50 + (pos.z / WUTAI_3D_WORLD.worldRadius) * 44;
@@ -482,6 +496,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       sendMove(pos.x, pos.z, pos.yaw, activeSceneId);
     }
   }, [sendMove, activeSceneId]);
+
+  useEffect(() => {
+    localPosRef.current.sceneId = activeSceneId;
+  }, [activeSceneId]);
 
   const handleOpenLocation = useCallback((locId) => {
     if (inTagMode) return;
@@ -617,8 +635,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     setJoystickKnob({ x: 0, y: 0 });
   };
 
-  const studentCountInTown = remotePlayers.filter((p) => !p.isVerifiedTeacher).length + (isTeacherVerified ? 0 : 1);
-  const totalCountInTown = remotePlayers.length + 1;
+  const studentCountInTown = remoteRealPlayers.filter((p) => !p.isVerifiedTeacher).length + (isTeacherVerified ? 0 : 1);
+  const totalCountInTown = remoteRealPlayers.length + 1;
   const teacherClassCode = currentStudent?.grade && !isTeacherRoleStudent(currentStudent)
     ? `${String(currentStudent.grade).padStart(2, '0')}${String(currentStudent.class || '01').padStart(2, '0')}`
     : '0301';
@@ -626,12 +644,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const questProgressSummary = useMemo(() => {
     const all = [
       { id: 'self', displayName, questStatus: myQuestStatus, isVerifiedTeacher: isTeacherVerified },
-      ...remotePlayers
+      ...remoteRealPlayers
     ].filter((p) => !p.isVerifiedTeacher);
     const completed = all.filter((p) => p.questStatus === 'completed');
     const bought = all.filter((p) => isBoughtQuestStatus(p.questStatus));
     return { all, completed, bought };
-  }, [remotePlayers, displayName, myQuestStatus, isTeacherVerified]);
+  }, [remoteRealPlayers, displayName, myQuestStatus, isTeacherVerified]);
 
   const activeQuestMeta = useMemo(() => {
     if (!activeQuest) return null;
@@ -662,6 +680,78 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     }, 250);
     return () => clearInterval(timer);
   }, [inTagMode, tagState?.phase, tagState?.countdownEndsAt, tagState?.ghostActiveSince, tagState?.ghostQuizEndsAt, tagState?.disconnectedGhost, localTagProtectedUntil]);
+
+  // Owner-computed +2 NPC local AI simulation & sync loop
+  npcLoopDataRef.current = {
+    tagState,
+    tagServerNpcs,
+    remoteRealPlayers,
+    localTagProtectedUntil,
+    selfPlayerId,
+    activeSceneId
+  };
+
+  useEffect(() => {
+    if (isTagNpcOwner && npcControllerRef.current && Array.isArray(tagServerNpcs) && tagServerNpcs.length > 0) {
+      npcControllerRef.current.syncFromServer(tagServerNpcs, Date.now());
+    }
+  }, [isTagNpcOwner, tagServerNpcs]);
+
+  useEffect(() => {
+    if (!inTagMode || !isTagNpcOwner) {
+      if (npcControllerRef.current) npcControllerRef.current.reset();
+      setLocalTagNpcs([]);
+      return undefined;
+    }
+    if (!npcControllerRef.current) {
+      npcControllerRef.current = new TagNpcController();
+    }
+    if (Array.isArray(npcLoopDataRef.current.tagServerNpcs) && npcLoopDataRef.current.tagServerNpcs.length > 0) {
+      npcControllerRef.current.syncFromServer(npcLoopDataRef.current.tagServerNpcs, Date.now());
+    }
+    let lastTickAt = Date.now();
+    let lastSyncAt = 0;
+
+    const stepOwnerNpcs = () => {
+      const now = Date.now();
+      const dt = Math.min(0.2, Math.max(0.02, (now - lastTickAt) / 1000));
+      lastTickAt = now;
+      const d = npcLoopDataRef.current;
+      const outdoorPlayers = [];
+      for (const p of d.remoteRealPlayers || []) {
+        if (p?.inTag && (p.sceneId || 'wutai') === 'wutai') {
+          outdoorPlayers.push(p);
+        }
+      }
+      if ((d.activeSceneId || 'wutai') === 'wutai' && d.selfPlayerId) {
+        outdoorPlayers.push({
+          id: d.selfPlayerId,
+          sceneId: 'wutai',
+          x: localPosRef.current.x,
+          z: localPosRef.current.z,
+          inTag: true,
+          tagProtectedUntil: d.localTagProtectedUntil || 0
+        });
+      }
+      const next = npcControllerRef.current.step({
+        dt,
+        now,
+        tagState: d.tagState,
+        outdoorPlayers
+      });
+      if (next.length > 0) {
+        setLocalTagNpcs(next);
+        if (now - lastSyncAt >= 250) {
+          lastSyncAt = now;
+          sendTagNpcSync(next);
+        }
+      }
+    };
+
+    stepOwnerNpcs();
+    const timer = setInterval(stepOwnerNpcs, 100);
+    return () => clearInterval(timer);
+  }, [inTagMode, isTagNpcOwner, setLocalTagNpcs, sendTagNpcSync]);
 
   // Trigger Worker timer advance right when 3s countdown, 10s quiz, or 15s reconnect grace expires
   useEffect(() => {
@@ -751,7 +841,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
 
   const handleRequestLeaveTag = () => {
     soundEngine.click();
-    if ((isLocalGhost || isLocalPendingGhost) && tagPlayerCount >= 4) {
+    const realTagPlayerCount = remoteRealPlayers.length + (inTagMode ? 1 : 0);
+    if ((isLocalGhost || isLocalPendingGhost) && realTagPlayerCount >= 4) {
       setIsLeaveTagWarnOpen(true);
       return;
     }
@@ -946,6 +1037,44 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                     </span>
                   )}
                 </div>
+
+                {(() => {
+                  const lockedByOther = Boolean(isTagNpcActive && !isTagNpcOwner);
+                  return (
+                    <label
+                      title={
+                        lockedByOther
+                          ? (isZh ? `已由 ${tagNpcOwnerName || '其他玩家'} 運算 +2 NPC` : `+2 NPC controlled by ${tagNpcOwnerName || 'another player'}`)
+                          : (isZh ? '勾選後由你的裝置負責運算 2 名室外 AI 玩家（離開時自動退場）' : 'Spawn & host 2 outdoor AI NPCs on your device')
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs font-black shadow-lg select-none transition-colors ${
+                        lockedByOther
+                          ? 'bg-slate-900/75 dark:bg-slate-950/85 border-slate-500/40 text-slate-300 cursor-not-allowed opacity-80'
+                          : isTagNpcOwner
+                          ? 'bg-violet-700/90 dark:bg-violet-800/95 border-violet-300/60 text-white cursor-pointer hover:bg-violet-600/95'
+                          : 'bg-slate-900/85 dark:bg-slate-950/90 border-violet-400/40 text-violet-200 cursor-pointer hover:bg-slate-800/95 dark:hover:bg-slate-900/95'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isTagNpcActive}
+                        disabled={lockedByOther}
+                        onChange={(e) => {
+                          soundEngine.click();
+                          toggleTagNpcs(e.target.checked);
+                        }}
+                        className="w-3.5 h-3.5 rounded accent-violet-400 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                      <span className="sm:hidden">🤖 +2</span>
+                      <span className="hidden sm:inline">🤖 +2 NPC</span>
+                      {lockedByOther && tagNpcOwnerName && (
+                        <span className="hidden md:inline text-[10px] font-bold text-slate-300/90 max-w-[84px] truncate">
+                          ({tagNpcOwnerName})
+                        </span>
+                      )}
+                    </label>
+                  );
+                })()}
 
                 {isLocalGhost && tagState?.phase === 'playing' && (
                   <div className="px-2 sm:px-2.5 py-1 rounded-xl bg-slate-900/85 dark:bg-slate-950/90 border border-amber-400/40 text-amber-200 text-[11px] font-black shadow-lg">
