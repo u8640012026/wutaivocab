@@ -14,6 +14,7 @@ import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D'
 import { DEFAULT_AVATAR_OUTFIT } from './avatarCatalog';
 import { buildClassroomInterior } from './classroomBuilders3D';
 import { buildHomeInterior } from './homeBuilders3D';
+import { buildBookstoreInterior } from './bookstoreBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
@@ -447,6 +448,8 @@ export const World3DCanvas = ({
     if (worldManifest.sceneType === 'indoor') {
       indoorCtx = worldManifest.indoorKind === 'home'
         ? buildHomeInterior(worldManifest, envRefs, isDarkRef.current)
+        : worldManifest.indoorKind === 'bookstore'
+        ? buildBookstoreInterior(worldManifest, envRefs, isDarkRef.current)
         : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId
@@ -576,7 +579,7 @@ export const World3DCanvas = ({
           return;
         }
         if (tagOnly) return;
-        if (worldManifest.indoorKind === 'home' && nearestHomeProp) {
+        if (nearestHomeProp) {
           propsRef.current.onHomePropInteract?.(nearestHomeProp);
           return;
         }
@@ -1101,9 +1104,13 @@ export const World3DCanvas = ({
             nearestId = p.cfg.locationId;
           }
 
-          // Principal walking patrol inside classroom (pauses when talking or player is close)
+          // Principal / Counter NPC patrol (stationary NPCs like Manager Leopard stay at counter)
           const pLimbs = p.mesh.userData.limbs;
-          if (inDialogue || distToPrincipal <= 2.3) {
+          if (p.stationary || !Array.isArray(p.cfg.waypoints)) {
+            if (inDialogue || distToPrincipal <= p.cfg.triggerRadius + 0.5) {
+              p.mesh.rotation.y = Math.atan2(st.x - pPos.x, st.z - pPos.z);
+            }
+          } else if (inDialogue || distToPrincipal <= 2.3) {
             const faceAngle = Math.atan2(st.x - pPos.x, st.z - pPos.z);
             p.mesh.rotation.y = faceAngle;
             if (pLimbs) {
@@ -1150,6 +1157,13 @@ export const World3DCanvas = ({
           }
 
           p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
+        }
+
+        // Gentle idle breathing for indoor bookstore customers
+        if (Array.isArray(indoorCtx.customers)) {
+          indoorCtx.customers.forEach((cust) => {
+            cust.group.position.y = cust.baseY + Math.sin(tSec * 1.8 + cust.phase) * 0.025;
+          });
         }
 
         // Classroom Visiting Teacher patrolling (visible when not in Tag mode)
@@ -1214,9 +1228,9 @@ export const World3DCanvas = ({
           }
         }
 
-        // Home interactive props proximity check
+        // Indoor interactive props proximity check
         nearestHomeProp = null;
-        if (worldManifest.indoorKind === 'home' && Array.isArray(worldManifest.interactiveProps)) {
+        if (Array.isArray(worldManifest.interactiveProps)) {
           let bestPropDist = Infinity;
           worldManifest.interactiveProps.forEach((hp) => {
             const pd = Math.hypot(st.x - hp.pos[0], st.z - hp.pos[2]);
@@ -1314,7 +1328,7 @@ export const World3DCanvas = ({
           const b = worldManifest.buildings.find((item) => item.locationId === nearestId);
           const locMeta = locationsById[nearestId];
           const locTitle = zhUi ? (locMeta?.nameZh || nearestId) : (locMeta?.nameEn || nearestId);
-          if (b?.indoorWorldId) {
+          if (b?.indoorWorldId && (!isTagActive || b.allowInTag !== false)) {
             nextNearestAction = { type: 'enter', building: b, label: zhUi ? `走進 ${locTitle}` : `Enter ${locTitle}` };
           } else if (!isTagActive) {
             nextNearestAction = { type: 'npc', id: nearestId, label: zhUi ? `和 ${locTitle} 對話` : `Talk: ${locTitle}` };
@@ -1491,12 +1505,13 @@ export const World3DCanvas = ({
           if (!isTagActive && indoorCtx.principal) {
             const pPos = indoorCtx.principal.group.position;
             const pDist = Math.hypot(st.x - pPos.x, st.z - pPos.z);
+            const pCfg = indoorCtx.principal.cfg;
             pushLabel(pPos.x, 2.55, pPos.z, {
-              id: indoorCtx.principal.cfg.locationId,
+              id: pCfg.locationId,
               actionType: 'principal_indoor',
-              nameZh: zhUi ? '校長 (Principal)' : 'Principal',
-              avatar: '🏫',
-              isNearby: pDist <= indoorCtx.principal.cfg.triggerRadius,
+              nameZh: zhUi ? (pCfg.nameZh || '校長 (Principal)') : (pCfg.nameEn || 'Principal'),
+              avatar: pCfg.avatar || '🏫',
+              isNearby: pDist <= pCfg.triggerRadius,
               actionHint: zhUi ? 'E 對話' : 'E Talk'
             });
           }
@@ -1533,7 +1548,9 @@ export const World3DCanvas = ({
           pushLabel(ex.position[0], 2.5, ex.position[1], {
             id: 'exit_door',
             actionType: 'exit_indoor',
-            nameZh: zhUi ? (worldManifest.indoorKind === 'home' ? '家門口' : '教室大門') : 'Exit Door',
+            nameZh: zhUi
+              ? (ex.labelZh || (worldManifest.indoorKind === 'home' ? '家門口' : '教室大門'))
+              : (ex.labelEn || 'Exit Door'),
             avatar: '🚪',
             isNearby: exDist <= ex.triggerRadius,
             actionHint: zhUi ? 'E 出去' : 'E Exit'
@@ -1564,11 +1581,12 @@ export const World3DCanvas = ({
           }
         } else {
           npcEntries.forEach((entry) => {
-            if (isTagActive && !entry.cfg.indoorWorldId) return;
+            if (isTagActive && (!entry.cfg.indoorWorldId || entry.cfg.allowInTag === false)) return;
             const [nx, nz] = entry.cfg.npcPosition;
             const dist = Math.hypot(st.x - nx, st.z - nz);
             if (dist > 34 && !entry.isTeacherHere) return;
             const locMeta = locationsById[entry.cfg.locationId];
+            const enterHint = entry.cfg.indoorWorldId === 'wutai_school_indoor' ? 'E 進入教室' : 'E 進入室內';
             pushLabel(nx, 2.75, nz, {
               id: entry.cfg.locationId,
               actionType: entry.cfg.indoorWorldId ? 'enter_indoor' : 'npc',
@@ -1576,7 +1594,7 @@ export const World3DCanvas = ({
               avatar: locMeta?.npcAvatar || '📍',
               isNearby: dist <= entry.cfg.triggerRadius,
               isTeacherHere: !isTagActive && entry.isTeacherHere,
-              actionHint: entry.cfg.indoorWorldId ? (zhUi ? 'E 進入教室' : 'E Enter') : (zhUi ? 'E 對話' : 'E Talk')
+              actionHint: entry.cfg.indoorWorldId ? (zhUi ? enterHint : 'E Enter') : (zhUi ? 'E 對話' : 'E Talk')
             });
           });
         }

@@ -2582,7 +2582,7 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (msg.type === 'scene_change') {
-      const nextScene = (msg.sceneId === 'wutai_school_indoor' || msg.sceneId === 'wutai_home_indoor')
+      const nextScene = (msg.sceneId === 'wutai_school_indoor' || msg.sceneId === 'wutai_home_indoor' || msg.sceneId === 'wutai_bookstore_indoor')
         ? msg.sceneId
         : 'wutai';
       const rawX = Number(msg.x);
@@ -2600,7 +2600,7 @@ export class WutaiTownRoom extends DurableObject {
 
     if (msg.type === 'seat_claim') {
       const seatId = String(msg.seatId || '');
-      const inSeatScene = att.sceneId === 'wutai_school_indoor' || att.sceneId === 'wutai_home_indoor';
+      const inSeatScene = att.sceneId === 'wutai_school_indoor' || att.sceneId === 'wutai_home_indoor' || att.sceneId === 'wutai_bookstore_indoor';
       if (!seatId || !inSeatScene) {
         ws.serializeAttachment(att);
         return;

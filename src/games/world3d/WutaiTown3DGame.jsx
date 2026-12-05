@@ -18,6 +18,7 @@ import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
 import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
 import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
+import { WUTAI_BOOKSTORE_INDOOR } from './worlds/wutaiBookstoreIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
 import { World3DCanvas } from './World3DCanvas';
 import { Town3DDialogueHud } from './Town3DDialogueHud';
@@ -56,6 +57,7 @@ const WORLD_REGISTRY = {
   wutai: WUTAI_3D_WORLD,
   wutai_school_indoor: WUTAI_SCHOOL_INDOOR,
   wutai_home_indoor: WUTAI_HOME_INDOOR,
+  wutai_bookstore_indoor: WUTAI_BOOKSTORE_INDOOR,
   sydney_opera: SYDNEY_OPERA_WORLD
 };
 
@@ -510,6 +512,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
 
   const handleEnterIndoor = useCallback((indoorWorldId, exitSpawn) => {
     if (transitionLockRef.current || !WORLD_REGISTRY[indoorWorldId]) return;
+    const target = WORLD_REGISTRY[indoorWorldId];
+    if (inTagMode && target.allowInTag === false) {
+      setChalkToast(isZh ? '🚪 鬼抓人期間書局暫停營業，請往教室或家裡躲藏！' : '🚪 Bookstore is closed during Tag! Hide in School or Home.');
+      setTimeout(() => setChalkToast(null), 2200);
+      return;
+    }
     if (inTagMode) {
       const remMs = 4000 - (Date.now() - tagDoorCooldownRef.current);
       if (remMs > 0) {
@@ -523,10 +531,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     stopSpeech();
     soundEngine.click();
     setOutdoorReturnSpawn(exitSpawn);
-    setTransitionBanner(`🏫 走進 ${WORLD_REGISTRY[indoorWorldId].titleZh}...`);
+    setTransitionBanner(isZh ? `🏫 走進 ${target.titleZh}...` : `🏫 Entering ${target.titleEn}...`);
 
     setTimeout(() => {
-      const target = WORLD_REGISTRY[indoorWorldId];
       setActiveSceneId(indoorWorldId);
       setSeatedInfo(null);
       sendSceneChange(indoorWorldId, target.spawnPoint[0], target.spawnPoint[1], Math.PI);
@@ -576,6 +583,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? (isZh ? '🚢 搭船離開雪梨港，返回霧臺小鎮...' : '🚢 Sailing back from Sydney Harbour to Wutai Town...')
         : isHomeIndoor
         ? (isZh ? '🏡 走出家門回到霧臺小鎮...' : '🏡 Exiting Home to Wutai Town...')
+        : activeSceneId === 'wutai_bookstore_indoor'
+        ? (isZh ? '📚 走出雲豹書局回到霧臺小鎮...' : '📚 Exiting Bookstore to Wutai Town...')
         : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
     );
 
@@ -584,6 +593,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? { x: -20.4, z: 2.0, yaw: 0 }
         : activeSceneId === 'wutai_home_indoor'
         ? { x: -10.4, z: 15.8, yaw: 0 }
+        : activeSceneId === 'wutai_bookstore_indoor'
+        ? { x: -10.8, z: -17.2, yaw: 0 }
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);
@@ -668,7 +679,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     if (!propData) return;
     soundEngine.correct();
     if (propData.sentenceEn) {
-      speakEnglish(propData.sentenceEn, 'ibu');
+      speakEnglish(propData.sentenceEn, propData.voiceId || 'ibu');
     }
     if (propData.roomId) {
       handleQuestProgress('dialogue', 'home', propData.roomId);

@@ -52,7 +52,11 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [-10.8, -18.8],
       npcBodyColor: 0xb45309,
       npcHeadColor: 0xfcd34d,
-      triggerRadius: 3.5
+      triggerRadius: 3.5,
+      indoorWorldId: 'wutai_bookstore_indoor',
+      exitSpawnPoint: [-10.8, -17.2],
+      exitYaw: 0,
+      allowInTag: false
     },
     {
       locationId: 'supermarket',

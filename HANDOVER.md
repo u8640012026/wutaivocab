@@ -120,6 +120,16 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-05 3D 霧臺小鎮新增「雲豹書局 (`wutai_bookstore_indoor`) 室內場景」＋ 通用 `interactiveProps` 抽取**：
+  1. **真實書店空間與雙語互動（`worlds/wutaiBookstoreIndoor.js` / `bookstoreBuilders3D.js`）**：
+     - 建置 `16m × 14m` 暖木質書店大廳：含 L 型結帳櫃台與收銀機、**雲豹店長 (`Manager Leopard`)** 駐守對話與購物（對齊現有 9 項文具／書籍商品與 5 套對話劇本）、中央新書展示台、西／北／東三面滿架彩色書背與雙語分區招牌（文具區／學科與探險裝備／雙語繪本區）、東南側靠窗閱讀角（2 張可入座木椅＋日夜燈光）。
+     - 店內配置 **2 位靜態微動顧客**（零 `boxColliders`，完全不擋走路動線），並抽出 `World3DCanvas.jsx` 通用 `interactiveProps` 與動態門牌／NPC 標籤，供後續商店室內低耗費複用。
+  2. **鬼抓人商業空間隔離（`allowInTag: false`）**：
+     - 鬼抓人期間自動鎖定雲豹書局大門並隱藏進入提示（若誤觸則跳出雙語提示請往教室或家裡躲藏），維持 `TAG_ALLOWED_SCENES` 僅限室外廣場、教室與學生家（學生家邏輯維持不變）。
+     - `workers/wutai-town-do/src/index.js` 同步於 `scene_change` / `seat_claim` 允許 `wutai_bookstore_indoor` 同步。
+  3. **驗證完成**：
+     - 通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（45.25s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+
 - **2026-12-05 3D 小鎮「三頻道隔離 ＋ 右側毛玻璃教室發言表 ＋ 教師金框／自由打字色分」（Worker `48616f1a-e5c7-4028-a723-07133cac5fa5`）**：
   1. **三頻道嚴格隔離（`workers/wutai-town-do/src/index.js` `_isInClassroomChannel` / `_broadcast`）**：
      - 頻道 1：**一般小鎮公頻**（`!inTag` 且不在教室頻道）；頻道 2：**鬼抓人頻道**（`inTag`）；頻道 3：**教室上課頻道**（`wutai_school_indoor` 且「已入座學生」或「已驗證教師」）。
