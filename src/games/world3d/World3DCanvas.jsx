@@ -364,6 +364,16 @@ export const World3DCanvas = ({
       return;
     }
 
+    if (lbl.actionType === 'cart_station') {
+      const cs = worldManifest.cartStation;
+      if (cs && Math.hypot(st.x - cs.position[0], st.z - cs.position[1]) <= cs.triggerRadius + 0.5) {
+        propsRef.current.onToggleShoppingCart?.();
+      } else if (cs) {
+        st.targetPoint = { x: cs.position[0], z: cs.position[1] + 1.0, autoToggleCart: true };
+      }
+      return;
+    }
+
     if (lbl.actionType === 'exit_landmark') {
       const rp = worldManifest.returnPier;
       if (rp && Math.hypot(st.x - rp.position[0], st.z - rp.position[1]) <= rp.triggerRadius + 0.5) {
@@ -731,6 +741,22 @@ export const World3DCanvas = ({
             return;
           }
 
+          if (ud.actionType === 'cart_station') {
+            const cs = worldManifest.cartStation;
+            if (cs && Math.hypot(playerStateRef.current.x - cs.position[0], playerStateRef.current.z - cs.position[1]) <= cs.triggerRadius + 0.5) {
+              propsRef.current.onToggleShoppingCart?.();
+            } else if (cs) {
+              playerStateRef.current.seatedSeat = null;
+              propsRef.current.onSeatChange?.(null);
+              playerStateRef.current.targetPoint = {
+                x: cs.position[0],
+                z: cs.position[1] + 1.0,
+                autoToggleCart: true
+              };
+            }
+            return;
+          }
+
           const resolvedSeat = (ud.instancedSeatMap && typeof hit.instanceId === 'number')
             ? ud.instancedSeatMap[hit.instanceId]
             : (ud.seatId && indoorCtx ? indoorCtx.seats.find((s) => s.id === ud.seatId) : null);
@@ -1024,6 +1050,8 @@ export const World3DCanvas = ({
             st.targetPoint = null;
             if (tp.autoExitIndoor) {
               propsRef.current.onExitIndoor?.();
+            } else if (tp.autoToggleCart) {
+              propsRef.current.onToggleShoppingCart?.();
             } else if (tp.autoEnterBuilding) {
               const b = tp.autoEnterBuilding;
               propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
@@ -1606,6 +1634,22 @@ export const World3DCanvas = ({
             isNearby: exDist <= ex.triggerRadius,
             actionHint: zhUi ? 'E 出去' : 'E Exit'
           });
+
+          const cs = worldManifest.cartStation;
+          if (!isTagActive && cs) {
+            const csDist = Math.hypot(st.x - cs.position[0], st.z - cs.position[1]);
+            const pushing = Boolean(propsRef.current.hasShoppingCart);
+            pushLabel(cs.position[0], 1.75, cs.position[1], {
+              id: 'cart_station',
+              actionType: 'cart_station',
+              nameZh: pushing
+                ? (zhUi ? '歸還購物推車' : 'Return Cart')
+                : (zhUi ? '取用購物推車' : 'Push Cart'),
+              avatar: '🛒',
+              isNearby: csDist <= cs.triggerRadius,
+              actionHint: pushing ? (zhUi ? 'E 歸還' : 'E Return') : (zhUi ? 'E 推車' : 'E Push')
+            });
+          }
 
           const qw = worldManifest.bulletinBoard;
           if (!isTagActive && qw) {

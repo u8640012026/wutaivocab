@@ -173,45 +173,45 @@ export const WUTAI_SUPERMARKET_INDOOR = {
   allowInTag: false,
   titleZh: '黑熊超市',
   titleEn: 'Black Bear Supermarket',
-  roomSize: { width: 22, depth: 18, height: 5.2 },
-  spawnPoint: [4.8, 7.2],
+  roomSize: { width: 22, depth: 22, height: 5.2 },
+  spawnPoint: [0, 9.0],
   spawnYaw: Math.PI,
   exitDoor: {
-    position: [-4.8, 8.45],
+    position: [0, 10.45],
     triggerRadius: 1.85,
-    labelZh: '走出結帳出口回到小鎮',
+    labelZh: '走出超市回到小鎮',
     labelEn: 'Exit Supermarket'
   },
   sensorDoors: [
     {
       id: 'entrance_door',
       kind: 'entrance',
-      position: [4.8, 8.7],
-      width: 2.8,
-      triggerRadius: 2.7,
-      labelZh: '顧客入口',
+      position: [4.8, 5.2],
+      width: 3.0,
+      triggerRadius: 2.8,
+      labelZh: '賣場顧客入口',
       labelEn: 'ENTRANCE'
     },
     {
       id: 'exit_door',
       kind: 'exit',
-      position: [-4.8, 8.7],
-      width: 2.8,
-      triggerRadius: 2.7,
+      position: [-4.8, 5.2],
+      width: 3.0,
+      triggerRadius: 2.8,
       labelZh: '結帳出口',
-      labelEn: 'EXIT'
+      labelEn: 'CHECKOUT EXIT'
     }
   ],
   cartStation: {
-    position: [7.6, 6.9],
-    triggerRadius: 2.2
+    position: [5.0, 7.9],
+    triggerRadius: 2.5
   },
   counterNpc: {
     locationId: 'supermarket',
     nameZh: '黑熊店長 (Manager Bear)',
     nameEn: 'Manager Bear',
     avatar: '🐻',
-    startPosition: [-5.5, 4.9],
+    startPosition: [-5.8, 3.2],
     bodyColor: 0x1f2937,
     headColor: 0x374151,
     accentColor: 0x10b981,
@@ -220,25 +220,33 @@ export const WUTAI_SUPERMARKET_INDOOR = {
   seats: [
     {
       id: 'supermarket_bench_1',
-      label: '服務台休息椅 1',
-      labelEn: 'Rest Bench 1',
-      position: [8.4, 2.8],
-      yaw: -Math.PI / 2,
+      label: '外區休息椅 1',
+      labelEn: 'Lobby Chair 1',
+      position: [-7.2, 7.6],
+      yaw: Math.PI / 2,
       seatHeight: 0.45
     },
     {
       id: 'supermarket_bench_2',
-      label: '服務台休息椅 2',
-      labelEn: 'Rest Bench 2',
-      position: [8.4, 4.1],
+      label: '外區休息椅 2',
+      labelEn: 'Lobby Chair 2',
+      position: [-5.4, 7.6],
       yaw: -Math.PI / 2,
+      seatHeight: 0.45
+    },
+    {
+      id: 'supermarket_bench_3',
+      label: '外區休息椅 3',
+      labelEn: 'Lobby Chair 3',
+      position: [-7.2, 9.2],
+      yaw: Math.PI / 2,
       seatHeight: 0.45
     }
   ],
   customers: [
     {
       id: 'supermarket_customer_1',
-      position: [0.3, -1.8],
+      position: [0.2, -2.4],
       yaw: Math.PI / 2,
       outfit: {
         skin: 'warm',
@@ -255,7 +263,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
     },
     {
       id: 'supermarket_customer_2',
-      position: [7.5, -3.5],
+      position: [7.4, -4.2],
       yaw: -Math.PI / 2,
       outfit: {
         skin: 'light',
@@ -272,7 +280,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
     },
     {
       id: 'supermarket_customer_3',
-      position: [-4.2, -5.6],
+      position: [-4.5, -6.8],
       yaw: 0,
       outfit: {
         skin: 'tan',
@@ -290,32 +298,32 @@ export const WUTAI_SUPERMARKET_INDOOR = {
   ],
   interactiveProps: [
     {
-      id: 'supermarket_seasonal_promo',
-      nameZh: '季節特惠展示區',
-      nameEn: 'Seasonal Promo Island',
-      icon: '🎁',
-      pos: [3.2, 1.2, 3.6],
-      voiceId: 'supermarket',
-      isSeasonalPromo: true,
-      sentenceEn: 'Welcome to the seasonal special display!',
-      sentenceZh: '歡迎參觀進門限時季節特惠展示區！'
-    },
-    {
       id: 'supermarket_service_center',
       nameZh: '顧客服務中心',
       nameEn: 'Customer Service Center',
       icon: '🛎️',
-      pos: [8.8, 1.2, 5.5],
+      pos: [8.6, 1.2, 8.2],
       voiceId: 'supermarket',
       sentenceEn: 'Welcome! Ask at the customer service center if you need help.',
-      sentenceZh: '歡迎光臨！需要協助或兌換點數請洽顧客服務中心。'
+      sentenceZh: '歡迎光臨外區服務中心！需要協助或兌換點數請洽這裡。'
+    },
+    {
+      id: 'supermarket_seasonal_promo',
+      nameZh: '季節特惠展示區',
+      nameEn: 'Seasonal Promo Island',
+      icon: '🎁',
+      pos: [4.2, 1.2, 1.8],
+      voiceId: 'supermarket',
+      isSeasonalPromo: true,
+      sentenceEn: 'Welcome to the seasonal special display!',
+      sentenceZh: '歡迎參觀賣場限時季節特惠展示區！'
     },
     {
       id: 'supermarket_fruits',
       nameZh: '生鮮水果展示架',
       nameEn: 'Fresh Fruit Stand',
       icon: '🍎',
-      pos: [9.5, 1.1, 0.2],
+      pos: [9.5, 1.1, -0.5],
       voiceId: 'supermarket',
       sentenceEn: 'I would like some fresh apples, bananas, and oranges.',
       sentenceZh: '我想買一些新鮮的蘋果、香蕉和橘子。'
@@ -325,7 +333,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '有機蔬菜區',
       nameEn: 'Fresh Vegetables',
       icon: '🥦',
-      pos: [9.5, 1.1, -4.0],
+      pos: [9.5, 1.1, -5.2],
       voiceId: 'supermarket',
       sentenceEn: 'Green vegetables and red tomatoes are healthy for us.',
       sentenceZh: '翠綠的蔬菜和紅番茄對身體非常健康。'
@@ -335,7 +343,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '乳品飲料冷藏櫃',
       nameEn: 'Cold Drinks & Milk Fridge',
       icon: '🥛',
-      pos: [2.8, 1.2, -7.8],
+      pos: [3.2, 1.2, -9.8],
       voiceId: 'supermarket',
       sentenceEn: 'The milk and apple juice are cold inside the fridge.',
       sentenceZh: '冷藏櫃裡的鮮奶和蘋果汁冰冰涼涼的很好喝。'
@@ -345,7 +353,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '冰淇淋冷凍櫃',
       nameEn: 'Ice Cream Freezer',
       icon: '🍨',
-      pos: [-3.8, 1.2, -7.8],
+      pos: [-3.6, 1.2, -9.8],
       voiceId: 'supermarket',
       sentenceEn: 'Do you want strawberry or chocolate ice cream from the freezer?',
       sentenceZh: '你要從冷凍櫃拿草莓還是巧克力冰淇淋呢？'
@@ -355,7 +363,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '現烤烘焙麵包坊',
       nameEn: 'Fresh Bakery',
       icon: '🥐',
-      pos: [-9.5, 1.1, -2.0],
+      pos: [-9.5, 1.1, -3.2],
       voiceId: 'supermarket',
       sentenceEn: 'The warm bread and croissants smell so good!',
       sentenceZh: '剛出爐的麵包和可頌聞起來好香喔！'
@@ -365,7 +373,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '零食餅乾走道',
       nameEn: 'Snacks & Cookies Aisle',
       icon: '🍪',
-      pos: [2.2, 1.1, -1.6],
+      pos: [2.4, 1.1, -3.2],
       voiceId: 'supermarket',
       sentenceEn: 'There are crispy cookies and potato chips in this aisle.',
       sentenceZh: '這條走道有酥脆的餅乾和洋芋片。'
@@ -375,7 +383,7 @@ export const WUTAI_SUPERMARKET_INDOOR = {
       nameZh: '調味罐頭與日用品區',
       nameEn: 'Pantry & Daily Goods',
       icon: '🥫',
-      pos: [-2.2, 1.1, -1.6],
+      pos: [-2.4, 1.1, -3.2],
       voiceId: 'supermarket',
       sentenceEn: 'We can find rice, noodles, and daily goods on these shelves.',
       sentenceZh: '貨架上有白米、麵條和各種生活日用品。'

@@ -335,19 +335,16 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   eastWall.position.set(halfW, H / 2, 0);
   group.add(eastWall);
 
-  // South wall segments leaving two 3.2m doorways at x = -4.8 (Exit) and x = +4.8 (Entrance)
+  // South outer wall (solid with main entrance/exit opening at center x=0)
   const southSegments = [
-    [-8.7, 4.6],  // -11.0 to -6.4
-    [0, 6.4],     // -3.2 to +3.2
-    [8.7, 4.6]    // +6.4 to +11.0
+    [-6.5, 9.0], // -11.0 to -2.0
+    [6.5, 9.0]   // +2.0 to +11.0
   ];
   southSegments.forEach(([sx, sw]) => {
     const seg = new THREE.Mesh(new THREE.BoxGeometry(sw, H, 0.3), wallMat);
     seg.position.set(sx, H / 2, halfD);
     group.add(seg);
-    boxColliders.push({ minX: sx - sw / 2, maxX: sx + sw / 2, minZ: halfD - 0.25, maxZ: halfD + 0.25 });
   });
-  // Green header band along top of south wall
   const southHeader = new THREE.Mesh(new THREE.BoxGeometry(W, 1.4, 0.34), accentWallMat);
   southHeader.position.set(0, H - 0.7, halfD);
   group.add(southHeader);
@@ -357,18 +354,34 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     { minX: -halfW - 0.5, maxX: halfW + 0.5, minZ: -halfD - 0.5, maxZ: -halfD + 0.35 },
     { minX: -halfW - 0.5, maxX: -halfW + 0.35, minZ: -halfD, maxZ: halfD },
     { minX: halfW - 0.35, maxX: halfW + 0.5, minZ: -halfD, maxZ: halfD },
-    { minX: -halfW - 0.5, maxX: halfW + 0.5, minZ: halfD + 0.3, maxZ: halfD + 1.0 }
+    { minX: -halfW - 0.5, maxX: halfW + 0.5, minZ: halfD - 0.25, maxZ: halfD + 1.0 }
   );
 
-  // 2. Sensor Sliding Doors (Entrance & Exit)
-  const sensorDoors = [];
+  // Glass Partition Wall at z = 5.2 separating Outer Buffer Lobby (z > 5.2) from Inner Sales Floor (z < 5.2)
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0xbae6fd,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.42,
     roughness: 0.12,
     metalness: 0.2
   });
+  const partitionBaseMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.65 });
+  const partitionSegments = [
+    [-8.65, 4.7], // -11.0 to -6.3
+    [0, 6.6],     // -3.3 to +3.3
+    [8.65, 4.7]   // +6.3 to +11.0
+  ];
+  partitionSegments.forEach(([px, pw]) => {
+    const lowWall = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.05, 0.2), partitionBaseMat);
+    lowWall.position.set(px, 0.525, 5.2);
+    const glassPane = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.75, 0.08), glassMat);
+    glassPane.position.set(px, 1.925, 5.2);
+    group.add(lowWall, glassPane);
+    boxColliders.push({ minX: px - pw / 2, maxX: px + pw / 2, minZ: 5.02, maxZ: 5.38 });
+  });
+
+  // 2. Sensor Sliding Doors on the z = 5.2 Partition (Entrance at +4.8, Checkout Exit at -4.8)
+  const sensorDoors = [];
   const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.6 });
 
   (worldManifest.sensorDoors || []).forEach((sd) => {
@@ -388,14 +401,17 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
 
     const ledMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), ledMat);
-    led.position.set(0, leafH + 0.16, -0.16);
+    led.position.set(0, leafH + 0.16, 0.16);
 
     const signTex = createSignCanvasTexture(sd.labelZh, sd.labelEn, sd.kind === 'entrance' ? '#059669' : '#d97706', '#ffffff');
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.58), new THREE.MeshBasicMaterial({ map: signTex }));
-    sign.position.set(0, leafH + 0.68, -0.16);
-    sign.rotation.y = Math.PI;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.62), new THREE.MeshBasicMaterial({ map: signTex }));
+    sign.position.set(0, leafH + 0.68, 0.16);
 
-    doorGroup.add(leftLeaf, rightLeaf, headerBar, led, sign);
+    const signBack = sign.clone();
+    signBack.rotation.y = Math.PI;
+    signBack.position.z = -0.16;
+
+    doorGroup.add(leftLeaf, rightLeaf, headerBar, led, sign, signBack);
     group.add(doorGroup);
 
     const collider = {
@@ -419,31 +435,44 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     });
   });
 
-  // 3. Cart Bay (7.6, 6.9)
+  // 3. Outer Lobby Cart Bay ([5.0, 7.9]) — clickable parked carts
   if (worldManifest.cartStation) {
     const [cx, cz] = worldManifest.cartStation.position;
     const bayPad = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 0.04, 1.8),
+      new THREE.BoxGeometry(2.6, 0.04, 1.9),
       new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.7 })
     );
     bayPad.position.set(cx, 0.02, cz);
+    bayPad.userData = { actionType: 'cart_station' };
     group.add(bayPad);
+    interactiveMeshes.push(bayPad);
+
+    const markCart = (cObj) => {
+      cObj.traverse((ch) => {
+        if (ch.isMesh) {
+          ch.userData = { actionType: 'cart_station' };
+          interactiveMeshes.push(ch);
+        }
+      });
+    };
 
     const parked1 = createShoppingCartMesh();
-    parked1.position.set(cx - 0.45, 0, cz);
+    parked1.position.set(cx - 0.48, 0, cz);
     parked1.rotation.y = Math.PI;
+    markCart(parked1);
     group.add(parked1);
 
     const parked2 = createShoppingCartMesh();
-    parked2.position.set(cx + 0.45, 0, cz);
+    parked2.position.set(cx + 0.48, 0, cz);
     parked2.rotation.y = Math.PI;
+    markCart(parked2);
     group.add(parked2);
   }
 
-  // 4. 12-Month Seasonal Promo Island ([3.2, 3.6])
+  // 4. Inner Sales Floor: 12-Month Seasonal Promo Island ([4.2, 1.8])
   const seasonTheme = getSupermarketSeasonTheme(options.seasonMonthOverride);
   const promoGroup = new THREE.Group();
-  promoGroup.position.set(3.2, 0, 3.6);
+  promoGroup.position.set(4.2, 0, 1.8);
   const promoBase = new THREE.Mesh(
     new THREE.CylinderGeometry(1.55, 1.7, 0.9, 20),
     new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
@@ -453,9 +482,8 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   promoGroup.add(buildSeasonalCenterpiece(seasonTheme));
   markProp(promoGroup, 'supermarket_seasonal_promo');
   group.add(promoGroup);
-  boxColliders.push({ minX: 1.5, maxX: 4.9, minZ: 1.9, maxZ: 5.3 });
+  boxColliders.push({ minX: 2.5, maxX: 5.9, minZ: 0.1, maxZ: 3.5 });
 
-  // Update interactive prop description with current month's seasonal theme
   if (propAnchors.has('supermarket_seasonal_promo')) {
     const cur = propAnchors.get('supermarket_seasonal_promo');
     propAnchors.set('supermarket_seasonal_promo', {
@@ -468,9 +496,9 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     });
   }
 
-  // 5. Customer Service Center ([8.8, 5.5])
+  // 5. Outer Lobby: Customer Service Center ([8.6, 8.2])
   const svcGroup = new THREE.Group();
-  svcGroup.position.set(8.8, 0, 5.5);
+  svcGroup.position.set(8.6, 0, 8.2);
   const svcDesk = new THREE.Mesh(
     new THREE.BoxGeometry(2.6, 1.05, 1.2),
     new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 })
@@ -484,32 +512,32 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   const svcSignTex = createSignCanvasTexture('顧客服務中心', 'SERVICE CENTER', '#0284c7', '#fde047');
   const svcSign = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.65), new THREE.MeshBasicMaterial({ map: svcSignTex }));
   svcSign.position.set(0, 2.2, 0);
-  svcSign.rotation.y = -Math.PI / 4;
+  svcSign.rotation.y = -Math.PI / 6;
   svcGroup.add(svcDesk, svcTop, svcSign);
   markProp(svcGroup, 'supermarket_service_center');
   group.add(svcGroup);
-  boxColliders.push({ minX: 7.4, maxX: 10.2, minZ: 4.8, maxZ: 6.2 });
+  boxColliders.push({ minX: 7.2, maxX: 10.0, minZ: 7.5, maxZ: 8.9 });
 
-  // 6. Checkout Counters (South-Left near Exit: [-5.5, 4.9] & [-8.2, 4.9])
+  // 6. Inner Sales Floor Checkout Counters ([-5.8, 3.2] & [-8.3, 3.2])
   const beltMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
   const counterMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
-  [-5.5, -8.2].forEach((cx, idx) => {
+  [-5.8, -8.3].forEach((cx, idx) => {
     const lane = new THREE.Group();
-    lane.position.set(cx, 0, 4.9);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 2.8), counterMat);
+    lane.position.set(cx, 0, 3.2);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 2.6), counterMat);
     body.position.y = 0.475;
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.06, 2.2), beltMat);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.06, 2.0), beltMat);
     belt.position.set(0, 0.98, -0.1);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.3, 8), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
-    pole.position.set(0.35, 1.6, 0.9);
+    pole.position.set(0.35, 1.6, 0.85);
     const lamp = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.28, 0.38),
       new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x22c55e : 0xfbbf24 })
     );
-    lamp.position.set(0.35, 2.3, 0.9);
+    lamp.position.set(0.35, 2.3, 0.85);
     lane.add(body, belt, pole, lamp);
     group.add(lane);
-    boxColliders.push({ minX: cx - 0.65, maxX: cx + 0.65, minZ: 3.4, maxZ: 6.4 });
+    boxColliders.push({ minX: cx - 0.65, maxX: cx + 0.65, minZ: 1.8, maxZ: 4.6 });
   });
 
   // 7. Center Gondola Aisles (Snacks & Pantry)
@@ -523,7 +551,6 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     spine.position.y = 0.95;
     g.add(spine);
 
-    // Colorful product boxes on both sides
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 6; col++) {
         const c = shelfColors[(row + col) % shelfColors.length];
@@ -540,8 +567,8 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     boxColliders.push({ minX: gx - 0.92, maxX: gx + 0.92, minZ: gz - 2.8, maxZ: gz + 2.8 });
   };
 
-  buildGondola(2.2, -1.6, 'supermarket_snacks_aisle', [0xef4444, 0xf59e0b, 0x3b82f6, 0xec4899]);
-  buildGondola(-2.2, -1.6, 'supermarket_pantry_aisle', [0x10b981, 0xd97706, 0x6366f1, 0xf97316]);
+  buildGondola(2.4, -3.2, 'supermarket_snacks_aisle', [0xef4444, 0xf59e0b, 0x3b82f6, 0xec4899]);
+  buildGondola(-2.4, -3.2, 'supermarket_pantry_aisle', [0x10b981, 0xd97706, 0x6366f1, 0xf97316]);
 
   // 8. East Wall Fresh Produce (Fruits & Veggies)
   const buildProduceStand = (px, pz, propId, itemColors) => {
@@ -566,8 +593,8 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     boxColliders.push({ minX: px - 0.9, maxX: px + 0.9, minZ: pz - 1.8, maxZ: pz + 1.8 });
   };
 
-  buildProduceStand(9.7, 0.2, 'supermarket_fruits', [0xef4444, 0xfacc15, 0xf97316]);
-  buildProduceStand(9.7, -4.0, 'supermarket_veggies', [0x22c55e, 0x16a34a, 0xef4444]);
+  buildProduceStand(9.7, -0.5, 'supermarket_fruits', [0xef4444, 0xfacc15, 0xf97316]);
+  buildProduceStand(9.7, -5.2, 'supermarket_veggies', [0x22c55e, 0x16a34a, 0xef4444]);
 
   // 9. North Wall Chillers & Freezers
   const buildFridgeBank = (fx, fz, propId, isFreezer) => {
@@ -600,12 +627,12 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     boxColliders.push({ minX: fx - 2.9, maxX: fx + 2.9, minZ: fz - 0.8, maxZ: fz + 0.85 });
   };
 
-  buildFridgeBank(2.8, -8.1, 'supermarket_dairy_fridge', false);
-  buildFridgeBank(-3.8, -8.1, 'supermarket_frozen_fridge', true);
+  buildFridgeBank(3.2, -10.1, 'supermarket_dairy_fridge', false);
+  buildFridgeBank(-3.6, -10.1, 'supermarket_frozen_fridge', true);
 
   // 10. West Wall Bakery
   const bakery = new THREE.Group();
-  bakery.position.set(-9.7, 0, -2.0);
+  bakery.position.set(-9.7, 0, -3.2);
   const bakeryCounter = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.1, 4.2),
     new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 })
@@ -623,16 +650,30 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   }
   markProp(bakery, 'supermarket_bakery');
   group.add(bakery);
-  boxColliders.push({ minX: -10.6, maxX: -8.8, minZ: -4.2, maxZ: 0.2 });
+  boxColliders.push({ minX: -10.6, maxX: -8.8, minZ: -5.4, maxZ: -1.0 });
 
-  // 11. Service Center Benches
+  // 11. Outer Lobby Rest Tables & Chairs
+  const tableMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+  const legMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.6 });
+  [
+    [-6.3, 7.6],
+    [-6.3, 9.2]
+  ].forEach(([tx, tz]) => {
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.08, 16), tableMat);
+    top.position.set(tx, 0.72, tz);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.7, 10), legMat);
+    ped.position.set(tx, 0.35, tz);
+    group.add(top, ped);
+    boxColliders.push({ minX: tx - 0.65, maxX: tx + 0.65, minZ: tz - 0.65, maxZ: tz + 0.65 });
+  });
+
   (worldManifest.seats || []).forEach((s) => {
-    const bench = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.45, 1.1),
+    const chair = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.45, 0.55),
       new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 })
     );
-    bench.position.set(s.position[0], 0.225, s.position[1]);
-    group.add(bench);
+    chair.position.set(s.position[0], 0.225, s.position[1]);
+    group.add(chair);
   });
 
   // 12. Counter NPC (Manager Bear)
