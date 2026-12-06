@@ -278,6 +278,18 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     propAnchors.set(p.id, { ...p });
   });
 
+  // Bright modern supermarket ceiling lights
+  const lightA = new THREE.PointLight(0xf8fafc, isDark ? 2.8 : 1.5, 28, 1.0);
+  lightA.position.set(-5.0, H - 0.6, -2.5);
+  const lightB = new THREE.PointLight(0xf8fafc, isDark ? 2.8 : 1.5, 28, 1.0);
+  lightB.position.set(5.0, H - 0.6, -2.5);
+  const lightC = new THREE.PointLight(0xfffbeb, isDark ? 2.4 : 1.3, 28, 1.0);
+  lightC.position.set(0, H - 0.6, 4.5);
+  group.add(lightA, lightB, lightC);
+  if (envRefs?.lampLights) {
+    envRefs.lampLights.push(lightA, lightB, lightC);
+  }
+
   // 1. Floor & Ceiling
   const floorTex = createTileFloorTexture(isDark);
   const floor = new THREE.Mesh(
@@ -286,13 +298,14 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
+  floor.name = 'walkable_ground';
   floor.userData.isGround = true;
   group.add(floor);
   groundTargets.push(floor);
 
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ color: isDark ? 0x1e293b : 0xf8fafc, roughness: 0.9, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color: isDark ? 0x1e293b : 0xf8fafc, roughness: 0.9 })
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = H;
@@ -627,6 +640,7 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
   let principal = null;
   if (pCfg) {
     const pGroup = new THREE.Group();
+    const npcMesh = new THREE.Group();
     const pBody = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32, 0.4, 1.15, 14),
       new THREE.MeshStandardMaterial({ color: pCfg.bodyColor, roughness: 0.65 })
@@ -641,16 +655,24 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     earL.position.set(-0.2, 1.7, 0);
     const earR = earL.clone();
     earR.position.x = 0.2;
+    npcMesh.add(pBody, pHead, earL, earR);
+    npcMesh.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.userData = { actionType: 'principal_indoor', locationId: pCfg.locationId };
+        interactiveMeshes.push(obj);
+      }
+    });
+
     const pRing = new THREE.Mesh(
       new THREE.RingGeometry(pCfg.triggerRadius - 0.14, pCfg.triggerRadius, 32),
       new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
     );
     pRing.rotation.x = -Math.PI / 2;
     pRing.position.y = 0.04;
-    pGroup.add(pBody, pHead, earL, earR, pRing);
+    pGroup.add(npcMesh, pRing);
     pGroup.position.set(pCfg.startPosition[0], 0, pCfg.startPosition[1]);
     group.add(pGroup);
-    principal = { group: pGroup, ring: pRing, cfg: pCfg };
+    principal = { group: pGroup, mesh: npcMesh, ring: pRing, cfg: pCfg, stationary: true };
   }
 
   // 13. Ambient Customer NPCs
@@ -661,6 +683,18 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     group.add(doll);
     return { id: c.id, doll, phaseOffset: idx * 1.4 };
   });
+
+  // 14. Exit Door Mat at Checkout Exit
+  const ex = worldManifest.exitDoor;
+  const exitMat = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 1.3),
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
+  exitMat.rotation.x = -Math.PI / 2;
+  exitMat.position.set(ex.position[0], 0.025, ex.position[1]);
+  exitMat.userData = { actionType: 'exit_indoor' };
+  group.add(exitMat);
+  interactiveMeshes.push(exitMat);
 
   if (envRefs?.scene) {
     envRefs.scene.background = new THREE.Color(isDark ? 0x0f172a : 0xdbeafe);
@@ -673,6 +707,8 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     groundTargets,
     interactiveMeshes,
     propAnchors,
+    seats: worldManifest.seats || [],
+    exitMat,
     principal,
     visitingTeacher: null,
     customerNpcs,

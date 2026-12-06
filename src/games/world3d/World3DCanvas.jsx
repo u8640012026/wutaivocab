@@ -1138,10 +1138,10 @@ export const World3DCanvas = ({
             nearestId = p.cfg.locationId;
           }
 
-          // Principal / Counter NPC patrol (stationary NPCs like Manager Leopard stay at counter)
-          const pLimbs = p.mesh.userData.limbs;
+          // Principal / Counter NPC patrol (stationary NPCs like Manager Leopard / Manager Bear stay at counter)
+          const pLimbs = p.mesh?.userData?.limbs;
           if (p.stationary || !Array.isArray(p.cfg.waypoints)) {
-            if (inDialogue || distToPrincipal <= p.cfg.triggerRadius + 0.5) {
+            if (p.mesh && (inDialogue || distToPrincipal <= p.cfg.triggerRadius + 0.5)) {
               p.mesh.rotation.y = Math.atan2(st.x - pPos.x, st.z - pPos.z);
             }
           } else if (inDialogue || distToPrincipal <= 2.3) {
