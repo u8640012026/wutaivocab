@@ -19,6 +19,7 @@ import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
 import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
 import { WUTAI_BOOKSTORE_INDOOR } from './worlds/wutaiBookstoreIndoor';
+import { WUTAI_SUPERMARKET_INDOOR, getSupermarketSeasonTheme } from './worlds/wutaiSupermarketIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
 import { World3DCanvas } from './World3DCanvas';
 import { Town3DDialogueHud } from './Town3DDialogueHud';
@@ -50,7 +51,8 @@ import {
   Compass, Music, VolumeX, Sun, Moon, Eye, Map as MapIcon, DoorOpen,
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
   ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink, Shirt, Plane, Info,
-  Ghost, Zap, RotateCcw, MessageSquare, ChevronLeft, ChevronRight, ArrowDown, Send, Trash2, Keyboard
+  Ghost, Zap, RotateCcw, MessageSquare, ChevronLeft, ChevronRight, ArrowDown, Send, Trash2, Keyboard,
+  Settings, ShoppingCart
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -58,6 +60,7 @@ const WORLD_REGISTRY = {
   wutai_school_indoor: WUTAI_SCHOOL_INDOOR,
   wutai_home_indoor: WUTAI_HOME_INDOOR,
   wutai_bookstore_indoor: WUTAI_BOOKSTORE_INDOOR,
+  wutai_supermarket_indoor: WUTAI_SUPERMARKET_INDOOR,
   sydney_opera: SYDNEY_OPERA_WORLD
 };
 
@@ -217,6 +220,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const [standUpSignal, setStandUpSignal] = useState(0);
   const [chalkToast, setChalkToast] = useState(null);
   const [kickBanner, setKickBanner] = useState(null);
+  const [hasShoppingCart, setHasShoppingCart] = useState(false);
+  const [supermarketSeasonMonth, setSupermarketSeasonMonth] = useState(null);
+  const [isMobileGearOpen, setIsMobileGearOpen] = useState(false);
+  const isSupermarketIndoor = activeSceneId === 'wutai_supermarket_indoor';
 
   const [activeDialogueLocation, setActiveDialogueLocation] = useState(null);
   const [activeDialogueIsTeacher, setActiveDialogueIsTeacher] = useState(false);
@@ -514,7 +521,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     if (transitionLockRef.current || !WORLD_REGISTRY[indoorWorldId]) return;
     const target = WORLD_REGISTRY[indoorWorldId];
     if (inTagMode && target.allowInTag === false) {
-      setChalkToast(isZh ? '🚪 鬼抓人期間書局暫停營業，請往教室或家裡躲藏！' : '🚪 Bookstore is closed during Tag! Hide in School or Home.');
+      setChalkToast(isZh ? `🚪 鬼抓人期間 ${target.titleZh} 暫停營業，請往教室或家裡躲藏！` : `🚪 ${target.titleEn} is closed during Tag! Hide in School or Home.`);
       setTimeout(() => setChalkToast(null), 2200);
       return;
     }
@@ -578,6 +585,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     transitionLockRef.current = true;
     stopSpeech();
     soundEngine.click();
+    const returnedCart = activeSceneId === 'wutai_supermarket_indoor' && hasShoppingCart;
+    if (returnedCart) {
+      setHasShoppingCart(false);
+    }
     setTransitionBanner(
       isSydneyLandmark
         ? (isZh ? '🚢 搭船離開雪梨港，返回霧臺小鎮...' : '🚢 Sailing back from Sydney Harbour to Wutai Town...')
@@ -585,6 +596,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? (isZh ? '🏡 走出家門回到霧臺小鎮...' : '🏡 Exiting Home to Wutai Town...')
         : activeSceneId === 'wutai_bookstore_indoor'
         ? (isZh ? '📚 走出雲豹書局回到霧臺小鎮...' : '📚 Exiting Bookstore to Wutai Town...')
+        : activeSceneId === 'wutai_supermarket_indoor'
+        ? (isZh
+            ? (returnedCart ? '🛒 已自動歸還購物推車，走出黑熊超市回到霧臺小鎮...' : '🐻 走出黑熊超市回到霧臺小鎮...')
+            : (returnedCart ? '🛒 Cart returned! Exiting Supermarket to Wutai Town...' : '🐻 Exiting Supermarket to Wutai Town...'))
         : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
     );
 
@@ -595,6 +610,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? { x: -10.4, z: 15.8, yaw: 0 }
         : activeSceneId === 'wutai_bookstore_indoor'
         ? { x: -10.8, z: -17.2, yaw: 0 }
+        : activeSceneId === 'wutai_supermarket_indoor'
+        ? { x: 11.6, z: -16.8, yaw: 0 }
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);
@@ -608,7 +625,21 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         transitionLockRef.current = false;
       }, 280);
     }, 220);
-  }, [outdoorReturnSpawn, sendSceneChange, activeSceneId, isHomeIndoor, isSydneyLandmark, isZh, inTagMode]);
+  }, [outdoorReturnSpawn, sendSceneChange, activeSceneId, isHomeIndoor, isSydneyLandmark, isZh, inTagMode, hasShoppingCart]);
+
+  const handleToggleShoppingCart = useCallback(() => {
+    soundEngine.click();
+    setHasShoppingCart((prev) => {
+      const next = !prev;
+      setChalkToast(
+        next
+          ? (isZh ? '🛒 已推上購物推車！走出結帳出口會自動歸還。' : '🛒 Pushing shopping cart! Auto-returns on exit.')
+          : (isZh ? '🛒 已歸還購物推車。' : '🛒 Shopping cart returned.')
+      );
+      setTimeout(() => setChalkToast(null), 2200);
+      return next;
+    });
+  }, [isZh]);
 
   const handleSeatChange = useCallback((seat) => {
     setSeatedInfo(seat);
@@ -1133,6 +1164,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           setSydneyLoadProgress(100);
           setIsSydneyLoaded(true);
         }}
+        hasShoppingCart={hasShoppingCart}
+        supermarketSeasonMonth={supermarketSeasonMonth}
+        onToggleShoppingCart={handleToggleShoppingCart}
       />
 
       {/* ── Top Floating Glass HUD (Normal / Executing Class Quest / Tag Minimalist) ── */}
@@ -1561,42 +1595,92 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto flex-wrap justify-end">
-              {isTeacherVerified ? (
-                <button
-                  onClick={() => setIsTeacherPanelOpen((p) => !p)}
-                  className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
-                    isTeacherPanelOpen || teacherBuildProp
-                      ? 'bg-amber-500 border-amber-200 text-white'
-                      : 'bg-amber-600/85 hover:bg-amber-500 border-amber-300/40 text-white'
-                  }`}
-                  title={isZh ? '教師課堂控台（擺設、5分鐘任務、踢出/鎖定）' : 'Teacher Classroom Console'}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isSuperuser ? (isZh ? '超級控台' : 'Super Admin') : (isZh ? '教師控台' : 'Teacher')}</span>
-                </button>
-              ) : !isExecutingClassQuest ? (
-                <button
-                  onClick={() => setIsTeacherAuthOpen(true)}
-                  className="px-2 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 text-xs font-black backdrop-blur-md border border-amber-400/30 flex items-center gap-1 shadow-lg cursor-pointer"
-                  title={isZh ? '輸入教師後台密碼以解鎖教師控台' : 'Teacher Login'}
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">{isZh ? '教師驗證' : 'Teacher'}</span>
-                </button>
-              ) : null}
+              {/* ── Desktop: Full Utility Row (>= 640px) ── */}
+              <div className="hidden sm:flex items-center gap-1.5">
+                {isTeacherVerified ? (
+                  <button
+                    onClick={() => setIsTeacherPanelOpen((p) => !p)}
+                    className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${
+                      isTeacherPanelOpen || teacherBuildProp
+                        ? 'bg-amber-500 border-amber-200 text-white'
+                        : 'bg-amber-600/85 hover:bg-amber-500 border-amber-300/40 text-white'
+                    }`}
+                    title={isZh ? '教師課堂控台（擺設、5分鐘任務、踢出/鎖定）' : 'Teacher Classroom Console'}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isSuperuser ? (isZh ? '超級控台' : 'Super Admin') : (isZh ? '教師控台' : 'Teacher')}</span>
+                  </button>
+                ) : !isExecutingClassQuest ? (
+                  <button
+                    onClick={() => setIsTeacherAuthOpen(true)}
+                    className="px-2 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 text-xs font-black backdrop-blur-md border border-amber-400/30 flex items-center gap-1 shadow-lg cursor-pointer"
+                    title={isZh ? '輸入教師後台密碼以解鎖教師控台' : 'Teacher Login'}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">{isZh ? '教師驗證' : 'Teacher'}</span>
+                  </button>
+                ) : null}
 
-              <button
-                onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 transition-all ${
-                  cameraMode === 'first'
-                    ? 'bg-sky-500/90 border-sky-200 text-white'
-                    : 'bg-slate-900/75 border-white/20 text-white hover:bg-slate-800'
-                }`}
-                title={isZh ? '切換第一人稱 / 第三人稱視角 (快捷鍵 V)' : 'Toggle 1st / 3rd Person View (V)'}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{cameraMode === 'first' ? (isZh ? '第一視角' : '1st View') : (isZh ? '第三視角' : '3rd View')}</span>
-              </button>
+                <button
+                  onClick={() => setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'))}
+                  className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-black backdrop-blur-md border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 transition-all ${
+                    cameraMode === 'first'
+                      ? 'bg-sky-500/90 border-sky-200 text-white'
+                      : 'bg-slate-900/75 border-white/20 text-white hover:bg-slate-800'
+                  }`}
+                  title={isZh ? '切換第一人稱 / 第三人稱視角 (快捷鍵 V)' : 'Toggle 1st / 3rd Person View (V)'}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{cameraMode === 'first' ? (isZh ? '第一視角' : '1st View') : (isZh ? '第三視角' : '3rd View')}</span>
+                </button>
+
+                {!isExecutingClassQuest && (
+                  <button
+                    onClick={() => setIsQuestBoardOpen(true)}
+                    className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-600/85 hover:bg-indigo-500 text-white text-xs font-black backdrop-blur-md border border-indigo-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
+                    title={isZh ? '每日個人探索任務' : 'Daily Quests'}
+                  >
+                    <ScrollText className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">{isZh ? '每日' : 'Quests'}</span>
+                  </button>
+                )}
+
+                {!isExecutingClassQuest && (
+                  <button
+                    onClick={() => setIsBackpackOpen(true)}
+                    className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black backdrop-blur-md border border-amber-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
+                    title={isZh ? '冒險背包' : 'Backpack'}
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">{inventory?.length || 0}</span>
+                  </button>
+                )}
+
+                <button
+                  onClick={() => { soundEngine.click(); toggleLang(); }}
+                  className="p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-sky-300 text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer"
+                  title={isZh ? 'Switch to English' : '切換繁體中文'}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isZh ? 'EN' : '中'}</span>
+                </button>
+
+                <button
+                  onClick={() => { soundEngine.click(); toggleTheme(); }}
+                  className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
+                  title={isDark ? (isZh ? '切換為日間風景' : 'Day Sky') : (isZh ? '切換為星空夜景' : 'Night Sky')}
+                >
+                  {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                </button>
+
+                <button
+                  onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); }}
+                  className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-200 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
+                  title={isTownBgmActive ? (isZh ? '靜音背景音樂' : 'Mute BGM') : (isZh ? '播放背景音樂' : 'Play BGM')}
+                >
+                  {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                </button>
+              </div>
 
               {!isIndoor && (
                 <button
@@ -1609,54 +1693,40 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                 </button>
               )}
 
-              {!isExecutingClassQuest && (
+              {isSupermarketIndoor && hasShoppingCart && (
                 <button
-                  onClick={() => setIsQuestBoardOpen(true)}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-indigo-600/85 hover:bg-indigo-500 text-white text-xs font-black backdrop-blur-md border border-indigo-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
-                  title={isZh ? '每日個人探索任務' : 'Daily Quests'}
+                  onClick={handleToggleShoppingCart}
+                  className="px-2 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-black backdrop-blur-md border border-emerald-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
+                  title={isZh ? '目前正推著購物推車（點擊可收起/歸還）' : 'Pushing Shopping Cart'}
                 >
-                  <ScrollText className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">{isZh ? '每日' : 'Quests'}</span>
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isZh ? '推車中' : 'Cart'}</span>
                 </button>
               )}
 
-              {!isExecutingClassQuest && (
-                <button
-                  onClick={() => setIsBackpackOpen(true)}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-xs font-black backdrop-blur-md border border-amber-300/40 flex items-center gap-1 shadow-lg cursor-pointer"
-                  title={isZh ? '冒險背包' : 'Backpack'}
+              {isSupermarketIndoor && (
+                <select
+                  value={supermarketSeasonMonth ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value ? Number(e.target.value) : null;
+                    setSupermarketSeasonMonth(v);
+                  }}
+                  aria-label={isZh ? '預覽超市季節特展月份' : 'Preview Supermarket Season Month'}
+                  className="px-2 py-1.5 rounded-xl bg-slate-900/85 text-amber-300 text-[11px] font-black border border-amber-400/35 shadow-lg cursor-pointer outline-none"
                 >
-                  <Package className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">{inventory?.length || 0}</span>
-                </button>
+                  <option value="">{isZh ? '📅 本月特展' : '📅 Current'}</option>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => {
+                    const th = getSupermarketSeasonTheme(m);
+                    return (
+                      <option key={m} value={m}>
+                        {th.icon} {isZh ? `${m}月` : `M${m}`}
+                      </option>
+                    );
+                  })}
+                </select>
               )}
 
-              <button
-                onClick={() => { soundEngine.click(); toggleLang(); }}
-                className="p-1.5 sm:px-2 sm:py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-sky-300 text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer"
-                title={isZh ? 'Switch to English' : '切換繁體中文'}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isZh ? 'EN' : '中'}</span>
-              </button>
-
-              <button
-                onClick={() => { soundEngine.click(); toggleTheme(); }}
-                className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-amber-300 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
-                title={isDark ? (isZh ? '切換為日間風景' : 'Day Sky') : (isZh ? '切換為星空夜景' : 'Night Sky')}
-              >
-                {isDark ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-              </button>
-
-              <button
-                onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); }}
-                className="p-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-200 backdrop-blur-md border border-white/20 shadow-lg cursor-pointer"
-                title={isTownBgmActive ? (isZh ? '靜音背景音樂' : 'Mute BGM') : (isZh ? '播放背景音樂' : 'Play BGM')}
-              >
-                {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
-              </button>
-
-              <div className="hidden xs:flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md border border-white/20 text-xs font-black text-white shadow-lg">
+              <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md border border-white/20 text-xs font-black text-white shadow-lg">
                 {questAllowance > 0 && (
                   <span
                     title={isZh ? '本輪任務專用臨時代金（不影響真實金幣）' : 'Temporary Quest Allowance'}
@@ -1682,11 +1752,100 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                     {serverTownCoins}
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-emerald-300">
+                <span className="hidden xs:flex items-center gap-1 text-emerald-300">
                   <Trophy className="w-3.5 h-3.5" />
                   {displayQuestPoints}
                 </span>
               </div>
+
+              {/* ── Mobile: Downward Gear Dropdown (< 640px) ── */}
+              <div className="relative sm:hidden">
+                <button
+                  onClick={() => { soundEngine.click(); setIsMobileGearOpen((p) => !p); }}
+                  className={`p-1.5 rounded-xl backdrop-blur-md border shadow-lg cursor-pointer transition-all ${
+                    isMobileGearOpen
+                      ? 'bg-emerald-600 border-emerald-300 text-white'
+                      : 'bg-slate-900/80 border-white/25 text-slate-100'
+                  }`}
+                  title={isZh ? '更多功能設定' : 'Settings & Tools'}
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                {isMobileGearOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-48 rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-white/20 shadow-2xl p-1.5 flex flex-col gap-1 z-50 text-xs font-black text-white">
+                    <button
+                      onClick={() => {
+                        setCameraMode((prev) => (prev === 'third' ? 'first' : 'third'));
+                        setIsMobileGearOpen(false);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left"
+                    >
+                      <Eye className="w-4 h-4 text-sky-400" />
+                      <span>{cameraMode === 'first' ? (isZh ? '切回第三視角' : '3rd Person View') : (isZh ? '切第一人稱視角' : '1st Person View')}</span>
+                    </button>
+                    {!isExecutingClassQuest && (
+                      <button
+                        onClick={() => { setIsQuestBoardOpen(true); setIsMobileGearOpen(false); }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left"
+                      >
+                        <ScrollText className="w-4 h-4 text-indigo-400" />
+                        <span>{isZh ? '每日探索任務' : 'Daily Quests'}</span>
+                      </button>
+                    )}
+                    {!isExecutingClassQuest && (
+                      <button
+                        onClick={() => { setIsBackpackOpen(true); setIsMobileGearOpen(false); }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Package className="w-4 h-4 text-amber-400" />
+                          <span>{isZh ? '冒險背包' : 'Backpack'}</span>
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/25 text-amber-300 text-[10px]">{inventory?.length || 0}</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { soundEngine.click(); toggleLang(); setIsMobileGearOpen(false); }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left"
+                    >
+                      <Globe className="w-4 h-4 text-sky-300" />
+                      <span>{isZh ? 'Switch to English' : '切換繁體中文'}</span>
+                    </button>
+                    <button
+                      onClick={() => { soundEngine.click(); toggleTheme(); setIsMobileGearOpen(false); }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left"
+                    >
+                      {isDark ? <Moon className="w-4 h-4 text-cyan-300" /> : <Sun className="w-4 h-4 text-amber-300" />}
+                      <span>{isDark ? (isZh ? '切換日間風景' : 'Day Sky') : (isZh ? '切換星空夜景' : 'Night Sky')}</span>
+                    </button>
+                    <button
+                      onClick={() => { soundEngine.click(); setIsTownBgmActive((p) => !p); setIsMobileGearOpen(false); }}
+                      className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-left"
+                    >
+                      {isTownBgmActive ? <Music className="w-4 h-4 text-amber-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                      <span>{isTownBgmActive ? (isZh ? '靜音背景音樂' : 'Mute BGM') : (isZh ? '播放背景音樂' : 'Play BGM')}</span>
+                    </button>
+                    {isTeacherVerified ? (
+                      <button
+                        onClick={() => { setIsTeacherPanelOpen((p) => !p); setIsMobileGearOpen(false); }}
+                        className="w-full px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 flex items-center gap-2.5 text-left"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>{isSuperuser ? (isZh ? '超級控台' : 'Super Admin') : (isZh ? '教師控台' : 'Teacher Console')}</span>
+                      </button>
+                    ) : !isExecutingClassQuest ? (
+                      <button
+                        onClick={() => { setIsTeacherAuthOpen(true); setIsMobileGearOpen(false); }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-white/10 text-amber-300 flex items-center gap-2.5 text-left"
+                      >
+                        <Lock className="w-4 h-4" />
+                        <span>{isZh ? '教師驗證' : 'Teacher Login'}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
               {!isExecutingClassQuest && isWorkerEnabled && isCloudStudent && !isTeacherVerified && !townEntryTicket && (
                 <button
                   onClick={() => { setTownPinError(''); setTownPinInput(''); setIsTownPinModalOpen(true); }}

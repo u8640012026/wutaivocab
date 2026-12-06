@@ -15,6 +15,7 @@ import { DEFAULT_AVATAR_OUTFIT } from './avatarCatalog';
 import { buildClassroomInterior } from './classroomBuilders3D';
 import { buildHomeInterior } from './homeBuilders3D';
 import { buildBookstoreInterior } from './bookstoreBuilders3D';
+import { buildSupermarketInterior, createShoppingCartMesh } from './supermarketBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
@@ -93,7 +94,10 @@ export const World3DCanvas = ({
   onSeatChange,
   onPositionUpdate,
   onSceneLoadProgress,
-  onSceneLoaded
+  onSceneLoaded,
+  hasShoppingCart = false,
+  supermarketSeasonMonth = null,
+  onToggleShoppingCart
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
@@ -450,6 +454,10 @@ export const World3DCanvas = ({
         ? buildHomeInterior(worldManifest, envRefs, isDarkRef.current)
         : worldManifest.indoorKind === 'bookstore'
         ? buildBookstoreInterior(worldManifest, envRefs, isDarkRef.current)
+        : worldManifest.indoorKind === 'supermarket'
+        ? buildSupermarketInterior(worldManifest, envRefs, isDarkRef.current, {
+            seasonMonthOverride: supermarketSeasonMonth
+          })
         : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId
@@ -579,6 +587,11 @@ export const World3DCanvas = ({
           return;
         }
         if (tagOnly) return;
+        const cs = worldManifest.cartStation;
+        if (cs && Math.hypot(st.x - cs.position[0], st.z - cs.position[1]) <= cs.triggerRadius) {
+          propsRef.current.onToggleShoppingCart?.();
+          return;
+        }
         if (nearestHomeProp) {
           propsRef.current.onHomePropInteract?.(nearestHomeProp);
           return;
@@ -883,28 +896,49 @@ export const World3DCanvas = ({
         }
       }
 
-      for (let i = 0; i < boxColliders.length; i++) {
-        const b = boxColliders[i];
-        const closestX = THREE.MathUtils.clamp(rx, b.minX, b.maxX);
-        const closestZ = THREE.MathUtils.clamp(rz, b.minZ, b.maxZ);
-        const dx = rx - closestX;
-        const dz = rz - closestZ;
-        const distSq = dx * dx + dz * dz;
-        if (distSq < pad * pad) {
-          if (distSq > 0.00001) {
-            const dist = Math.sqrt(distSq);
-            rx = closestX + (dx / dist) * pad;
-            rz = closestZ + (dz / dist) * pad;
-          } else {
-            // Inside box: push out along nearest edge
-            rx = b.maxX + pad;
+      const resolveBoxList = (tx, tz, radiusPad) => {
+        let outX = tx;
+        let outZ = tz;
+        for (let i = 0; i < boxColliders.length; i++) {
+          const b = boxColliders[i];
+          if (b.disabled) continue;
+          const closestX = THREE.MathUtils.clamp(outX, b.minX, b.maxX);
+          const closestZ = THREE.MathUtils.clamp(outZ, b.minZ, b.maxZ);
+          const dx = outX - closestX;
+          const dz = outZ - closestZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < radiusPad * radiusPad) {
+            if (distSq > 0.00001) {
+              const dist = Math.sqrt(distSq);
+              outX = closestX + (dx / dist) * radiusPad;
+              outZ = closestZ + (dz / dist) * radiusPad;
+            } else {
+              outX = b.maxX + radiusPad;
+            }
           }
         }
-      }
+        return [outX, outZ];
+      };
+
+      [rx, rz] = resolveBoxList(rx, rz, pad);
 
       if (worldManifest.sceneType === 'indoor') {
         const hw = worldManifest.roomSize.width / 2 - 0.65;
         const hd = worldManifest.roomSize.depth / 2 - 0.65;
+        if (propsRef.current.hasShoppingCart && worldManifest.indoorKind === 'supermarket') {
+          const stYaw = playerStateRef.current.yaw;
+          const cartDist = 0.90;
+          const cx = rx + Math.sin(stYaw) * cartDist;
+          const cz = rz + Math.cos(stYaw) * cartDist;
+          const [rcx, rcz] = resolveBoxList(cx, cz, 0.44);
+          rx += (rcx - cx);
+          rz += (rcz - cz);
+          const clampedCx = THREE.MathUtils.clamp(rx + Math.sin(stYaw) * cartDist, -hw, hw);
+          const clampedCz = THREE.MathUtils.clamp(rz + Math.cos(stYaw) * cartDist, -hd, hd);
+          rx += clampedCx - (rx + Math.sin(stYaw) * cartDist);
+          rz += clampedCz - (rz + Math.cos(stYaw) * cartDist);
+          [rx, rz] = resolveBoxList(rx, rz, pad);
+        }
         rx = THREE.MathUtils.clamp(rx, -hw, hw);
         rz = THREE.MathUtils.clamp(rz, -hd, hd);
       } else if (worldManifest.sceneType === 'glb_landmark' && worldManifest.walkBounds) {
@@ -1247,7 +1281,7 @@ export const World3DCanvas = ({
         let closestSeat = null;
         let closestSeatDist = Infinity;
         if (!st.seatedSeat) {
-          indoorCtx.seats.forEach((seat) => {
+          (indoorCtx.seats || []).forEach((seat) => {
             if (occupiedSeatsRef.current.has(seat.id)) return;
             const sd = Math.hypot(st.x - seat.position[0], st.z - seat.position[1]);
             if (sd <= 1.35 && sd < closestSeatDist) {
@@ -1257,6 +1291,9 @@ export const World3DCanvas = ({
           });
         }
         st.nearestSeat = closestSeat;
+
+        const cs = worldManifest.cartStation;
+        const nearCartStation = Boolean(cs && Math.hypot(st.x - cs.position[0], st.z - cs.position[1]) <= cs.triggerRadius);
 
         const zhUi = propsRef.current.isZh !== false;
         if (distToExit <= ex.triggerRadius) {
@@ -1268,7 +1305,21 @@ export const World3DCanvas = ({
           const vtLabel = visitingTeacherId === 'ibu' ? (zhUi ? '和外師 Ibu 買道具' : 'Talk to Teacher Ibu') : (zhUi ? '和外師 Mario 買道具' : 'Talk to Teacher Mario');
           nextNearestAction = { type: 'visiting_teacher', label: vtLabel };
         } else if (!isTagActive && insidePrincipal && p) {
-          nextNearestAction = { type: 'npc', id: p.cfg.locationId, label: zhUi ? '和 校長 對話' : 'Talk to Principal' };
+          const npcShortZh = (p.cfg.nameZh || '校長').replace(/\s*\([^)]*\)/, '');
+          const npcShortEn = p.cfg.nameEn || 'Principal';
+          nextNearestAction = {
+            type: 'npc',
+            id: p.cfg.locationId,
+            label: zhUi ? `和 ${npcShortZh} 對話` : `Talk to ${npcShortEn}`
+          };
+        } else if (!isTagActive && nearCartStation) {
+          const pushing = Boolean(propsRef.current.hasShoppingCart);
+          nextNearestAction = {
+            type: 'cart_station',
+            label: pushing
+              ? (zhUi ? '🛒 歸還購物推車' : '🛒 Return Cart')
+              : (zhUi ? '🛒 推購物推車' : '🛒 Push Cart')
+          };
         } else if (!isTagActive && nearestHomeProp) {
           nextNearestAction = {
             type: 'home_prop',
@@ -1718,7 +1769,7 @@ export const World3DCanvas = ({
         container.removeChild(domEl);
       }
     };
-  }, [worldManifest, visitingTeacherLocationId, visitingTeacherId, hasMetTeacherToday, locationsById, joystickRef]);
+  }, [worldManifest, visitingTeacherLocationId, visitingTeacherId, hasMetTeacherToday, locationsById, joystickRef, supermarketSeasonMonth]);
 
   const handleActionButtonClick = () => {
     if (!nearestAction) return;
@@ -1729,6 +1780,8 @@ export const World3DCanvas = ({
       propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
     } else if (nearestAction.type === 'visiting_teacher') {
       propsRef.current.onInteractVisitingTeacher?.();
+    } else if (nearestAction.type === 'cart_station') {
+      propsRef.current.onToggleShoppingCart?.();
     } else if (nearestAction.type === 'home_prop') {
       propsRef.current.onHomePropInteract?.(nearestAction.propData);
     } else if (nearestAction.type === 'npc') {

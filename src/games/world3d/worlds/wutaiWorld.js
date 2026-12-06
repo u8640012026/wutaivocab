@@ -70,7 +70,11 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [11.6, -17.8],
       npcBodyColor: 0x1f2937,
       npcHeadColor: 0x374151,
-      triggerRadius: 3.6
+      triggerRadius: 3.6,
+      indoorWorldId: 'wutai_supermarket_indoor',
+      exitSpawnPoint: [11.6, -16.8],
+      exitYaw: 0,
+      allowInTag: false
     },
     {
       locationId: 'plaza',
