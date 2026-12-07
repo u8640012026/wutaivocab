@@ -16,7 +16,8 @@ export const INTERNAL_DQ_META_KEYS = [
   '_archived_status',
   '_claimed_quests',
   '_avatar_wardrobe',
-  '_tag_prop_buff'
+  '_tag_prop_buff',
+  '_arena_unlocked'
 ];
 
 /**
@@ -99,6 +100,15 @@ export const mergeDailyQuestPreservingMeta = (existingDq = {}, incomingDq = {}) 
     result._avatar_wardrobe = mergeWardrobeStates(
       base._avatar_wardrobe || {},
       next._avatar_wardrobe || {}
+    );
+  }
+
+  if (Array.isArray(base._arena_unlocked) || Array.isArray(next._arena_unlocked)) {
+    result._arena_unlocked = Array.from(
+      new Set([
+        ...(Array.isArray(base._arena_unlocked) ? base._arena_unlocked : []),
+        ...(Array.isArray(next._arena_unlocked) ? next._arena_unlocked : [])
+      ])
     );
   }
 

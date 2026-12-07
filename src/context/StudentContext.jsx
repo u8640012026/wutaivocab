@@ -1093,6 +1093,52 @@ export const StudentProvider = ({ children }) => {
     return prop;
   }, [currentStudent, updateInventory]);
 
+  const arenaUnlocked = React.useMemo(() => {
+    const raw = currentStudent?.daily_quest?._arena_unlocked;
+    return Array.isArray(raw) ? Array.from(new Set(raw.filter(Boolean))) : [];
+  }, [currentStudent?.daily_quest]);
+
+  const unlockArenaFighter = useCallback(async (fighterId) => {
+    if (!fighterId) return { ok: false, newlyUnlocked: false };
+    const prevList = Array.isArray(currentStudent?.daily_quest?._arena_unlocked)
+      ? currentStudent.daily_quest._arena_unlocked
+      : [];
+    if (prevList.includes(fighterId)) {
+      return { ok: true, newlyUnlocked: false, unlocked: prevList };
+    }
+    const nextList = Array.from(new Set([...prevList, fighterId]));
+    if (!currentStudent) {
+      return { ok: true, newlyUnlocked: true, unlocked: nextList };
+    }
+
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const nextDq = mergeDailyQuestPreservingMeta(currentStudent.daily_quest || {}, {
+      ...(currentStudent.daily_quest || {}),
+      _arena_unlocked: nextList
+    });
+
+    setCurrentStudent((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, daily_quest: nextDq };
+      if (isGuestPlain) {
+        try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      } else if (isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
+      return updated;
+    });
+
+    if (!isGuestPlain && !isIsolatedLocalAccount(currentStudent)) {
+      try {
+        await apiUpdateDailyQuest(currentStudent.student_id, nextDq);
+      } catch (e) {
+        console.warn('Arena 角色解鎖雲端同步異常:', e);
+      }
+    }
+
+    return { ok: true, newlyUnlocked: true, unlocked: nextList };
+  }, [currentStudent]);
+
   const value = {
     currentStudent,
     isLoggedIn: Boolean(currentStudent),
@@ -1112,6 +1158,8 @@ export const StudentProvider = ({ children }) => {
     activeTagPropBuff,
     activateTagProp,
     grantRandomTagProp,
+    arenaUnlocked,
+    unlockArenaFighter,
     unlockAvatarOption,
     commitDailyOutfit,
     addCoins,

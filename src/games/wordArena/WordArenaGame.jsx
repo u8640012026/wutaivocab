@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  Lock,
   LogOut,
   Maximize2,
   Minimize2,
@@ -28,6 +29,7 @@ import {
 import confetti from 'canvas-confetti';
 import { HonorSubmissionCard } from '../../components/HonorSubmissionCard';
 import { useI18n } from '../../context/I18nContext';
+import { useStudent } from '../../context/StudentContext';
 import { useTheme } from '../../context/ThemeContext';
 import { soundEngine } from '../../services/audio';
 import {
@@ -39,8 +41,10 @@ import {
   COMBO_MILESTONES,
   PLAYABLE_BEASTS,
   PLAYABLE_FIGHTERS,
+  PLAYABLE_HEROES,
   getArenaStageForMatch,
   getFighterById,
+  isFighterUnlocked,
 } from './arenaRoster';
 import {
   buildArenaQuestion,
@@ -55,24 +59,35 @@ const P2_KEY_MAP = { j: 0, k: 1, l: 2, ';': 3 };
 const P1_KEY_LABELS = ['A', 'S', 'D', 'F'];
 const P2_KEY_LABELS = ['J', 'K', 'L', ';'];
 
-const createSideState = (question) => ({
-  hp: ARENA_MAX_HP,
-  trailHp: ARENA_MAX_HP,
-  combo: 0,
-  gauge: 0,
-  maxCombo: 0,
-  correctCount: 0,
-  wrongCount: 0,
-  supersUsed: 0,
-  pose: 'idle',
-  dashPhase: 'none', // 'none' | 'light' | 'heavy' | 'super' | 'recoil'
-  hitFlash: false,
-  chargeGlow: false,
-  stunUntil: 0,
-  question,
-  bannerText: '',
-  bannerTone: 'neutral',
-});
+const createSideState = (question, fighter = null) => {
+  const maxHp = fighter?.maxHp || ARENA_MAX_HP;
+  return {
+    hp: maxHp,
+    maxHp,
+    trailHp: maxHp,
+    combo: 0,
+    gauge: 0,
+    maxCombo: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    supersUsed: 0,
+    pose: 'idle',
+    dashPhase: 'none', // 'none' | 'light' | 'heavy' | 'super' | 'recoil'
+    hitFlash: false,
+    chargeGlow: false,
+    stunUntil: 0,
+    question,
+    bannerText: '',
+    bannerTone: 'neutral',
+    airborne: false,
+    shieldUntil: 0,
+    shieldHpTriggered: false,
+    poisonTicks: 0,
+    enraged: false,
+    titanStacks: 0,
+    springFocused: false,
+  };
+};
 
 export function WordArenaGame({
   words = [],
@@ -83,6 +98,7 @@ export function WordArenaGame({
   onBack,
 }) {
   const { lang, toggleLang, t } = useI18n();
+  const { arenaUnlocked, unlockArenaFighter } = useStudent();
   const { isDark, toggleTheme } = useTheme();
   const isZh = lang === 'zh-TW';
   const isOnline = Boolean(onlineSession);
@@ -144,14 +160,15 @@ export function WordArenaGame({
   const needsCssNightFilter = isDark && !activeStage.hasNativeNight;
 
   // ── Battle State & Refs ──
-  const [leftState, setLeftState] = useState(() => createSideState(null));
-  const [rightState, setRightState] = useState(() => createSideState(null));
+  const [leftState, setLeftState] = useState(() => createSideState(null, leftFighter));
+  const [rightState, setRightState] = useState(() => createSideState(null, rightFighter));
   const [roundBanner, setRoundBanner] = useState(null); // { title, subtitle }
   const [superCutIn, setSuperCutIn] = useState(null); // { side, fighter, moveName }
   const [shakeLevel, setShakeLevel] = useState('none'); // 'none' | 'light' | 'heavy' | 'super'
   const [hitstop, setHitstop] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [usedPauseInMatch, setUsedPauseInMatch] = useState(false);
+  const [justUnlockedFighter, setJustUnlockedFighter] = useState(null);
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
   const [isResolvingTimeUp, setIsResolvingTimeUp] = useState(false);
   const [remainingSec, setRemainingSec] = useState(ARENA_MATCH_DURATION_SEC);
@@ -160,6 +177,17 @@ export function WordArenaGame({
   const [finishReason, setFinishReason] = useState('ko'); // 'ko' | 'timeup' | 'forfeit' | 'void_forfeit'
   const [stunNow, setStunNow] = useState(Date.now());
   const [matchRoundKey, setMatchRoundKey] = useState(0);
+
+  // Enforce unlock progress for P1 (1P/2P) and P2 (2P) in setup phase
+  useEffect(() => {
+    if (isOnline || phase !== 'setup') return;
+    if (!isFighterUnlocked(leftFighterId, arenaUnlocked)) {
+      setLeftFighterId('rukai_warrior');
+    }
+    if (matchMode === '2p' && !isFighterUnlocked(rightFighterId, arenaUnlocked)) {
+      setRightFighterId('rukai_maiden');
+    }
+  }, [arenaUnlocked, isOnline, leftFighterId, matchMode, phase, rightFighterId]);
 
   const fxRef = useRef(null);
   const aiProgressBarRef = useRef(null);
@@ -261,10 +289,14 @@ export function WordArenaGame({
   const nextAiTargetTime = useCallback((fighter, options = {}) => {
     const aiCfg = fighter.ai || {};
     let baseMs = aiCfg.reactionMs ?? 3000;
-    const rightHpRatio = (matchRef.current.right?.hp ?? ARENA_MAX_HP) / ARENA_MAX_HP;
+    const rightMaxHp = matchRef.current.right?.maxHp || fighter.maxHp || ARENA_MAX_HP;
+    const rightHpRatio = (matchRef.current.right?.hp ?? rightMaxHp) / rightMaxHp;
 
     if (aiCfg.enrageHpRatio && rightHpRatio <= aiCfg.enrageHpRatio && aiCfg.enrageSpeedMult) {
       baseMs *= aiCfg.enrageSpeedMult;
+    }
+    if (matchRef.current.right?.springFocused && fighter.special?.focusSpeedMult) {
+      baseMs *= fighter.special.focusSpeedMult;
     }
     if (options.afterMiss && aiCfg.recoverySpeedMult) {
       baseMs *= aiCfg.recoverySpeedMult;
@@ -295,6 +327,7 @@ export function WordArenaGame({
       timeUpLockedRef.current = false;
       setIsPaused(false);
       setUsedPauseInMatch(false);
+      setJustUnlockedFighter(null);
       setIsLeaveConfirmOpen(false);
       setIsResolvingTimeUp(false);
       setHitstop(false);
@@ -320,8 +353,8 @@ export function WordArenaGame({
     const qLeft = buildArenaQuestion(activePool, normalizedWords, questionMode, null);
     const qRight = buildArenaQuestion(activePool, normalizedWords, questionMode, qLeft?.wordId);
 
-    const initLeft = createSideState(qLeft);
-    const initRight = createSideState(qRight);
+    const initLeft = createSideState(qLeft, leftFighter);
+    const initRight = createSideState(qRight, rightFighter);
 
     matchRef.current.phase = 'battle';
     matchRef.current.isPaused = false;
@@ -339,6 +372,7 @@ export function WordArenaGame({
     setPhase('battle');
     setIsPaused(false);
     setUsedPauseInMatch(false);
+    setJustUnlockedFighter(null);
     setIsLeaveConfirmOpen(false);
     setIsResolvingTimeUp(false);
     setWinnerSide(null);
@@ -366,6 +400,7 @@ export function WordArenaGame({
     activePool,
     clearAllTimers,
     isZh,
+    leftFighter,
     matchMode,
     nextAiTargetTime,
     normalizedWords,
@@ -496,6 +531,20 @@ export function WordArenaGame({
             origin: { y: 0.58 },
           });
         }
+        if (
+          !isOnline &&
+          matchMode === '1p' &&
+          effectiveWinSide === 'left' &&
+          effectiveReason === 'ko' &&
+          !usedPauseInMatch &&
+          rightFighter?.role === 'beast'
+        ) {
+          unlockArenaFighter(rightFighter.id).then((res) => {
+            if (res?.newlyUnlocked) {
+              setJustUnlockedFighter(rightFighter);
+            }
+          });
+        }
         if (isOnline && !onlineRewardedRef.current && typeof onlineSession?.onMatchFinish === 'function') {
           onlineRewardedRef.current = true;
           const outcome = isVoid
@@ -509,42 +558,154 @@ export function WordArenaGame({
         }
       }, 1250);
     },
-    [commitSideState, isOnline, matchMode, onlineSession, scheduleTimeout, triggerShake]
+    [commitSideState, isOnline, matchMode, onlineSession, rightFighter, scheduleTimeout, triggerShake, unlockArenaFighter, usedPauseInMatch]
   );
 
   // ── Apply Attack / Damage / Animation Sequence ──
   const executeComboAttack = useCallback(
-    (attackerSide, tier, newCombo, newGauge) => {
+    (attackerSide, tier, newCombo, _newGauge, netOverrides = null) => {
       const defenderSide = attackerSide === 'left' ? 'right' : 'left';
       const attackerFighter = attackerSide === 'left' ? leftFighter : rightFighter;
-      const damage = ARENA_DAMAGE[tier];
+      const defenderFighter = defenderSide === 'left' ? leftFighter : rightFighter;
       const moveLabel = isZh
         ? attackerFighter.moves[tier].zh
         : attackerFighter.moves[tier].en;
 
-      const attCur = matchRef.current[attackerSide];
-      const defCur = matchRef.current[defenderSide];
-      const nextDefHp = Math.max(0, defCur.hp - damage);
-
       const applyHitImpact = (poseAtk, poseDef, dashType, shakeType, fxFn) => {
         const latestAtt = matchRef.current[attackerSide];
+        const latestDef = matchRef.current[defenderSide];
+        const nowTs = Date.now();
+
+        // 1. Compute base + attacker special damage
+        let rawDamage = attackerFighter.damage?.[tier] ?? ARENA_DAMAGE[tier];
+        if (attackerFighter.special?.id === 'flame_enrage' && latestAtt.enraged) {
+          rawDamage = Math.round(rawDamage * (attackerFighter.special.enrageDamageMult || 1.5));
+        }
+        let nextTitanStacks = latestAtt.titanStacks || 0;
+        if (attackerFighter.special?.id === 'titan_stack') {
+          rawDamage = Math.round(
+            rawDamage * Math.pow(attackerFighter.special.stackMult || 1.05, nextTitanStacks)
+          );
+          nextTitanStacks += 1;
+        }
+
+        // 2. Compute defender mitigation (Squirrel airborne / Boar iron_guard)
+        let dodged = false;
+        let finalDamage = rawDamage;
+        if (netOverrides && typeof netOverrides.damage === 'number') {
+          finalDamage = netOverrides.damage;
+          dodged = Boolean(netOverrides.dodged);
+        } else {
+          if (defenderFighter.special?.id === 'airborne_glide' && latestDef.airborne) {
+            if (Math.random() < (defenderFighter.special.dodgeChance || 0.2)) {
+              dodged = true;
+              finalDamage = 0;
+            } else {
+              finalDamage = Math.round(rawDamage * (defenderFighter.special.damageMult || 0.5));
+            }
+          }
+          if (!dodged && defenderFighter.special?.id === 'iron_guard' && nowTs < (latestDef.shieldUntil || 0)) {
+            finalDamage = Math.round(finalDamage * (defenderFighter.special.damageMult || 0.5));
+          }
+        }
+
+        const nextDefHp = Math.max(0, latestDef.hp - finalDamage);
+
+        // 3. Attacker special triggers (Deer heal, Squirrel airborne, Boar shield, Viper drain/poison)
+        let nextAttHp = latestAtt.hp;
+        let nextAttTrailHp = latestAtt.trailHp;
+        let attSpecialBanner = `${moveLabel}!`;
+        let nextAttAirborne = latestAtt.airborne;
+        let nextAttShieldUntil = latestAtt.shieldUntil || 0;
+
+        if (attackerFighter.special?.id === 'spring_heal' && tier === 'super') {
+          const heal = attackerFighter.special.healAmount || 800;
+          nextAttHp = Math.min(latestAtt.maxHp, latestAtt.hp + heal);
+          nextAttTrailHp = Math.max(latestAtt.trailHp, nextAttHp);
+          attSpecialBanner = `${moveLabel} +${heal} HP!`;
+        }
+        if (attackerFighter.special?.id === 'airborne_glide' && tier === 'super' && !nextAttAirborne) {
+          nextAttAirborne = true;
+          attSpecialBanner = isZh ? `${moveLabel}・起飛！` : `${moveLabel} AIRBORNE!`;
+        }
+        if (attackerFighter.special?.id === 'iron_guard' && tier === 'heavy') {
+          nextAttShieldUntil = nowTs + (attackerFighter.special.shieldDurationMs || 6000);
+          attSpecialBanner = isZh ? `${moveLabel}・舉盾！` : `${moveLabel} GUARD!`;
+        }
+
+        // Defender state mutations
+        let nextDefAirborne = latestDef.airborne;
+        let nextDefShieldUntil = latestDef.shieldUntil || 0;
+        let nextDefShieldHpTriggered = latestDef.shieldHpTriggered;
+        let nextDefSpringFocused = latestDef.springFocused;
+        let nextDefEnraged = latestDef.enraged;
+        let nextDefGauge = latestDef.gauge;
+        let nextDefPoisonTicks = latestDef.poisonTicks || 0;
+        let defBanner = dodged ? (isZh ? '閃避 DODGE!' : 'DODGE!') : latestDef.bannerText;
+
+        if (tier === 'super' && defenderFighter.special?.id === 'spring_heal') {
+          nextDefSpringFocused = true;
+        }
+        if (tier === 'super' && defenderFighter.special?.id === 'airborne_glide' && !nextDefAirborne) {
+          nextDefAirborne = true;
+        }
+        if (
+          defenderFighter.special?.id === 'iron_guard' &&
+          !nextDefShieldHpTriggered &&
+          nextDefHp > 0 &&
+          nextDefHp <= latestDef.maxHp * (defenderFighter.special.hpTriggerRatio || 0.6)
+        ) {
+          nextDefShieldHpTriggered = true;
+          nextDefShieldUntil = nowTs + (defenderFighter.special.shieldDurationMs || 6000);
+        }
+        if (
+          defenderFighter.special?.id === 'flame_enrage' &&
+          nextDefHp > 0 &&
+          nextDefHp <= latestDef.maxHp * (defenderFighter.special.enrageHpRatio || 0.45)
+        ) {
+          nextDefEnraged = true;
+        }
+
+        if (attackerFighter.special?.id === 'viper_venom') {
+          if (tier === 'heavy') {
+            nextDefGauge = Math.max(0, nextDefGauge - (attackerFighter.special.heavyDrainGauge || 1));
+            attSpecialBanner = isZh ? `${moveLabel} 削氣-1!` : `${moveLabel} -1 GAUGE!`;
+          } else if (tier === 'super') {
+            nextDefPoisonTicks = attackerFighter.special.poisonDurationSec || 5;
+            attSpecialBanner = isZh ? `${moveLabel} 毒霧!` : `${moveLabel} POISON!`;
+          }
+        }
+
         commitSideState(attackerSide, {
           ...latestAtt,
+          hp: nextAttHp,
+          trailHp: nextAttTrailHp,
           pose: poseAtk,
           dashPhase: dashType,
           hitFlash: false,
           chargeGlow: true,
-          bannerText: `${moveLabel}!`,
+          airborne: nextAttAirborne,
+          shieldUntil: nextAttShieldUntil,
+          titanStacks: nextTitanStacks,
+          bannerText: attSpecialBanner,
           bannerTone: tier,
         });
 
-        const latestDef = matchRef.current[defenderSide];
         commitSideState(defenderSide, {
           ...latestDef,
           hp: nextDefHp,
-          pose: nextDefHp <= 0 ? 'defeat' : poseDef,
-          dashPhase: 'recoil',
-          hitFlash: true,
+          gauge: nextDefGauge,
+          pose: nextDefHp <= 0 ? 'defeat' : dodged ? 'idle' : poseDef,
+          dashPhase: dodged ? 'none' : 'recoil',
+          hitFlash: !dodged,
+          airborne: nextDefAirborne,
+          shieldUntil: nextDefShieldUntil,
+          shieldHpTriggered: nextDefShieldHpTriggered,
+          springFocused: nextDefSpringFocused,
+          enraged: nextDefEnraged,
+          poisonTicks: nextDefPoisonTicks,
+          bannerText: dodged ? defBanner : latestDef.bannerText,
+          bannerTone: dodged ? 'charge' : latestDef.bannerTone,
         });
 
         // Delayed trailing red HP drain
@@ -557,8 +718,10 @@ export function WordArenaGame({
           });
         }, 120);
 
-        fxFn();
-        triggerShake(shakeType, tier === 'super' ? 420 : tier === 'heavy' ? 280 : 170);
+        if (!dodged) {
+          fxFn(finalDamage);
+          triggerShake(shakeType, tier === 'super' ? 420 : tier === 'heavy' ? 280 : 170);
+        }
 
         if (nextDefHp <= 0) {
           triggerKoSequence(attackerSide);
@@ -582,21 +745,22 @@ export function WordArenaGame({
             pose: 'idle',
             dashPhase: 'none',
             hitFlash: false,
+            bannerText: d.bannerText === defBanner && dodged ? '' : d.bannerText,
           });
         }, recoverMs);
       };
 
       if (tier === 'light') {
         soundEngine.arcadeHitLight();
-        applyHitImpact('atk_light', 'hit_light', 'light', 'light', () => {
-          fxRef.current?.spawnLightHit(attackerSide, attackerFighter.accentHex, damage);
+        applyHitImpact('atk_light', 'hit_light', 'light', 'light', (dmg) => {
+          fxRef.current?.spawnLightHit(attackerSide, attackerFighter.accentHex, dmg);
         });
       } else if (tier === 'heavy') {
         soundEngine.arcadeHitHeavy();
         setHitstop(true);
         scheduleTimeout(() => setHitstop(false), 90);
-        applyHitImpact('atk_heavy', 'hit_heavy', 'heavy', 'heavy', () => {
-          fxRef.current?.spawnHeavySlash(attackerSide, attackerFighter.accentHex, damage);
+        applyHitImpact('atk_heavy', 'hit_heavy', 'heavy', 'heavy', (dmg) => {
+          fxRef.current?.spawnHeavySlash(attackerSide, attackerFighter.accentHex, dmg);
         });
       } else if (tier === 'super') {
         // 8-Combo Dramatic Cut-In -> Full-screen dash thrust
@@ -621,8 +785,8 @@ export function WordArenaGame({
           soundEngine.arcadeHitHeavy();
           setHitstop(true);
           scheduleTimeout(() => setHitstop(false), 120);
-          applyHitImpact('atk_super', 'hit_heavy', 'super', 'super', () => {
-            fxRef.current?.spawnSuperBeam(attackerSide, attackerFighter.glowHex, damage);
+          applyHitImpact('atk_super', 'hit_heavy', 'super', 'super', (dmg) => {
+            fxRef.current?.spawnSuperBeam(attackerSide, attackerFighter.glowHex, dmg);
           });
         }, 620);
       }
@@ -656,8 +820,67 @@ export function WordArenaGame({
                 : 'charge';
         // Reset gauge immediately upon triggering 8-hit Super so Q9+ during animation charges cleanly from 0->1
         const nextGauge = hitTier === 'super' ? 0 : rawGauge;
+
+        // Female Warrior: heal +35 HP on every correct answer (capped at maxHp)
+        let nextHp = cur.hp;
+        let nextTrailHp = cur.trailHp;
+        let healOnHit = 0;
+        if (fighter.special?.id === 'lily_blessing' && cur.hp > 0 && cur.hp < cur.maxHp) {
+          healOnHit = fighter.special.healOnHit || 35;
+          nextHp = Math.min(cur.maxHp, cur.hp + healOnHit);
+          nextTrailHp = Math.max(cur.trailHp, nextHp);
+        }
+
+        // Female Warrior: 20% chance on non-skill hit to drain 1 enemy gauge
+        const otherSide = side === 'left' ? 'right' : 'left';
+        const otherFighter = otherSide === 'left' ? leftFighter : rightFighter;
+        const otherCur = matchRef.current[otherSide];
+        let drainGauge = 0;
+        if (
+          hitTier === 'charge' &&
+          fighter.special?.id === 'lily_blessing' &&
+          otherCur.gauge > 0 &&
+          Math.random() < (fighter.special.drainChance || 0.2)
+        ) {
+          drainGauge = fighter.special.drainGauge || 1;
+        }
+
+        // Male Warrior: +50 thrust damage on non-skill correct answer
+        let thrustDmg = 0;
+        let thrustDodged = false;
+        if (hitTier === 'charge' && fighter.special?.id === 'quick_thrust') {
+          let rawThrust = fighter.special.thrustDamage || 50;
+          if (otherFighter.special?.id === 'airborne_glide' && otherCur.airborne) {
+            if (Math.random() < (otherFighter.special.dodgeChance || 0.2)) {
+              thrustDodged = true;
+              rawThrust = 0;
+            } else {
+              rawThrust = Math.round(rawThrust * (otherFighter.special.damageMult || 0.5));
+            }
+          }
+          if (!thrustDodged && otherFighter.special?.id === 'iron_guard' && Date.now() < (otherCur.shieldUntil || 0)) {
+            rawThrust = Math.round(rawThrust * (otherFighter.special.damageMult || 0.5));
+          }
+          thrustDmg = rawThrust;
+        }
+
+        let chargeBanner = `POWER +1 (${newCombo})`;
+        if (hitTier === 'charge') {
+          if (thrustDmg > 0) {
+            chargeBanner = isZh ? `突刺 -${thrustDmg}!` : `THRUST -${thrustDmg}!`;
+          } else if (thrustDodged) {
+            chargeBanner = isZh ? '閃避!' : 'DODGED!';
+          } else if (drainGauge > 0) {
+            chargeBanner = isZh ? `削氣 -${drainGauge}!` : `DRAIN -${drainGauge}!`;
+          } else if (healOnHit > 0) {
+            chargeBanner = `+${healOnHit} HP`;
+          }
+        }
+
         const nextState = {
           ...cur,
+          hp: nextHp,
+          trailHp: nextTrailHp,
           combo: newCombo,
           gauge: nextGauge,
           maxCombo: Math.max(cur.maxCombo, newCombo),
@@ -665,13 +888,52 @@ export function WordArenaGame({
           question: nextQuestion,
           hitFlash: false,
           chargeGlow: true,
-          bannerText:
-            hitTier !== 'charge'
-              ? cur.bannerText
-              : `POWER +1 (${newCombo})`,
+          pose: hitTier === 'charge' && thrustDmg > 0 ? 'atk_light' : cur.pose,
+          bannerText: hitTier !== 'charge' ? cur.bannerText : chargeBanner,
           bannerTone: 'charge',
         };
         commitSideState(side, nextState);
+
+        if (hitTier === 'charge' && (thrustDmg > 0 || drainGauge > 0)) {
+          const nextOtherHp = Math.max(0, otherCur.hp - thrustDmg);
+          const nextOtherGauge = Math.max(0, otherCur.gauge - drainGauge);
+          let nextOtherShieldUntil = otherCur.shieldUntil || 0;
+          let nextOtherShieldHpTriggered = otherCur.shieldHpTriggered;
+          if (
+            otherFighter.special?.id === 'iron_guard' &&
+            !nextOtherShieldHpTriggered &&
+            nextOtherHp > 0 &&
+            nextOtherHp <= otherCur.maxHp * (otherFighter.special.hpTriggerRatio || 0.6)
+          ) {
+            nextOtherShieldHpTriggered = true;
+            nextOtherShieldUntil = Date.now() + (otherFighter.special.shieldDurationMs || 6000);
+          }
+          let nextOtherEnraged = otherCur.enraged;
+          if (
+            otherFighter.special?.id === 'flame_enrage' &&
+            nextOtherHp > 0 &&
+            nextOtherHp <= otherCur.maxHp * (otherFighter.special.enrageHpRatio || 0.45)
+          ) {
+            nextOtherEnraged = true;
+          }
+          commitSideState(otherSide, {
+            ...otherCur,
+            hp: nextOtherHp,
+            trailHp: thrustDmg > 0 ? nextOtherHp : otherCur.trailHp,
+            gauge: nextOtherGauge,
+            shieldUntil: nextOtherShieldUntil,
+            shieldHpTriggered: nextOtherShieldHpTriggered,
+            enraged: nextOtherEnraged,
+            hitFlash: thrustDmg > 0,
+          });
+          if (thrustDmg > 0) {
+            fxRef.current?.spawnLightHit(side, fighter.accentHex, thrustDmg);
+            if (nextOtherHp <= 0) {
+              triggerKoSequence(side);
+              return;
+            }
+          }
+        }
 
         if (isHuman && (matchMode === '1p' || isOnline) && nextQuestion?.en) {
           scheduleTimeout(() => speakWord(nextQuestion.en), 120);
@@ -689,6 +951,10 @@ export function WordArenaGame({
                 combo: newCombo,
                 gauge: nextGauge,
                 correctCount: nextState.correctCount,
+                healOnHit,
+                drainGauge,
+                thrustDmg,
+                thrustDodged,
               },
             });
           } catch {
@@ -704,8 +970,14 @@ export function WordArenaGame({
           scheduleTimeout(() => {
             if (matchRef.current.phase !== 'battle') return;
             const latest = matchRef.current[side];
-            if (latest.pose === 'idle') {
-              commitSideState(side, { ...latest, chargeGlow: false, bannerText: '' });
+            if (latest.pose === 'idle' || latest.pose === 'atk_light') {
+              commitSideState(side, { ...latest, pose: 'idle', chargeGlow: false, bannerText: '' });
+            }
+            if (thrustDmg > 0) {
+              const latestOther = matchRef.current[otherSide];
+              if (latestOther.hitFlash) {
+                commitSideState(otherSide, { ...latestOther, hitFlash: false });
+              }
             }
           }, 320);
         }
@@ -804,15 +1076,43 @@ export function WordArenaGame({
 
           const rawGauge = payload.gauge ?? ((cur.gauge % COMBO_MILESTONES.super) + 1);
           const incomingGauge = payload.kind === 'super' ? 0 : rawGauge;
+          const healOnHit = Number(payload.healOnHit) || 0;
+          const nextRightHp = healOnHit > 0 ? Math.min(cur.maxHp, cur.hp + healOnHit) : cur.hp;
+          const thrustDmg = Number(payload.thrustDmg) || 0;
+          const drainGauge = Number(payload.drainGauge) || 0;
+
           const nextState = {
             ...cur,
+            hp: nextRightHp,
+            trailHp: healOnHit > 0 ? Math.max(cur.trailHp, nextRightHp) : cur.trailHp,
             combo: payload.combo ?? cur.combo + 1,
             gauge: incomingGauge,
             correctCount: payload.correctCount ?? cur.correctCount + 1,
             maxCombo: Math.max(cur.maxCombo, payload.combo ?? cur.combo + 1),
             chargeGlow: true,
+            pose: payload.kind === 'charge' && thrustDmg > 0 ? 'atk_light' : cur.pose,
           };
           commitSideState('right', nextState);
+
+          if (payload.kind === 'charge' && (thrustDmg > 0 || drainGauge > 0)) {
+            const leftCur = matchRef.current.left;
+            const nextLeftHp = Math.max(0, leftCur.hp - thrustDmg);
+            const nextLeftGauge = Math.max(0, leftCur.gauge - drainGauge);
+            commitSideState('left', {
+              ...leftCur,
+              hp: nextLeftHp,
+              trailHp: thrustDmg > 0 ? nextLeftHp : leftCur.trailHp,
+              gauge: nextLeftGauge,
+              hitFlash: thrustDmg > 0,
+            });
+            if (thrustDmg > 0) {
+              fxRef.current?.spawnLightHit('right', rightFighter.accentHex, thrustDmg);
+              if (nextLeftHp <= 0) {
+                triggerKoSequence('right', true);
+                return;
+              }
+            }
+          }
 
           if (payload.kind === 'light' || payload.kind === 'heavy' || payload.kind === 'super') {
             executeComboAttack('right', payload.kind, nextState.combo, incomingGauge);
@@ -822,8 +1122,14 @@ export function WordArenaGame({
             scheduleTimeout(() => {
               if (matchRef.current.phase !== 'battle') return;
               const latest = matchRef.current.right;
-              if (latest.pose === 'idle') {
-                commitSideState('right', { ...latest, chargeGlow: false });
+              if (latest.pose === 'idle' || latest.pose === 'atk_light') {
+                commitSideState('right', { ...latest, pose: 'idle', chargeGlow: false });
+              }
+              if (thrustDmg > 0) {
+                const latestLeft = matchRef.current.left;
+                if (latestLeft.hitFlash) {
+                  commitSideState('left', { ...latestLeft, hitFlash: false });
+                }
               }
             }, 300);
           }
@@ -911,18 +1217,65 @@ export function WordArenaGame({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleSideResult, matchMode]);
 
-  // ── 90s Countdown Match Clock & Stun Refresh (Host Authoritative Referee in Online 1v1) ──
+  // ── 90s Countdown Match Clock, 1s Regen/Poison Tick & Stun Refresh ──
   useEffect(() => {
     if (phase !== 'battle' || isPaused) return undefined;
+    let tickCount = 0;
     const id = setInterval(() => {
       if (matchRef.current.phase !== 'battle' || matchRef.current.isPaused) return;
+      tickCount += 1;
+      const nowMs = Date.now();
       const activeElapsedMs = Math.max(
         0,
-        Date.now() - matchStartMsRef.current - pausedAccumMsRef.current
+        nowMs - matchStartMsRef.current - pausedAccumMsRef.current
       );
       const nextRem = Math.max(0, ARENA_MATCH_DURATION_SEC - Math.floor(activeElapsedMs / 1000));
       setRemainingSec(nextRem);
-      setStunNow(Date.now());
+      setStunNow(nowMs);
+
+      // Every 1s (4 x 250ms): apply Female Warrior +10/s regen & Viper -100/s poison (offsetting to -90/s)
+      if (tickCount % 4 === 0 && !timeUpLockedRef.current) {
+        const sides = [
+          ['left', leftFighter],
+          ['right', rightFighter],
+        ];
+        for (const [sName, fObj] of sides) {
+          const curS = matchRef.current[sName];
+          if (!curS || curS.hp <= 0) continue;
+          let delta = 0;
+          let nextPoison = curS.poisonTicks || 0;
+          if (fObj.special?.id === 'lily_blessing' && nowMs >= (curS.stunUntil || 0)) {
+            delta += fObj.special.regenPerSec || 10;
+          }
+          if (nextPoison > 0) {
+            delta -= 100;
+            nextPoison -= 1;
+          }
+          if (delta !== 0 || nextPoison !== (curS.poisonTicks || 0)) {
+            const nextHp = Math.max(0, Math.min(curS.maxHp, curS.hp + delta));
+            let nextEnraged = curS.enraged;
+            if (
+              fObj.special?.id === 'flame_enrage' &&
+              nextHp > 0 &&
+              nextHp <= curS.maxHp * (fObj.special.enrageHpRatio || 0.45)
+            ) {
+              nextEnraged = true;
+            }
+            commitSideState(sName, {
+              ...curS,
+              hp: nextHp,
+              trailHp: delta > 0 ? Math.max(curS.trailHp, nextHp) : nextHp,
+              poisonTicks: nextPoison,
+              enraged: nextEnraged,
+            });
+            if (nextHp <= 0) {
+              triggerKoSequence(sName === 'left' ? 'right' : 'left');
+              return;
+            }
+          }
+        }
+      }
+
       if (nextRem <= 0) {
         if (!isOnline) {
           const leftHp = matchRef.current.left?.hp ?? 0;
@@ -965,7 +1318,7 @@ export function WordArenaGame({
       }
     }, 250);
     return () => clearInterval(id);
-  }, [isOnline, isPaused, onlineSession?.isHost, phase, scheduleTimeout, triggerKoSequence]);
+  }, [commitSideState, isOnline, isPaused, leftFighter, onlineSession?.isHost, phase, rightFighter, scheduleTimeout, triggerKoSequence]);
 
   // ── 1P Beast AI Loop (direct DOM width update for 60fps smoothness) ──
   useEffect(() => {
@@ -986,14 +1339,19 @@ export function WordArenaGame({
         const aiCfg = rightFighter.ai || {};
         const baseAcc = aiCfg.baseAccuracy ?? (1 - (aiCfg.errorRate ?? 0.32));
         const maxAcc = aiCfg.maxAccuracy ?? 0.95;
-        const hpRatio = (matchRef.current.right?.hp ?? ARENA_MAX_HP) / ARENA_MAX_HP;
+        const rightMaxHp = matchRef.current.right?.maxHp || rightFighter.maxHp || ARENA_MAX_HP;
+        const hpRatio = (matchRef.current.right?.hp ?? rightMaxHp) / rightMaxHp;
         const enrageAcc =
           aiCfg.enrageHpRatio && hpRatio <= aiCfg.enrageHpRatio
             ? (aiCfg.enrageAccuracyBonus ?? 0)
             : 0;
+        const focusAcc =
+          matchRef.current.right?.springFocused && rightFighter.special?.focusAccBonus
+            ? rightFighter.special.focusAccBonus
+            : 0;
         const effectiveAcc = Math.min(
           maxAcc,
-          baseAcc + (matchRef.current.aiAccuracyBonus || 0) + enrageAcc
+          baseAcc + (matchRef.current.aiAccuracyBonus || 0) + enrageAcc + focusAcc
         );
         const aiSuccess = Math.random() < effectiveAcc;
 
@@ -1065,14 +1423,21 @@ export function WordArenaGame({
     return isZh ? `全冊題庫 (${activePool.length}字)` : `All (${activePool.length})`;
   }, [activePool.length, isZh, selectedBook, selectedUnits]);
 
-  const cycleFighter = useCallback((list, currentId, delta, setter) => {
-    if (!list || list.length === 0) return;
-    soundEngine.click();
-    const curIdx = list.findIndex((item) => item.id === currentId);
-    const baseIdx = curIdx >= 0 ? curIdx : 0;
-    const nextIdx = (baseIdx + delta + list.length) % list.length;
-    setter(list[nextIdx].id);
-  }, []);
+  const cycleFighter = useCallback(
+    (list, currentId, delta, setter, enforceUnlock = false) => {
+      if (!list || list.length === 0) return;
+      const pool = enforceUnlock
+        ? list.filter((item) => isFighterUnlocked(item, arenaUnlocked))
+        : list;
+      if (pool.length === 0) return;
+      soundEngine.click();
+      const curIdx = pool.findIndex((item) => item.id === currentId);
+      const baseIdx = curIdx >= 0 ? curIdx : 0;
+      const nextIdx = (baseIdx + delta + pool.length) % pool.length;
+      setter(pool[nextIdx].id);
+    },
+    [arenaUnlocked]
+  );
 
   // Setup keyboard navigation for dual turntables
   useEffect(() => {
@@ -1082,16 +1447,16 @@ export function WordArenaGame({
       const k = e.key.toLowerCase();
       if (k === 'a' || k === 'arrowleft') {
         e.preventDefault();
-        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, -1, setLeftFighterId);
+        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, -1, setLeftFighterId, true);
       } else if (k === 'd' || k === 'arrowright') {
         e.preventDefault();
-        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, 1, setLeftFighterId);
+        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, 1, setLeftFighterId, true);
       } else if (k === 'j') {
         e.preventDefault();
-        cycleFighter(rightRoster, rightFighterId, -1, setRightFighterId);
+        cycleFighter(rightRoster, rightFighterId, -1, setRightFighterId, matchMode === '2p');
       } else if (k === 'l') {
         e.preventDefault();
-        cycleFighter(rightRoster, rightFighterId, 1, setRightFighterId);
+        cycleFighter(rightRoster, rightFighterId, 1, setRightFighterId, matchMode === '2p');
       } else if (k === 'enter' && e.target?.tagName !== 'BUTTON') {
         e.preventDefault();
         startMatch();
@@ -1118,19 +1483,43 @@ export function WordArenaGame({
     return 1.0;
   };
 
+  const resolveDisplayPoseSrc = (state, fighter) => {
+    if (state.pose === 'idle' && fighter.poses?.special) {
+      const nowTs = Date.now();
+      const hasShield = fighter.special?.id === 'iron_guard' && nowTs < (state.shieldUntil || 0);
+      const isTitanLit = fighter.special?.id === 'titan_stack' && (state.titanStacks || 0) >= 2;
+      if (state.airborne || state.enraged || hasShield || state.springFocused || isTitanLit) {
+        return fighter.poses.special;
+      }
+    }
+    return fighter.poses[state.pose] || fighter.poses.idle;
+  };
+
   const getFighterAnimStyle = (side, state, fighter) => {
     const isLeft = side === 'left';
     const { tx, ty, scaleMod } = getDashVector(side, state.dashPhase);
     const battleScale = getBattleFighterScale(side, fighter);
     const baseScale = Math.min(battleScale * scaleMod, 1.3);
+
+    let filter = 'drop-shadow(0 12px 14px rgba(0,0,0,0.65))';
+    if (state.hitFlash) {
+      filter = 'drop-shadow(0 0 22px rgba(255,255,255,0.95))';
+    } else if (fighter.special?.id === 'titan_stack' && (state.titanStacks || 0) > 0) {
+      // Cap Bear Titan golden aura brightness at 5 stacks so it never obscures the sprite
+      const vStacks = Math.min(state.titanStacks || 0, fighter.special.maxVisualStacks || 5);
+      const px = 6 + vStacks * 4;
+      const alpha = (0.28 + vStacks * 0.13).toFixed(2);
+      filter = `drop-shadow(0 0 ${px}px rgba(250, 204, 21, ${alpha})) drop-shadow(0 10px 14px rgba(0,0,0,0.65))`;
+    } else if (state.enraged) {
+      filter = 'drop-shadow(0 0 20px rgba(168, 85, 247, 0.9)) drop-shadow(0 0 10px rgba(245, 158, 11, 0.7))';
+    } else if (state.chargeGlow) {
+      filter = `drop-shadow(0 0 18px ${fighter.glowHex})`;
+    }
+
     return {
       opacity: state.hitFlash ? 0.82 : 1,
       transform: `translate3d(${tx}px, ${ty}px, 0) scaleX(${isLeft ? baseScale : -baseScale}) scaleY(${baseScale})`,
-      filter: state.hitFlash
-        ? 'drop-shadow(0 0 22px rgba(255,255,255,0.95))'
-        : state.chargeGlow
-          ? `drop-shadow(0 0 18px ${fighter.glowHex})`
-          : 'drop-shadow(0 12px 14px rgba(0,0,0,0.65))',
+      filter,
     };
   };
 
@@ -1173,8 +1562,10 @@ export function WordArenaGame({
     onSelectId,
     badgeText,
     keyHint,
+    enforceUnlock = false,
   }) => {
     const isLeft = side === 'left';
+    const fighterHp = fighter?.maxHp || ARENA_MAX_HP;
     return (
       <div className="relative flex flex-col items-center justify-between h-full min-h-0 px-1 sm:px-3 pt-1 pb-1">
         {/* Top Floating Nameplate */}
@@ -1189,6 +1580,9 @@ export function WordArenaGame({
             >
               {badgeText}
             </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-black bg-black/75 border border-emerald-400/50 text-emerald-300 tabular-nums">
+              {fighterHp} HP
+            </span>
             {fighter.role === 'beast' && matchMode === '1p' && !isLeft && (
               <span className="px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-black bg-black/75 border border-amber-400/60 text-amber-300">
                 {isZh ? fighter.tierLabelZh : fighter.tierLabelEn}
@@ -1198,12 +1592,14 @@ export function WordArenaGame({
           <h2 className="text-base sm:text-2xl md:text-3xl font-black text-white drop-shadow-[0_3px_8px_rgba(0,0,0,0.95)] tracking-tight leading-tight">
             {isZh ? fighter.nameZh : fighter.nameEn}
           </h2>
-          <p className="hidden sm:block text-[11px] font-bold text-amber-200/90 drop-shadow">
-            {isZh ? fighter.titleZh : fighter.titleEn} ·{' '}
-            <span className="text-white/80">
-              {isZh ? fighter.moves.super.zh : fighter.moves.super.en}
-            </span>
-          </p>
+          {fighter.special && (
+            <div className="mt-0.5 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-amber-300/40 text-[10px] sm:text-[11px] font-bold text-amber-200 max-w-[260px] sm:max-w-[340px] truncate">
+              ✦ {isZh ? fighter.special.nameZh : fighter.special.nameEn} ·{' '}
+              <span className="text-slate-200/90 font-normal">
+                {isZh ? fighter.special.descZh : fighter.special.descEn}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Center Character Standing on 3D Perspective Turntable Pedestal */}
@@ -1249,7 +1645,7 @@ export function WordArenaGame({
           {/* Left / Right Turntable Cycle Buttons */}
           <button
             type="button"
-            onClick={() => cycleFighter(rosterList, selectedId, -1, onSelectId)}
+            onClick={() => cycleFighter(rosterList, selectedId, -1, onSelectId, enforceUnlock)}
             aria-label={isLeft ? 'Previous P1 fighter' : 'Previous P2 fighter'}
             className="absolute left-0 sm:left-2 md:left-4 top-1/2 -translate-y-1/2 z-30 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-950/75 hover:bg-amber-500 hover:text-slate-950 border-2 border-amber-300/60 text-amber-200 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer backdrop-blur-sm"
           >
@@ -1258,7 +1654,7 @@ export function WordArenaGame({
 
           <button
             type="button"
-            onClick={() => cycleFighter(rosterList, selectedId, 1, onSelectId)}
+            onClick={() => cycleFighter(rosterList, selectedId, 1, onSelectId, enforceUnlock)}
             aria-label={isLeft ? 'Next P1 fighter' : 'Next P2 fighter'}
             className="absolute right-0 sm:right-2 md:right-4 top-1/2 -translate-y-1/2 z-30 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-950/75 hover:bg-amber-500 hover:text-slate-950 border-2 border-amber-300/60 text-amber-200 flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer backdrop-blur-sm"
           >
@@ -1290,21 +1686,34 @@ export function WordArenaGame({
           <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 max-w-[172px] sm:max-w-[380px] md:max-w-none">
             {rosterList.map((f) => {
               const active = f.id === selectedId;
+              const unlocked = !enforceUnlock || isFighterUnlocked(f, arenaUnlocked);
               return (
                 <button
                   key={f.id}
                   type="button"
+                  disabled={!unlocked}
                   onClick={() => {
+                    if (!unlocked) return;
                     soundEngine.click();
                     onSelectId(f.id);
                   }}
-                  title={isZh ? f.nameZh : f.nameEn}
-                  className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 p-0.5 transition-all cursor-pointer overflow-hidden backdrop-blur-sm ${
-                    active
-                      ? isLeft
-                        ? 'border-rose-400 bg-rose-500/35 scale-110 shadow-[0_0_16px_rgba(244,63,94,0.7)]'
-                        : 'border-amber-300 bg-indigo-500/35 scale-110 shadow-[0_0_16px_rgba(251,191,36,0.7)]'
-                      : 'border-white/25 bg-slate-950/65 hover:border-white/60 opacity-80 hover:opacity-100'
+                  title={
+                    unlocked
+                      ? isZh
+                        ? f.nameZh
+                        : f.nameEn
+                      : isZh
+                        ? `${f.nameZh}（1P 無暫停 KO 擊敗即可解鎖）`
+                        : `${f.nameEn} (KO in 1P without pause to unlock)`
+                  }
+                  className={`relative w-9 h-9 sm:w-11 sm:h-11 rounded-xl border-2 p-0.5 transition-all overflow-hidden backdrop-blur-sm ${
+                    !unlocked
+                      ? 'border-white/15 bg-slate-950/80 opacity-50 cursor-not-allowed grayscale'
+                      : active
+                        ? isLeft
+                          ? 'border-rose-400 bg-rose-500/35 scale-110 shadow-[0_0_16px_rgba(244,63,94,0.7)] cursor-pointer'
+                          : 'border-amber-300 bg-indigo-500/35 scale-110 shadow-[0_0_16px_rgba(251,191,36,0.7)] cursor-pointer'
+                        : 'border-white/25 bg-slate-950/65 hover:border-white/60 opacity-80 hover:opacity-100 cursor-pointer'
                   }`}
                 >
                   <img
@@ -1312,6 +1721,11 @@ export function WordArenaGame({
                     alt={isZh ? f.nameZh : f.nameEn}
                     className={`w-full h-full object-contain ${isLeft ? '' : '-scale-x-100'}`}
                   />
+                  {!unlocked && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/55">
+                      <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1600,6 +2014,7 @@ export function WordArenaGame({
             onSelectId: setLeftFighterId,
             badgeText: 'P1',
             keyHint: isZh ? '鍵盤 A / D 切換角色' : 'A / D to rotate',
+            enforceUnlock: true,
           })}
 
           {renderTurntablePedestal({
@@ -1610,6 +2025,7 @@ export function WordArenaGame({
             onSelectId: setRightFighterId,
             badgeText: matchMode === '1p' ? 'BOSS' : 'P2',
             keyHint: isZh ? '鍵盤 J / L 切換對手' : 'J / L to rotate',
+            enforceUnlock: matchMode === '2p',
           })}
         </div>
 
@@ -1670,10 +2086,48 @@ export function WordArenaGame({
           ? 'translate-x-1 -translate-y-0.5'
           : '';
 
+  const renderFighterAuraOverlay = (state, fighter) => {
+    const nowTs = stunNow;
+    const hasShield = fighter.special?.id === 'iron_guard' && nowTs < (state.shieldUntil || 0);
+    const hasPoison = (state.poisonTicks || 0) > 0;
+    const isTitan = fighter.special?.id === 'titan_stack' && (state.titanStacks || 0) > 0;
+    const vStacks = Math.min(state.titanStacks || 0, fighter.special?.maxVisualStacks || 5);
+
+    return (
+      <>
+        {state.springFocused && (
+          <div className="pointer-events-none absolute -inset-2 rounded-full border-2 border-dashed border-emerald-400/75 animate-spin" style={{ animationDuration: '6s' }} />
+        )}
+        {state.airborne && (
+          <div className="pointer-events-none absolute inset-x-2 -bottom-1 h-4 rounded-full bg-cyan-400/35 blur-md animate-pulse" />
+        )}
+        {hasShield && (
+          <div className="pointer-events-none absolute inset-1 rounded-3xl border-2 border-amber-400/80 bg-amber-400/15 shadow-[0_0_24px_rgba(251,191,36,0.55)] animate-pulse" />
+        )}
+        {hasPoison && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-purple-500/20 border border-emerald-400/50 blur-[1px] animate-ping" style={{ animationDuration: '1.6s' }} />
+          </div>
+        )}
+        {state.enraged && (
+          <div className="pointer-events-none absolute -inset-1 rounded-full bg-gradient-to-t from-purple-600/30 via-amber-500/15 to-transparent blur-md animate-pulse" />
+        )}
+        {isTitan && (
+          <div
+            className="pointer-events-none absolute -inset-1 rounded-full bg-amber-300 blur-md animate-pulse"
+            style={{ opacity: 0.12 + vStacks * 0.06 }}
+          />
+        )}
+      </>
+    );
+  };
+
   const renderHpAndGaugeBar = (side, state, fighter) => {
     const isLeft = side === 'left';
-    const hpPct = Math.max(0, Math.min(100, (state.hp / ARENA_MAX_HP) * 100));
-    const trailPct = Math.max(0, Math.min(100, (state.trailHp / ARENA_MAX_HP) * 100));
+    const maxHp = state.maxHp || fighter.maxHp || ARENA_MAX_HP;
+    const hpPct = Math.max(0, Math.min(100, (state.hp / maxHp) * 100));
+    const trailPct = Math.max(0, Math.min(100, (state.trailHp / maxHp) * 100));
+    const hasShield = fighter.special?.id === 'iron_guard' && stunNow < (state.shieldUntil || 0);
 
     return (
       <div className={`flex-1 min-w-0 flex flex-col ${isLeft ? 'items-start' : 'items-end'}`}>
@@ -1704,9 +2158,34 @@ export function WordArenaGame({
                   ? fighter.nameZh
                   : fighter.nameEn}
             </span>
+            {state.airborne && (
+              <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/85 text-slate-950 text-[9px] font-black shrink-0">
+                {isZh ? '🪽 起飛' : '🪽 AIR'}
+              </span>
+            )}
+            {hasShield && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-400/90 text-slate-950 text-[9px] font-black shrink-0 animate-pulse">
+                {isZh ? '🛡️ 減傷50%' : '🛡️ -50%'}
+              </span>
+            )}
+            {(state.poisonTicks || 0) > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-purple-600/90 text-white text-[9px] font-black shrink-0 animate-pulse">
+                {isZh ? `☠️ 毒${state.poisonTicks}s` : `☠️ ${state.poisonTicks}s`}
+              </span>
+            )}
+            {state.enraged && (
+              <span className="px-1.5 py-0.5 rounded-full bg-gradient-to-r from-purple-600 to-amber-500 text-white text-[9px] font-black shrink-0 animate-pulse">
+                {isZh ? '🔥 1.5x' : '🔥 1.5x'}
+              </span>
+            )}
+            {fighter.special?.id === 'titan_stack' && (state.titanStacks || 0) > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-yellow-400/90 text-slate-950 text-[9px] font-black shrink-0">
+                {`⚡×${state.titanStacks}`}
+              </span>
+            )}
           </div>
           <span className="text-[11px] sm:text-xs font-black text-amber-200 tabular-nums drop-shadow">
-            {state.hp} / {ARENA_MAX_HP}
+            {state.hp} / {maxHp}
           </span>
         </div>
 
@@ -1979,8 +2458,9 @@ export function WordArenaGame({
                 {leftState.bannerText}
               </div>
             )}
-            <div className="w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+            <div className={`w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative ${leftState.airborne ? '-translate-y-3 sm:-translate-y-4 transition-transform duration-500' : ''}`}>
               <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
+              {renderFighterAuraOverlay(leftState, leftFighter)}
               {renderAfterimages('left', leftState, leftFighter)}
               <div
                 key={`left-${matchRoundKey}-${leftFighter.id}`}
@@ -1988,11 +2468,13 @@ export function WordArenaGame({
                 className="h-full w-auto flex items-end justify-center origin-bottom transition-transform duration-150 ease-out"
               >
                 <img
-                  src={leftFighter.poses[leftState.pose] || leftFighter.poses.idle}
+                  src={resolveDisplayPoseSrc(leftState, leftFighter)}
                   alt={leftFighter.nameZh}
                   className={`h-full w-auto max-w-none object-contain ${
                     leftState.pose === 'idle' && leftState.dashPhase === 'none'
-                      ? 'animate-arena-breathe'
+                      ? leftState.airborne
+                        ? 'animate-bounce'
+                        : 'animate-arena-breathe'
                       : ''
                   }`}
                 />
@@ -2018,8 +2500,9 @@ export function WordArenaGame({
                 {rightState.bannerText}
               </div>
             )}
-            <div className="w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative">
+            <div className={`w-40 h-[28vh] min-h-[110px] [@media(max-height:460px)]:h-[24vh] [@media(max-height:460px)]:min-h-[82px] max-h-[235px] sm:w-56 sm:h-[34vh] sm:max-h-[285px] md:w-64 md:h-[36vh] md:max-h-[310px] flex items-end justify-center relative ${rightState.airborne ? '-translate-y-3 sm:-translate-y-4 transition-transform duration-500' : ''}`}>
               <div className="absolute bottom-1 w-32 sm:w-48 md:w-56 h-6 rounded-full bg-black/55 blur-sm" />
+              {renderFighterAuraOverlay(rightState, rightFighter)}
               {renderAfterimages('right', rightState, rightFighter)}
               <div
                 key={`right-${matchRoundKey}-${rightFighter.id}`}
@@ -2027,11 +2510,13 @@ export function WordArenaGame({
                 className="h-full w-auto flex items-end justify-center origin-bottom transition-transform duration-150 ease-out"
               >
                 <img
-                  src={rightFighter.poses[rightState.pose] || rightFighter.poses.idle}
+                  src={resolveDisplayPoseSrc(rightState, rightFighter)}
                   alt={rightFighter.nameZh}
                   className={`h-full w-auto max-w-none object-contain ${
                     rightState.pose === 'idle' && rightState.dashPhase === 'none'
-                      ? 'animate-arena-breathe'
+                      ? rightState.airborne
+                        ? 'animate-bounce'
+                        : 'animate-arena-breathe'
                       : ''
                   }`}
                 />
@@ -2435,6 +2920,27 @@ export function WordArenaGame({
                       </div>
                       <div className="text-base sm:text-lg font-black text-amber-300">
                         {leftState.maxCombo}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Newly Unlocked Boss Celebration */}
+                {justUnlockedFighter && (
+                  <div className="mt-3 w-full max-w-md rounded-2xl bg-gradient-to-r from-amber-500/25 via-emerald-500/25 to-amber-500/25 border-2 border-amber-300 px-4 py-2.5 flex items-center gap-3 shadow-lg">
+                    <img
+                      src={justUnlockedFighter.poses.idle}
+                      alt={justUnlockedFighter.nameZh}
+                      className="w-11 h-11 object-contain shrink-0"
+                    />
+                    <div className="text-left min-w-0">
+                      <div className="text-xs font-black text-amber-300">
+                        {isZh ? '🔓 成功討伐・新解鎖參戰角色！' : '🔓 Boss Defeated — Fighter Unlocked!'}
+                      </div>
+                      <div className="text-xs font-bold text-white truncate">
+                        {isZh
+                          ? `${justUnlockedFighter.nameZh} 已加入你的 1P / 2P 出戰陣容！`
+                          : `${justUnlockedFighter.nameEn} is now playable in 1P & 2P!`}
                       </div>
                     </div>
                   </div>

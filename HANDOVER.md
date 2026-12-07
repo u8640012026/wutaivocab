@@ -120,6 +120,23 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-07 霧臺單字快打擂台（Word Arena）「角色討伐解鎖制 ＋ 8 角專屬特殊技 ＋ 6 隻魔王 `special.webp` 新立繪」上線**：
+  1. **角色解鎖與雲端雙軌同步（`accountTransferHelper.js` / `StudentContext.jsx` / `WordArenaGame.jsx`）**：
+     - 學生預設僅開放 **男勇士 / 女勇士**；於 **1P 模式全程未按暫停且 KO 擊殺魔王**（`finishReason === 'ko' && !usedPauseInMatch`）即永久解鎖該魔王；**2P 同屏** 雙側均遵守 1P 登入玩家的解鎖進度（未解鎖顯示 🔒）；**多人連線開房（`BattleGame`）** 純對戰全 8 角直接開放且可觸發魔王特殊技。
+     - 解鎖進度存於 `daily_quest._arena_unlocked`，經 `mergeDailyQuestPreservingMeta` 採聯集融合同步至雲端雙軌（`student_profiles` ＋ `leaderboard profile-sync`），跨裝置登入不遺失。
+  2. **8 位角色差異化血量、專屬特殊功能與動態光效（`arenaRoster.js` / `WordArenaGame.jsx`）**：
+     - **男勇士**（`1,950 HP` / 正攻 `160/340/620`）：非招式答對額外小突刺 **`+50`**。
+     - **女勇士**（`1,750 HP`）：每秒回血 **`+10`**（暈眩暫停）＋ 每次答對回血 **`+35`** ＋ 非招式答對 **`20%`** 降對手 1 格氣（與百步蛇毒霧數值直接抵消為 `-90/s`）。
+     - **水鹿行者**（`1,650 HP`）：受大招後進入靈泉專注加速，每次 8 連大招回復 **`+800 HP`**（不限次數）。
+     - **飛鼠斥候**（`1,450 HP`）：受大招或首次開大後切換為「起飛狀態」（懸浮動畫），獲得 **`20%` 完全迴避 ＋ `50%` 減傷**。
+     - **山林野豬**（`2,200 HP`）：5 連重斬或血量首降 60% 時舉盾 **`6 秒`**，期間全傷害減半 **`50%`**。
+     - **百步蛇祭司**（`2,300 HP`）：5 連降對手 1 格氣；8 連大招（直傷 `360`）施放毒霧每秒扣 **`100`** 持續 **`5 秒`**。
+     - **大武山雲豹戰神**（`2,750 HP`）：血量 `<= 45%` 燃燒紫金火焰進入狂暴，全攻擊 **`× 1.5`** 倍；高階 AI 反應放寬至 `3.0s` / `76%`。
+     - **台灣黑熊霸主**（`3,050 HP`）：每次攻擊後下次傷害 **`× 1.05`** 無上限疊加（金光亮度第 5 層封頂）；高階 AI 反應 `3.2s` / `78%` 且移除錯題保留連擊。
+  3. **6 隻魔王 `special.webp` ＋ 動態光環 ＋ 全套驗證通過**：
+     - 透過 Nano Banana 圖生圖分兩批產出並去背為 `public/assets/word-arena/fighters/{deer_walker,squirrel_scout,boar_warrior,viper_priest,leopard_god,bear_titan}/special.webp`，搭配戰鬥中動態光環、狀態標籤與解鎖慶祝卡。
+     - 通過 `npm run lint`（0 errors）、`npm run build`（49.26s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+
 - **2026-12-05 3D 霧臺小鎮新增「雲豹書局 (`wutai_bookstore_indoor`) 室內場景」＋ 通用 `interactiveProps` 抽取**：
   1. **真實書店空間與雙語互動（`worlds/wutaiBookstoreIndoor.js` / `bookstoreBuilders3D.js`）**：
      - 建置 `16m × 14m` 暖木質書店大廳：含 L 型結帳櫃台與收銀機、**雲豹店長 (`Manager Leopard`)** 駐守對話與購物（對齊現有 9 項文具／書籍商品與 5 套對話劇本）、中央新書展示台、西／北／東三面滿架彩色書背與雙語分區招牌（文具區／學科與探險裝備／雙語繪本區）、東南側靠窗閱讀角（2 張可入座木椅＋日夜燈光）。
