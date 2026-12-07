@@ -219,7 +219,7 @@ export const TME_PRE_A1_READING_BANK = [
       "rice",
       "pizza",
       "egg",
-      "water"
+      "cake"
     ],
     "answer": 0,
     "explanation": "動詞為 drinks（喝），且單位為 a glass of（一杯），空格只能填可飲用的液體 milk（牛奶），故選 (A)。",
