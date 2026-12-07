@@ -524,19 +524,23 @@ node scripts/test_priori_sql_pg.mjs ; if ($LASTEXITCODE -eq 0) { npm run lint } 
 
 ## 八、 3D 霧臺小鎮 (`?view=town-3d`) 室內空間進度與交接備忘（2026-12-06 更新）
 
-1. **已完成室內空間（4/9）**：
-   - **霧臺國小 (`wutai_school_indoor`)**、**學生溫馨的家 (`wutai_home_indoor`)**、**雲豹書局 (`wutai_bookstore_indoor`)**、**黑熊超市 (`wutai_supermarket_indoor`)**。
+1. **已完成室內空間（5/9）**：
+   - **霧臺國小 (`wutai_school_indoor`)**、**學生溫馨的家 (`wutai_home_indoor`)**、**雲豹書局 (`wutai_bookstore_indoor`)**、**黑熊超市 (`wutai_supermarket_indoor`)**、**山豬影城 (`wutai_cinema_indoor`)**。
    - **雪梨歌劇院 (`sydney_opera`)** 外部港灣場景已上線，寫實 3D 世界名勝擴充暫緩（未來若重啟改採「2.5D 斜俯視大圖 ＋ 隱形碰撞區」方案）。
 2. **黑熊超市 (`wutaiSupermarketIndoor.js` / `supermarketBuilders3D.js`) 實作規格**：
    - **空間分區**：`22m × 22m` 空間以 `z = 5.2` 透明玻璃隔間牆劃分為「南側外區公共緩衝大廳（`z > 5.2`：顧客服務中心＋藍色制服專員、休息圓桌椅、無限取用推車停放區、南大門出口）」與「北側賣場內區（`z < 5.2`：12 個月自動換季特惠展示區＋月份預覽選單、零食／日用品走道、生鮮蔬果、乳品冷藏／冰淇淋冷凍櫃、烘焙坊、結帳收銀台與 🐻 黑熊店長）」。
    - **單向感應自動門**：右側顧客入口僅從外區靠近開啟；左側結帳出口僅從賣場內區走出開啟（外區不可反方向進入）。
    - **無限取用購物推車**：停放區 2 台展示推車常駐顯示；取車後 `cartMesh` 同步於人物前方 `0.90m` 並計入前方碰撞體積，走出超市大門自動歸零消失不帶入小鎮。
-   - **專屬鏡頭與手機 HUD**：超市預設鏡頭 `camDistance = 8.8`（最大 `14.5`）；手機版 (`< 640px`) 右上角已收進 `⚙️` 向下垂直清單；雲豹書局右下角 NPC 按鈕已改為動態讀取 `p.cfg.nameZh`。
-3. **3D 室內開發必查契約（避免黑屏／無反應地雷）**：
+   - **專屬鏡頭與手機 HUD**：超市與影城預設鏡頭 `camDistance = 8.8`（最大 `14.5`）；手機版 (`< 640px`) 右上角已收進 `⚙️` 向下垂直清單；雲豹書局右下角 NPC 按鈕已改為動態讀取 `p.cfg.nameZh`。
+3. **山豬影城 (`wutaiCinemaIndoor.js` / `cinemaBuilders3D.js`) 實作規格**：
+   - **雙區紅地毯空間 (`20m × 22m`)**：南側明亮奢華售票廳（`z > 3.0`，含海報燈箱、售票與爆米花櫃台＋🐗山豬店長）與北側微暗放映內廳（`z < 3.0`，含 3 排階梯式左右各 4 席共 24 張紅絨座椅＋正前方大銀幕）。
+   - **免費選片領票 ＋ 手持爆米花**：點售票台或山豬店長開啟 `UNIT_VIDEO_LIBRARY` 免費片單彈窗，選片即免費領票並自動附贈爆米花（另有獨立「我要領取爆米花」鈕；當天首次領取加 `+2` 探索積分，共用 `wutai_cinema_popcorn_${studentId}_${todayStr}`）。未領票走進 `z = 3.0` 驗票口會微彈回外廳並提示購票；走出影城大門後電影票根與手上爆米花自動消失。
+   - **入座全黑放映模式**：入座紅絨椅即暫停 BGM 並進入全黑 `YouTubeClipPlayer` 放映畫面；播畢或點擊「🧍 站起來」立刻恢復微暗影廳走動。鬼抓人期間 (`allowInTag: false`) 禁止進入影城。
+4. **3D 室內開發必查契約（避免黑屏／無反應地雷）**：
    - [`World3DCanvas.jsx`](src/games/world3d/World3DCanvas.jsx)：任何新增給 Three.js 動畫迴圈或事件讀取的 React props，**必須同步寫入 `propsRef.current` 物件**，且使用 `replace_file_content` 時嚴禁對同一檔案平行呼叫。
    - 每個 `indoor` builder 回傳的 `principal` 若為固定櫃台 NPC，**必須提供 `mesh` 群組與 `stationary: true`**，並提供 `seats`、`exitMat`（`userData.actionType = 'exit_indoor'`）與頂部 `PointLight`（天花板保持單面不擋第三人稱鏡頭）。
-4. **待開發室內空間（5 棟）**：
-   - `cinema`（山豬影城）、`clinic`（水鹿診所）、`station`（霧臺客運站）、`plaza`（百步蛇集會所）、`park`（山豬公園）。
-5. **待辦高 CP 值功能備忘**：
+5. **待開發室內空間（4 棟）**：
+   - `clinic`（水鹿診所）、`station`（霧臺客運站）、`plaza`（百步蛇集會所）、`park`（山豬公園）。
+6. **待辦高 CP 值功能備忘**：
    - 頂部學生膠囊整合 **每日推薦遊戲 (`🎯 0/5`)**：不新增頂列按鈕、不設齒輪，點選直接跳過設定開打指定單人遊戲（依年級配範圍），完成即給 10 金幣。
 

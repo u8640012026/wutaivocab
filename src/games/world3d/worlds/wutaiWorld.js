@@ -144,7 +144,11 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [20.2, 14.5],
       npcBodyColor: 0xe11d48,
       npcHeadColor: 0x334155,
-      triggerRadius: 3.8
+      triggerRadius: 3.8,
+      indoorWorldId: 'wutai_cinema_indoor',
+      exitSpawnPoint: [20.2, 13.5],
+      exitYaw: 0,
+      allowInTag: false
     },
     {
       locationId: 'home',

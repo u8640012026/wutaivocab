@@ -20,7 +20,10 @@ import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
 import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
 import { WUTAI_BOOKSTORE_INDOOR } from './worlds/wutaiBookstoreIndoor';
 import { WUTAI_SUPERMARKET_INDOOR, getSupermarketSeasonTheme } from './worlds/wutaiSupermarketIndoor';
+import { WUTAI_CINEMA_INDOOR } from './worlds/wutaiCinemaIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
+import { UNIT_VIDEO_LIBRARY } from '../../data/unitVideoQuestionData';
+import { YouTubeClipPlayer } from '../../components/common/YouTubeClipPlayer';
 import { World3DCanvas } from './World3DCanvas';
 import { Town3DDialogueHud } from './Town3DDialogueHud';
 import { useTownMultiplayer } from './useTownMultiplayer';
@@ -52,7 +55,7 @@ import {
   Users, ShieldCheck, Lock, Unlock, Hammer, CheckCircle2, UserX,
   ClipboardList, Clock, Volume2, X, Globe, Ticket, ExternalLink, Shirt, Plane, Info,
   Ghost, Zap, RotateCcw, MessageSquare, ChevronLeft, ChevronRight, ArrowDown, Send, Trash2, Keyboard,
-  Settings, ShoppingCart
+  Settings, ShoppingCart, Film, Popcorn
 } from 'lucide-react';
 
 const WORLD_REGISTRY = {
@@ -61,6 +64,7 @@ const WORLD_REGISTRY = {
   wutai_home_indoor: WUTAI_HOME_INDOOR,
   wutai_bookstore_indoor: WUTAI_BOOKSTORE_INDOOR,
   wutai_supermarket_indoor: WUTAI_SUPERMARKET_INDOOR,
+  wutai_cinema_indoor: WUTAI_CINEMA_INDOOR,
   sydney_opera: SYDNEY_OPERA_WORLD
 };
 
@@ -224,6 +228,11 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const [supermarketSeasonMonth, setSupermarketSeasonMonth] = useState(null);
   const [isMobileGearOpen, setIsMobileGearOpen] = useState(false);
   const isSupermarketIndoor = activeSceneId === 'wutai_supermarket_indoor';
+  const [cinemaTicketMovie, setCinemaTicketMovie] = useState(null);
+  const [hasPopcorn, setHasPopcorn] = useState(false);
+  const [isCinemaTicketModalOpen, setIsCinemaTicketModalOpen] = useState(false);
+  const isCinemaIndoor = activeSceneId === 'wutai_cinema_indoor';
+  const isCinemaScreening = Boolean(isCinemaIndoor && seatedInfo && cinemaTicketMovie);
 
   const [activeDialogueLocation, setActiveDialogueLocation] = useState(null);
   const [activeDialogueIsTeacher, setActiveDialogueIsTeacher] = useState(false);
@@ -589,6 +598,11 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     if (returnedCart) {
       setHasShoppingCart(false);
     }
+    if (activeSceneId === 'wutai_cinema_indoor') {
+      setCinemaTicketMovie(null);
+      setHasPopcorn(false);
+      setIsCinemaTicketModalOpen(false);
+    }
     setTransitionBanner(
       isSydneyLandmark
         ? (isZh ? '🚢 搭船離開雪梨港，返回霧臺小鎮...' : '🚢 Sailing back from Sydney Harbour to Wutai Town...')
@@ -600,6 +614,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? (isZh
             ? (returnedCart ? '🛒 已自動歸還購物推車，走出黑熊超市回到霧臺小鎮...' : '🐻 走出黑熊超市回到霧臺小鎮...')
             : (returnedCart ? '🛒 Cart returned! Exiting Supermarket to Wutai Town...' : '🐻 Exiting Supermarket to Wutai Town...'))
+        : activeSceneId === 'wutai_cinema_indoor'
+        ? (isZh ? '🎬 走出山豬影城回到霧臺小鎮...' : '🎬 Exiting Cinema to Wutai Town...')
         : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
     );
 
@@ -612,6 +628,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? { x: -10.8, z: -17.2, yaw: 0 }
         : activeSceneId === 'wutai_supermarket_indoor'
         ? { x: 11.6, z: -16.8, yaw: 0 }
+        : activeSceneId === 'wutai_cinema_indoor'
+        ? { x: 20.2, z: 13.5, yaw: 0 }
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);
@@ -640,6 +658,67 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       return next;
     });
   }, [isZh]);
+
+  const handleClaimPopcorn = useCallback((silentIfRepeat = false) => {
+    soundEngine.click();
+    setHasPopcorn(true);
+    const sid = currentStudent?.student_id || 'guest';
+    const todayStr = new Date().toISOString().split('T')[0];
+    const key = `wutai_cinema_popcorn_${sid}_${todayStr}`;
+    let already = false;
+    try {
+      already = localStorage.getItem(key) === 'true';
+    } catch {
+      already = false;
+    }
+    if (!already) {
+      try {
+        localStorage.setItem(key, 'true');
+      } catch {
+        // ignore storage quota
+      }
+      addQuestPoints?.(2);
+      setChalkToast(isZh ? '🍿 領取香甜爆米花！今日首次領取 +2 探索積分！' : '🍿 Popcorn claimed! First time today: +2 Quest Points!');
+      setTimeout(() => setChalkToast(null), 2600);
+    } else if (!silentIfRepeat) {
+      setChalkToast(isZh ? '🍿 已領取爆米花（今日積分已領過，祝觀影愉快）！' : '🍿 Enjoy your popcorn! (Daily bonus already claimed)');
+      setTimeout(() => setChalkToast(null), 2200);
+    }
+  }, [currentStudent?.student_id, addQuestPoints, isZh]);
+
+  const handleSelectCinemaMovie = useCallback((movie) => {
+    if (!movie) return;
+    setCinemaTicketMovie(movie);
+    handleClaimPopcorn(true);
+    setIsCinemaTicketModalOpen(false);
+    setChalkToast(
+      isZh
+        ? `🎫 已領取免費電影票《${movie.shortTitle || movie.title}》＋ 🍿 爆米花！請入內廳選座觀影`
+        : `🎫 Free ticket & popcorn ready! Enter the hall and take a seat.`
+    );
+    setTimeout(() => setChalkToast(null), 3000);
+  }, [handleClaimPopcorn, isZh]);
+
+  const handleTicketRequiredBounce = useCallback(() => {
+    soundEngine.click();
+    setChalkToast(isZh ? '🎫 您還沒有買票哦！請先到右側售票處免費選片領票！' : '🎫 No ticket yet! Please pick a free movie at the ticket counter first.');
+    setTimeout(() => setChalkToast(null), 2600);
+  }, [isZh]);
+
+  const handleExitScreeningSeat = useCallback(() => {
+    soundEngine.click();
+    setStandUpSignal((s) => s + 1);
+    setSeatedInfo(null);
+    sendSeatRelease();
+  }, [sendSeatRelease]);
+
+  useEffect(() => {
+    if (isCinemaScreening) {
+      soundEngine.pauseSceneBgm();
+    } else if (isTownBgmActive) {
+      soundEngine.resumeSceneBgm();
+    }
+  }, [isCinemaScreening, isTownBgmActive]);
 
   const handleSeatChange = useCallback((seat) => {
     setSeatedInfo(seat);
@@ -1167,6 +1246,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         hasShoppingCart={hasShoppingCart}
         supermarketSeasonMonth={supermarketSeasonMonth}
         onToggleShoppingCart={handleToggleShoppingCart}
+        hasCinemaTicket={Boolean(cinemaTicketMovie)}
+        hasPopcorn={hasPopcorn}
+        onOpenCinemaTicketModal={() => setIsCinemaTicketModalOpen(true)}
+        onTicketRequiredBounce={handleTicketRequiredBounce}
       />
 
       {/* ── Top Floating Glass HUD (Normal / Executing Class Quest / Tag Minimalist) ── */}
@@ -3411,6 +3494,135 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           setIsTeacherPanelOpen(true);
         }}
       />
+
+      {/* ── Wild Boar Cinema: Free Ticket & Popcorn Counter Modal ── */}
+      {isCinemaTicketModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-2xl max-h-[86dvh] rounded-3xl bg-white dark:bg-slate-900 border-2 border-rose-500/60 shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-white">
+            <div className="px-4 py-3 bg-gradient-to-r from-rose-700 to-amber-600 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Film className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black truncate">
+                    {isZh ? '🐗 山豬影城・今日免費放映片單' : '🐗 Wild Boar Cinema・Free Showtimes'}
+                  </h3>
+                  <p className="text-[11px] text-amber-100 truncate">
+                    {isZh ? '點選影片免費領票（自動附贈爆米花）！' : 'Pick any movie for a free ticket & popcorn!'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsCinemaTicketModalOpen(false)}
+                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white cursor-pointer shrink-0"
+                aria-label={isZh ? '關閉' : 'Close'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 sm:p-4 overflow-y-auto space-y-2.5 flex-1">
+              {cinemaTicketMovie && (
+                <div className="px-3 py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 text-xs font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <Ticket className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    {isZh
+                      ? `目前已持票：《${cinemaTicketMovie.shortTitle || cinemaTicketMovie.title}》（可直接進入內廳入座，或點下方換片）`
+                      : `Current Ticket: ${cinemaTicketMovie.shortTitle || cinemaTicketMovie.title}`}
+                  </span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {UNIT_VIDEO_LIBRARY.map((movie) => {
+                  const isSelected = cinemaTicketMovie?.id === movie.id;
+                  return (
+                    <button
+                      key={movie.id}
+                      onClick={() => handleSelectCinemaMovie(movie)}
+                      className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
+                        isSelected
+                          ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-amber-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">
+                          {movie.hallName || (isZh ? '影廳特映' : 'Screening')}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          {isZh ? '免費' : 'FREE'} · {Math.round((movie.totalDuration || 120) / 60)}m
+                        </span>
+                      </div>
+                      <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 line-clamp-2">
+                        {movie.shortTitle || movie.title}
+                      </div>
+                      <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-auto">
+                        <Ticket className="w-3.5 h-3.5" />
+                        <span>{isSelected ? (isZh ? '已選此片（點擊重領）' : 'Selected') : (isZh ? '領免費票＋爆米花' : 'Get Ticket + Popcorn')}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="px-4 py-3 bg-slate-100 dark:bg-slate-800/90 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <button
+                onClick={() => handleClaimPopcorn(false)}
+                className="px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white text-xs sm:text-sm font-black shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <Popcorn className="w-4 h-4" />
+                <span>{isZh ? '我要領取爆米花' : 'Claim Popcorn'}</span>
+              </button>
+              <button
+                onClick={() => setIsCinemaTicketModalOpen(false)}
+                className="px-3.5 py-2 rounded-2xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-xs font-black cursor-pointer"
+              >
+                {isZh ? '關閉' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Wild Boar Cinema: Full-Black Immersive Screening Mode ── */}
+      {isCinemaScreening && (
+        <div className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-3 sm:p-5 text-white">
+          <div className="w-full max-w-5xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Film className="w-4 h-4 sm:w-5 sm:h-5 text-rose-400 shrink-0" />
+              <span className="text-xs sm:text-sm font-black truncate">
+                {cinemaTicketMovie.shortTitle || cinemaTicketMovie.title}
+              </span>
+              <span className="hidden sm:inline text-xs text-slate-400 shrink-0">
+                · {isZh ? seatedInfo?.label : seatedInfo?.labelEn}
+              </span>
+            </div>
+            <button
+              onClick={handleExitScreeningSeat}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-lg flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+            >
+              <span>🧍 {isZh ? '站起來' : 'Stand Up'}</span>
+            </button>
+          </div>
+
+          <div className="w-full max-w-5xl flex-1 flex items-center justify-center my-2 min-h-0">
+            <div className="w-full aspect-video max-h-[78dvh] rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-black">
+              <YouTubeClipPlayer
+                youtubeId={cinemaTicketMovie.youtubeId}
+                startSeconds={0}
+                endSeconds={cinemaTicketMovie.totalDuration || 180}
+                autoplay={true}
+                hideControls={false}
+                onClipFinished={handleExitScreeningSeat}
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-400 font-bold text-center">
+            {isZh ? '🎬 影廳放映中（影片播畢或點擊右上角「站起來」即可離開座位）' : '🎬 Now Playing (Stand up anytime to leave your seat)'}
+          </p>
+        </div>
+      )}
     </div>
   );
 };

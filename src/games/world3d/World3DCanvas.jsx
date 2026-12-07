@@ -16,6 +16,7 @@ import { buildClassroomInterior } from './classroomBuilders3D';
 import { buildHomeInterior } from './homeBuilders3D';
 import { buildBookstoreInterior } from './bookstoreBuilders3D';
 import { buildSupermarketInterior, createShoppingCartMesh } from './supermarketBuilders3D';
+import { buildCinemaInterior, createPopcornBucketMesh } from './cinemaBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
@@ -97,7 +98,11 @@ export const World3DCanvas = ({
   onSceneLoaded,
   hasShoppingCart = false,
   supermarketSeasonMonth = null,
-  onToggleShoppingCart
+  onToggleShoppingCart,
+  hasCinemaTicket = false,
+  hasPopcorn = false,
+  onOpenCinemaTicketModal,
+  onTicketRequiredBounce
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
@@ -109,6 +114,7 @@ export const World3DCanvas = ({
   const lastLabelSigRef = useRef('');
   const lastBubbleSigRef = useRef('');
   const lastNearestSigRef = useRef('');
+  const lastBounceToastAtRef = useRef(0);
 
   const isIndoor = worldManifest.sceneType === 'indoor';
   const remotePoolRef = useRef(null);
@@ -152,7 +158,11 @@ export const World3DCanvas = ({
     onSceneLoadProgress,
     onSceneLoaded,
     hasShoppingCart,
-    onToggleShoppingCart
+    onToggleShoppingCart,
+    hasCinemaTicket,
+    hasPopcorn,
+    onOpenCinemaTicketModal,
+    onTicketRequiredBounce
   };
 
   const envRefsRef = useRef(null);
@@ -173,7 +183,7 @@ export const World3DCanvas = ({
     yaw: spawnOverride?.yaw ?? Math.PI,
     camYaw: initialCamYaw,
     camPitch: isIndoor ? 0.36 : 0.34,
-    camDistance: worldManifest.indoorKind === 'supermarket' ? 8.8 : isIndoor ? 6.2 : 9.5,
+    camDistance: (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : isIndoor ? 6.2 : 9.5,
     walkPhase: 0,
     targetPoint: null, // { x, z, autoInteractLocationId?, autoEnterBuilding?, autoExitIndoor?, autoSeat? }
     nearestId: null,
@@ -189,7 +199,7 @@ export const World3DCanvas = ({
     st.yaw = spawnOverride?.yaw ?? Math.PI;
     st.camYaw = spawnOverride?.camYaw ?? worldManifest.spawnYaw ?? 0;
     st.camPitch = worldManifest.sceneType === 'indoor' ? 0.36 : 0.34;
-    st.camDistance = worldManifest.indoorKind === 'supermarket' ? 8.8 : worldManifest.sceneType === 'indoor' ? 6.2 : 9.5;
+    st.camDistance = (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : worldManifest.sceneType === 'indoor' ? 6.2 : 9.5;
     st.targetPoint = null;
     st.nearestId = null;
     st.nearestSeat = null;
@@ -404,7 +414,11 @@ export const World3DCanvas = ({
     }
 
     if (lbl.actionType === 'principal_indoor') {
-      propsRef.current.onInteractLocation?.(lbl.id);
+      if (worldManifest.indoorKind === 'cinema' && lbl.id === 'cinema') {
+        propsRef.current.onOpenCinemaTicketModal?.();
+      } else {
+        propsRef.current.onInteractLocation?.(lbl.id);
+      }
       return;
     }
 
@@ -470,6 +484,8 @@ export const World3DCanvas = ({
         ? buildSupermarketInterior(worldManifest, envRefs, isDarkRef.current, {
             seasonMonthOverride: supermarketSeasonMonth
           })
+        : worldManifest.indoorKind === 'cinema'
+        ? buildCinemaInterior(worldManifest, envRefs, isDarkRef.current)
         : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId
@@ -550,6 +566,13 @@ export const World3DCanvas = ({
       scene.add(cartMesh);
     }
 
+    const popcornMesh = worldManifest.indoorKind === 'cinema' ? createPopcornBucketMesh() : null;
+    if (popcornMesh) {
+      popcornMesh.position.set(-0.34, 0.92, 0.28);
+      popcornMesh.visible = false;
+      playerMesh.add(popcornMesh);
+    }
+
     // Remote Players & Teacher-Placed Furniture Groups
     const remotePool = new RemotePlayerPool(scene);
     remotePoolRef.current = remotePool;
@@ -610,6 +633,11 @@ export const World3DCanvas = ({
           propsRef.current.onToggleShoppingCart?.();
           return;
         }
+        const tb = worldManifest.ticketBooth;
+        if (tb && Math.hypot(st.x - tb.position[0], st.z - tb.position[1]) <= tb.triggerRadius) {
+          propsRef.current.onOpenCinemaTicketModal?.();
+          return;
+        }
         if (nearestHomeProp) {
           propsRef.current.onHomePropInteract?.(nearestHomeProp);
           return;
@@ -619,7 +647,11 @@ export const World3DCanvas = ({
           return;
         }
         if (st.nearestId) {
-          propsRef.current.onInteractLocation?.(st.nearestId);
+          if (worldManifest.indoorKind === 'cinema' && st.nearestId === 'cinema') {
+            propsRef.current.onOpenCinemaTicketModal?.();
+          } else {
+            propsRef.current.onInteractLocation?.(st.nearestId);
+          }
           return;
         }
         if (st.nearestSeat && !st.seatedSeat) {
@@ -765,11 +797,31 @@ export const World3DCanvas = ({
             return;
           }
 
+          if (ud.actionType === 'cinema_ticket') {
+            const tb = worldManifest.ticketBooth;
+            if (!tagOnly && tb && Math.hypot(playerStateRef.current.x - tb.position[0], playerStateRef.current.z - tb.position[1]) <= tb.triggerRadius + 0.5) {
+              propsRef.current.onOpenCinemaTicketModal?.();
+            } else if (!tagOnly && tb) {
+              playerStateRef.current.seatedSeat = null;
+              propsRef.current.onSeatChange?.(null);
+              playerStateRef.current.targetPoint = {
+                x: tb.position[0],
+                z: tb.position[1] + 1.4,
+                autoOpenCinemaTicket: true
+              };
+            }
+            return;
+          }
+
           const resolvedSeat = (ud.instancedSeatMap && typeof hit.instanceId === 'number')
             ? ud.instancedSeatMap[hit.instanceId]
             : (ud.seatId && indoorCtx ? indoorCtx.seats.find((s) => s.id === ud.seatId) : null);
 
           if (resolvedSeat && !tagOnly) {
+            if (worldManifest.indoorKind === 'cinema' && !propsRef.current.hasCinemaTicket) {
+              propsRef.current.onTicketRequiredBounce?.();
+              return;
+            }
             if (occupiedSeatsRef.current.has(resolvedSeat.id)) {
               return;
             }
@@ -882,7 +934,7 @@ export const World3DCanvas = ({
       if (propsRef.current.cameraMode === 'first' || propsRef.current.isDialogueOpen) return;
       const st = playerStateRef.current;
       const minD = worldManifest.sceneType === 'indoor' ? 3.8 : 4.5;
-      const maxD = worldManifest.indoorKind === 'supermarket' ? 14.5 : worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
+      const maxD = (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 14.5 : worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
       st.camDistance = THREE.MathUtils.clamp(st.camDistance + e.deltaY * 0.006, minD, maxD);
     };
 
@@ -973,6 +1025,17 @@ export const World3DCanvas = ({
           rz += clampedCz - (rz + Math.cos(stYaw) * cartDist);
           [rx, rz] = resolveBoxList(rx, rz, pad);
         }
+        if (worldManifest.indoorKind === 'cinema' && worldManifest.theaterGateZ != null && !propsRef.current.hasCinemaTicket) {
+          if (rz < worldManifest.theaterGateZ + 0.35) {
+            rz = worldManifest.theaterGateZ + 0.55;
+            playerStateRef.current.targetPoint = null;
+            const nowMs = Date.now();
+            if (nowMs - lastBounceToastAtRef.current > 1800) {
+              lastBounceToastAtRef.current = nowMs;
+              propsRef.current.onTicketRequiredBounce?.();
+            }
+          }
+        }
         rx = THREE.MathUtils.clamp(rx, -hw, hw);
         rz = THREE.MathUtils.clamp(rz, -hd, hd);
       } else if (worldManifest.sceneType === 'glb_landmark' && worldManifest.walkBounds) {
@@ -1060,6 +1123,8 @@ export const World3DCanvas = ({
               propsRef.current.onExitIndoor?.();
             } else if (tp.autoToggleCart) {
               propsRef.current.onToggleShoppingCart?.();
+            } else if (tp.autoOpenCinemaTicket) {
+              propsRef.current.onOpenCinemaTicketModal?.();
             } else if (tp.autoEnterBuilding) {
               const b = tp.autoEnterBuilding;
               propsRef.current.onEnterIndoor?.(b.indoorWorldId, toExitSpawn(b));
@@ -1146,7 +1211,8 @@ export const World3DCanvas = ({
       applyAvatarProtectionOpacity(activeDoll, Boolean(isTagActive && localProtUntil > wallNow), tSec);
 
       if (st.seatedSeat && !curLocalDisguise) {
-        playerMesh.position.set(st.seatedSeat.position[0], -0.24, st.seatedSeat.position[1]);
+        const seatY = (st.seatedSeat.seatHeight ?? 0.45) - 0.69;
+        playerMesh.position.set(st.seatedSeat.position[0], seatY, st.seatedSeat.position[1]);
         playerMesh.rotation.y = st.seatedSeat.yaw;
         animatePaperDollLimbs(activeDoll, { isSeated: true });
       } else {
@@ -1155,6 +1221,10 @@ export const World3DCanvas = ({
         if (!curLocalDisguise) {
           animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
         }
+      }
+
+      if (popcornMesh) {
+        popcornMesh.visible = Boolean(propsRef.current.hasPopcorn && !curLocalDisguise);
       }
 
       if (cartMesh) {
@@ -1354,13 +1424,20 @@ export const World3DCanvas = ({
           const vtLabel = visitingTeacherId === 'ibu' ? (zhUi ? '和外師 Ibu 買道具' : 'Talk to Teacher Ibu') : (zhUi ? '和外師 Mario 買道具' : 'Talk to Teacher Mario');
           nextNearestAction = { type: 'visiting_teacher', label: vtLabel };
         } else if (!isTagActive && insidePrincipal && p) {
-          const npcShortZh = (p.cfg.nameZh || '校長').replace(/\s*\([^)]*\)/, '');
-          const npcShortEn = p.cfg.nameEn || 'Principal';
-          nextNearestAction = {
-            type: 'npc',
-            id: p.cfg.locationId,
-            label: zhUi ? `和 ${npcShortZh} 對話` : `Talk to ${npcShortEn}`
-          };
+          if (p.cfg.isTicketCounter) {
+            nextNearestAction = {
+              type: 'cinema_ticket',
+              label: zhUi ? '🎫 選片購票＆領爆米花' : '🎫 Free Tickets & Popcorn'
+            };
+          } else {
+            const npcShortZh = (p.cfg.nameZh || '校長').replace(/\s*\([^)]*\)/, '');
+            const npcShortEn = p.cfg.nameEn || 'Principal';
+            nextNearestAction = {
+              type: 'npc',
+              id: p.cfg.locationId,
+              label: zhUi ? `和 ${npcShortZh} 對話` : `Talk to ${npcShortEn}`
+            };
+          }
         } else if (!isTagActive && nearCartStation) {
           const pushing = Boolean(propsRef.current.hasShoppingCart);
           nextNearestAction = {
@@ -1847,11 +1924,17 @@ export const World3DCanvas = ({
       propsRef.current.onInteractVisitingTeacher?.();
     } else if (nearestAction.type === 'cart_station') {
       propsRef.current.onToggleShoppingCart?.();
+    } else if (nearestAction.type === 'cinema_ticket') {
+      propsRef.current.onOpenCinemaTicketModal?.();
     } else if (nearestAction.type === 'home_prop') {
       propsRef.current.onHomePropInteract?.(nearestAction.propData);
     } else if (nearestAction.type === 'npc') {
       propsRef.current.onInteractLocation?.(nearestAction.id);
     } else if (nearestAction.type === 'seat') {
+      if (worldManifest.indoorKind === 'cinema' && !propsRef.current.hasCinemaTicket) {
+        propsRef.current.onTicketRequiredBounce?.();
+        return;
+      }
       playerStateRef.current.seatedSeat = nearestAction.seat;
       playerStateRef.current.targetPoint = null;
       propsRef.current.onSeatChange?.(nearestAction.seat);
