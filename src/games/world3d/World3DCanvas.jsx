@@ -150,7 +150,9 @@ export const World3DCanvas = ({
     onSeatChange,
     onPositionUpdate,
     onSceneLoadProgress,
-    onSceneLoaded
+    onSceneLoaded,
+    hasShoppingCart,
+    onToggleShoppingCart
   };
 
   const envRefsRef = useRef(null);
@@ -171,7 +173,7 @@ export const World3DCanvas = ({
     yaw: spawnOverride?.yaw ?? Math.PI,
     camYaw: initialCamYaw,
     camPitch: isIndoor ? 0.36 : 0.34,
-    camDistance: isIndoor ? 6.2 : 9.5,
+    camDistance: worldManifest.indoorKind === 'supermarket' ? 8.8 : isIndoor ? 6.2 : 9.5,
     walkPhase: 0,
     targetPoint: null, // { x, z, autoInteractLocationId?, autoEnterBuilding?, autoExitIndoor?, autoSeat? }
     nearestId: null,
@@ -187,7 +189,7 @@ export const World3DCanvas = ({
     st.yaw = spawnOverride?.yaw ?? Math.PI;
     st.camYaw = spawnOverride?.camYaw ?? worldManifest.spawnYaw ?? 0;
     st.camPitch = worldManifest.sceneType === 'indoor' ? 0.36 : 0.34;
-    st.camDistance = worldManifest.sceneType === 'indoor' ? 6.2 : 9.5;
+    st.camDistance = worldManifest.indoorKind === 'supermarket' ? 8.8 : worldManifest.sceneType === 'indoor' ? 6.2 : 9.5;
     st.targetPoint = null;
     st.nearestId = null;
     st.nearestSeat = null;
@@ -542,6 +544,12 @@ export const World3DCanvas = ({
     playerMeshRef.current = playerMesh;
     scene.add(playerMesh);
 
+    const cartMesh = worldManifest.indoorKind === 'supermarket' ? createShoppingCartMesh() : null;
+    if (cartMesh) {
+      cartMesh.visible = false;
+      scene.add(cartMesh);
+    }
+
     // Remote Players & Teacher-Placed Furniture Groups
     const remotePool = new RemotePlayerPool(scene);
     remotePoolRef.current = remotePool;
@@ -874,7 +882,7 @@ export const World3DCanvas = ({
       if (propsRef.current.cameraMode === 'first' || propsRef.current.isDialogueOpen) return;
       const st = playerStateRef.current;
       const minD = worldManifest.sceneType === 'indoor' ? 3.8 : 4.5;
-      const maxD = worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
+      const maxD = worldManifest.indoorKind === 'supermarket' ? 14.5 : worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
       st.camDistance = THREE.MathUtils.clamp(st.camDistance + e.deltaY * 0.006, minD, maxD);
     };
 
@@ -1149,11 +1157,24 @@ export const World3DCanvas = ({
         }
       }
 
+      if (cartMesh) {
+        const showCart = Boolean(propsRef.current.hasShoppingCart && !st.seatedSeat && !curLocalDisguise);
+        cartMesh.visible = showCart;
+        if (showCart) {
+          cartMesh.position.set(st.x + Math.sin(st.yaw) * 0.90, 0, st.z + Math.cos(st.yaw) * 0.90);
+          cartMesh.rotation.y = st.yaw;
+          if (isMoving && Array.isArray(cartMesh.userData.wheels)) {
+            cartMesh.userData.wheels.forEach((w) => { w.rotation.x += dt * 10; });
+          }
+        }
+      }
+
       // 2. Scene-specific updates (Indoor Principal Patrol & Seats vs Outdoor NPCs)
       let nearestId = null;
       let nextNearestAction = null;
 
       if (worldManifest.sceneType === 'indoor' && indoorCtx) {
+        indoorCtx.updateAnimation?.(tSec, dt, { x: st.x, z: st.z });
         let insidePrincipal = false;
         let p = null;
         if (indoorCtx.principal) {

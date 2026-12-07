@@ -716,7 +716,7 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     principal = { group: pGroup, mesh: npcMesh, ring: pRing, cfg: pCfg, stationary: true };
   }
 
-  // 13. Ambient Customer NPCs
+  // 13. Ambient Customer NPCs + Customer Service Staff
   const customerNpcs = (worldManifest.customers || []).map((c, idx) => {
     const doll = createPaperDollAvatar(c.outfit, { castShadow: false, useShadowDisc: true });
     doll.position.set(c.position[0], 0, c.position[1]);
@@ -724,6 +724,23 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
     group.add(doll);
     return { id: c.id, doll, phaseOffset: idx * 1.4 };
   });
+
+  const serviceStaff = createPaperDollAvatar({
+    skin: 'warm',
+    hairStyle: 'bun',
+    hairColor: '#1e293b',
+    topStyle: 'vest',
+    topColor: '#0284c7',
+    bottomStyle: 'pants',
+    bottomColor: '#0f172a',
+    shoeColor: '#1e293b',
+    hat: 'none',
+    accessory: 'glasses'
+  }, { castShadow: false, useShadowDisc: true });
+  serviceStaff.position.set(8.6, 0, 9.5);
+  serviceStaff.rotation.y = Math.PI;
+  group.add(serviceStaff);
+  customerNpcs.push({ id: 'supermarket_service_staff', doll: serviceStaff, phaseOffset: 2.1 });
 
   // 14. Exit Door Mat at Checkout Exit
   const ex = worldManifest.exitDoor;
@@ -761,8 +778,12 @@ export function buildSupermarketInterior(worldManifest, envRefs, isDark, options
       if (playerPos) {
         sensorDoors.forEach((sd) => {
           const [dx, dz] = sd.cfg.position;
-          const dist = Math.hypot(playerPos.x - dx, playerPos.z - dz);
-          const shouldOpen = dist <= sd.cfg.triggerRadius;
+          const inX = Math.abs(playerPos.x - dx) <= 1.85;
+          const inZ = Math.abs(playerPos.z - dz) <= (sd.cfg.triggerRadius || 2.8);
+          const correctSide = sd.cfg.kind === 'exit'
+            ? playerPos.z <= dz + 0.35
+            : playerPos.z >= dz - 0.85;
+          const shouldOpen = inX && inZ && correctSide;
           const target = shouldOpen ? 1 : 0;
           sd.openProgress += (target - sd.openProgress) * Math.min(1, dt * 5.2);
           const slideOffset = sd.openProgress * (sd.leafW * 0.92);

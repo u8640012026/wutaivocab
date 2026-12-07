@@ -519,3 +519,24 @@ node scripts/test_priori_sql_pg.mjs ; if ($LASTEXITCODE -eq 0) { npm run lint } 
       - **資產與音檔管線 (`scripts/build_priori_110_g3_6_assets.mjs`)**：依 `PRIORI/110篩選測驗` 原卷、答案卷與英聽 MP3 透過 `renderPdfPagesWithChrome` 轉圖切題，產出 **405 張 WebP**（`public/assets/priori/110/{math,chi,eng}-g{3..6}/`，其中 `math-g3/q22_fig.webp` 為極細純線條長方形框 `339x213 / 330 bytes` 已於契約與管線明列幾何例外）、**51 段官方英聽 96kbps Mono MP3**（`eng-g3/q01..q21.mp3` 共 21 段 ＋ `eng-g{4,5,6}/q01..q10.mp3` 共 30 段，含 `0.1s` fade-in/out），並同步複製 **24 份 A3 原卷與解答 PDF** 至 `public/assets/priori/original/110-*-{student,answer}.pdf`，同時於 [`PrioriModals.jsx`](src/features/priori/PrioriModals.jsx) 將 `hasOriginal` 擴充包含 `110`。
       - **110 三英實卷與全 12 卷模組**：完成 [`priori110MathG3.js`](src/data/priori/priori110MathG3.js)–[`G6.js`](src/data/priori/priori110MathG6.js)、[`priori110ChineseG3.js`](src/data/priori/priori110ChineseG3.js)–[`G6.js`](src/data/priori/priori110ChineseG6.js)、[`priori110EnglishG3.js`](src/data/priori/priori110EnglishG3.js)–[`G6.js`](src/data/priori/priori110EnglishG6.js) 並於 [`src/data/priori/index.js`](src/data/priori/index.js) 註冊發布。110 三英與 111 同為 `Q1–Q9` 大小寫聽寫 (`alphabet-pair`)、`Q10–Q13` 字母三選一、`Q14–Q16` 聽辨常用語配三圖、`Q17–Q21` 語音 O/X、`Q22–Q25` 大小寫紙筆認讀配對（無 MP3）；後續並依 [`docs/PRIORI_QA_PROGRESS.md`](docs/PRIORI_QA_PROGRESS.md) 完成 110 全年段 95 張 `_fig` 附圖及 300 題底端條碼擴大目視覆核，除 `b935f76` 修正之五數 Q3／五英 Q25 外，再以 `VERIFIED_QUESTION_FIGURES`／`VERIFIED_QUESTION_CROPS` + `_v2.webp` 防快取修正 7 題（三數 Q15、四數 Q18、五數 Q7／Q16、六數 Q11／Q14、三英 Q15）；全 12 卷通過 [`scripts/test_priori_110_g3_6_contract.mjs`](scripts/test_priori_110_g3_6_contract.mjs)、`screen_priori_content.mjs --strict --spot-check 110` 與 CI 接入（尚待 51 段音檔逐段聽核、全 300 題逐題人工核對原卷及實體 iPad／列印驗收）。
 - **下一步建議（Stage 3 — 正式庫升級 v4 與擴充 108–109）**：Mark 已於 Supabase 執行 v3.1 完成唯一 1 筆舊紀錄 (`score: 92`) 安全搬移與清空 `leaderboard`；接著僅需在 Supabase SQL Editor 貼上執行最新 [`supabase_priori_security.sql`](supabase_priori_security.sql) 即可升級至 v4（原管理員密碼與 `priori_records` 資料皆完整保留），完成後再以 `node scripts/verify_priori_supabase_rls.mjs` 做只讀稽核即可；後續 **109～108 年度新對話框** 可直接啟用 `priori-exam-pipeline` Skill 依 `PRIORI/{109,108}篩選測驗` 建置。
+
+---
+
+## 八、 3D 霧臺小鎮 (`?view=town-3d`) 室內空間進度與交接備忘（2026-12-06 更新）
+
+1. **已完成室內空間（4/9）**：
+   - **霧臺國小 (`wutai_school_indoor`)**、**學生溫馨的家 (`wutai_home_indoor`)**、**雲豹書局 (`wutai_bookstore_indoor`)**、**黑熊超市 (`wutai_supermarket_indoor`)**。
+   - **雪梨歌劇院 (`sydney_opera`)** 外部港灣場景已上線，寫實 3D 世界名勝擴充暫緩（未來若重啟改採「2.5D 斜俯視大圖 ＋ 隱形碰撞區」方案）。
+2. **黑熊超市 (`wutaiSupermarketIndoor.js` / `supermarketBuilders3D.js`) 實作規格**：
+   - **空間分區**：`22m × 22m` 空間以 `z = 5.2` 透明玻璃隔間牆劃分為「南側外區公共緩衝大廳（`z > 5.2`：顧客服務中心＋藍色制服專員、休息圓桌椅、無限取用推車停放區、南大門出口）」與「北側賣場內區（`z < 5.2`：12 個月自動換季特惠展示區＋月份預覽選單、零食／日用品走道、生鮮蔬果、乳品冷藏／冰淇淋冷凍櫃、烘焙坊、結帳收銀台與 🐻 黑熊店長）」。
+   - **單向感應自動門**：右側顧客入口僅從外區靠近開啟；左側結帳出口僅從賣場內區走出開啟（外區不可反方向進入）。
+   - **無限取用購物推車**：停放區 2 台展示推車常駐顯示；取車後 `cartMesh` 同步於人物前方 `0.90m` 並計入前方碰撞體積，走出超市大門自動歸零消失不帶入小鎮。
+   - **專屬鏡頭與手機 HUD**：超市預設鏡頭 `camDistance = 8.8`（最大 `14.5`）；手機版 (`< 640px`) 右上角已收進 `⚙️` 向下垂直清單；雲豹書局右下角 NPC 按鈕已改為動態讀取 `p.cfg.nameZh`。
+3. **3D 室內開發必查契約（避免黑屏／無反應地雷）**：
+   - [`World3DCanvas.jsx`](src/games/world3d/World3DCanvas.jsx)：任何新增給 Three.js 動畫迴圈或事件讀取的 React props，**必須同步寫入 `propsRef.current` 物件**，且使用 `replace_file_content` 時嚴禁對同一檔案平行呼叫。
+   - 每個 `indoor` builder 回傳的 `principal` 若為固定櫃台 NPC，**必須提供 `mesh` 群組與 `stationary: true`**，並提供 `seats`、`exitMat`（`userData.actionType = 'exit_indoor'`）與頂部 `PointLight`（天花板保持單面不擋第三人稱鏡頭）。
+4. **待開發室內空間（5 棟）**：
+   - `cinema`（山豬影城）、`clinic`（水鹿診所）、`station`（霧臺客運站）、`plaza`（百步蛇集會所）、`park`（山豬公園）。
+5. **待辦高 CP 值功能備忘**：
+   - 頂部學生膠囊整合 **每日推薦遊戲 (`🎯 0/5`)**：不新增頂列按鈕、不設齒輪，點選直接跳過設定開打指定單人遊戲（依年級配範圍），完成即給 10 金幣。
+
