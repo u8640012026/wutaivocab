@@ -155,27 +155,45 @@ export function buildCinemaInterior(worldManifest, envRefs, isDark) {
     envRefs.lampLights.push(lobbyLightA, lobbyLightB, hallDimLight);
   }
 
-  // 2. Global Red Carpet Floor & Single-sided Ceiling
+  // 2. Stepped Red Carpet Floors (Lobby & Row 3: y=0, Row 2: y=-0.45, Row 1 & Pit: y=-0.90)
   const carpetTex = createRedCarpetTexture();
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.82 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  floor.name = 'walkable_ground';
-  floor.userData.isGround = true;
-  group.add(floor);
-  groundTargets.push(floor);
+  const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.82 });
+  const riserMat = new THREE.MeshStandardMaterial({ color: 0x5c1111, roughness: 0.85 });
+  const runnerMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.78 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.35, metalness: 0.7 });
 
-  // Gold carpet runner along center aisle
-  const runner = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.8, D - 2),
-    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.78 })
-  );
-  runner.rotation.x = -Math.PI / 2;
-  runner.position.y = 0.01;
-  group.add(runner);
+  const addWalkableTier = (zMin, zMax, yTop) => {
+    const depth = zMax - zMin;
+    const zCenter = (zMin + zMax) / 2;
+    const tierMesh = new THREE.Mesh(new THREE.BoxGeometry(W, 0.2, depth), carpetMat);
+    tierMesh.position.set(0, yTop - 0.1, zCenter);
+    tierMesh.receiveShadow = true;
+    tierMesh.name = 'walkable_ground';
+    tierMesh.userData.isGround = true;
+    group.add(tierMesh);
+    groundTargets.push(tierMesh);
+
+    const runnerStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.8, Math.max(0.5, depth - 0.1)), runnerMat);
+    runnerStrip.rotation.x = -Math.PI / 2;
+    runnerStrip.position.set(0, yTop + 0.01, zCenter);
+    group.add(runnerStrip);
+  };
+
+  addWalkableTier(0.8, halfD, 0);          // Lobby + Row 3 (y = 0)
+  addWalkableTier(-1.2, 0.8, -0.45);       // Row 2 (y = -0.45)
+  addWalkableTier(-halfD, -1.2, -0.90);    // Row 1 + Front Screen Pit (y = -0.90)
+
+  // Step risers & glowing gold stair nosing strips
+  [
+    { z: 0.8, yMid: -0.225, yTop: 0 },
+    { z: -1.2, yMid: -0.675, yTop: -0.45 }
+  ].forEach(({ z, yMid, yTop }) => {
+    const riser = new THREE.Mesh(new THREE.BoxGeometry(W, 0.45, 0.08), riserMat);
+    riser.position.set(0, yMid, z);
+    const nosing = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.04, 0.08), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+    nosing.position.set(0, yTop + 0.01, z);
+    group.add(riser, nosing);
+  });
 
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
@@ -185,20 +203,21 @@ export function buildCinemaInterior(worldManifest, envRefs, isDark) {
   ceiling.position.y = H;
   group.add(ceiling);
 
-  // 3. Outer Walls
+  // 3. Outer Walls (extend down to y = -1.1 to cover lowered pit)
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x3f1d2b, roughness: 0.85 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.35, metalness: 0.7 });
+  const fullWallH = H + 1.1;
+  const fullWallY = H / 2 - 0.55;
 
-  const northWall = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.3), wallMat);
-  northWall.position.set(0, H / 2, -halfD);
+  const northWall = new THREE.Mesh(new THREE.BoxGeometry(W, fullWallH, 0.3), wallMat);
+  northWall.position.set(0, fullWallY, -halfD);
   group.add(northWall);
 
-  const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, D), wallMat);
-  westWall.position.set(-halfW, H / 2, 0);
+  const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, fullWallH, D), wallMat);
+  westWall.position.set(-halfW, fullWallY, 0);
   group.add(westWall);
 
-  const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, D), wallMat);
-  eastWall.position.set(halfW, H / 2, 0);
+  const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, fullWallH, D), wallMat);
+  eastWall.position.set(halfW, fullWallY, 0);
   group.add(eastWall);
 
   [
@@ -353,14 +372,7 @@ export function buildCinemaInterior(worldManifest, envRefs, isDark) {
     principal = { group: pGroup, mesh: npcMesh, ring: pRing, cfg: pCfg, stationary: true };
   }
 
-  // 7. Screening Hall: 3 Stepped Tiers + 24 Red Velvet Seats
-  const tierMat = new THREE.MeshStandardMaterial({ color: 0x6b1414, roughness: 0.85 });
-  const tier2 = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.45, 2.0), tierMat);
-  tier2.position.set(0, 0.225, -0.2);
-  const tier3 = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.90, 2.0), tierMat);
-  tier3.position.set(0, 0.45, 1.8);
-  group.add(tier2, tier3);
-
+  // 7. Screening Hall: 24 Red Velvet Seats on Downward Stepped Tiers
   const velvetMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 });
   const armrestMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
 
@@ -394,13 +406,13 @@ export function buildCinemaInterior(worldManifest, envRefs, isDark) {
     new THREE.BoxGeometry(13.6, 5.2, 0.25),
     new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.8 })
   );
-  screenFrame.position.set(0, 3.2, -10.55);
+  screenFrame.position.set(0, 2.65, -10.55);
   const screenTex = createScreenIdleTexture();
   const screenPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(12.8, 4.6),
     new THREE.MeshBasicMaterial({ map: screenTex })
   );
-  screenPlane.position.set(0, 3.2, -10.4);
+  screenPlane.position.set(0, 2.65, -10.4);
   group.add(screenFrame, screenPlane);
 
   // Subtle wall sconces in screening hall
@@ -451,6 +463,7 @@ export function buildCinemaInterior(worldManifest, envRefs, isDark) {
     principal,
     visitingTeacher: null,
     customerNpcs,
+    getGroundY: (_x, z) => (z >= 0.8 ? 0 : z >= -1.2 ? -0.45 : -0.90),
     updateAnimation: (tSec) => {
       customerNpcs.forEach((c) => {
         animatePaperDollLimbs(c.doll, { isMoving: false, walkPhase: (tSec + c.phaseOffset) * 0.9, isSeated: false });

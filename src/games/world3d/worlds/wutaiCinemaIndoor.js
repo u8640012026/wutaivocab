@@ -10,9 +10,9 @@
 
 const buildCinemaSeats = () => {
   const rows = [
-    { rowIdx: 1, z: -2.2, seatHeight: 0.45 },
-    { rowIdx: 2, z: -0.2, seatHeight: 0.90 },
-    { rowIdx: 3, z: 1.8, seatHeight: 1.35 }
+    { rowIdx: 1, z: -2.2, seatHeight: -0.45 },
+    { rowIdx: 2, z: -0.2, seatHeight: 0.0 },
+    { rowIdx: 3, z: 1.8, seatHeight: 0.45 }
   ];
   const xCols = [-5.4, -3.9, -2.4, -1.1, 1.1, 2.4, 3.9, 5.4];
   const seats = [];
@@ -39,7 +39,7 @@ export const WUTAI_CINEMA_INDOOR = {
   indoorKind: 'cinema',
   parentWorldId: 'wutai',
   locationId: 'cinema',
-  allowInTag: false,
+  allowInTag: true,
   titleZh: '山豬影城',
   titleEn: 'Wild Boar Cinema',
   roomSize: { width: 20, depth: 22, height: 6.2 },

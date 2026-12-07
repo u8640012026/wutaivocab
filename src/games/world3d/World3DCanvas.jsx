@@ -964,6 +964,7 @@ export const World3DCanvas = ({
     const currentCamPos = new THREE.Vector3(playerStateRef.current.x, 5, playerStateRef.current.z + 7);
     const currentLookAt = new THREE.Vector3(playerStateRef.current.x, 1.4, playerStateRef.current.z);
     const projVec = new THREE.Vector3();
+    let smoothGroundY = 0;
 
     const resolveCollisions = (nx, nz) => {
       let rx = nx;
@@ -1025,14 +1026,16 @@ export const World3DCanvas = ({
           rz += clampedCz - (rz + Math.cos(stYaw) * cartDist);
           [rx, rz] = resolveBoxList(rx, rz, pad);
         }
-        if (worldManifest.indoorKind === 'cinema' && worldManifest.theaterGateZ != null && !propsRef.current.hasCinemaTicket) {
+        if (worldManifest.indoorKind === 'cinema' && worldManifest.theaterGateZ != null && (propsRef.current.inTagMode || !propsRef.current.hasCinemaTicket)) {
           if (rz < worldManifest.theaterGateZ + 0.35) {
             rz = worldManifest.theaterGateZ + 0.55;
             playerStateRef.current.targetPoint = null;
-            const nowMs = Date.now();
-            if (nowMs - lastBounceToastAtRef.current > 1800) {
-              lastBounceToastAtRef.current = nowMs;
-              propsRef.current.onTicketRequiredBounce?.();
+            if (!propsRef.current.inTagMode) {
+              const nowMs = Date.now();
+              if (nowMs - lastBounceToastAtRef.current > 1800) {
+                lastBounceToastAtRef.current = nowMs;
+                propsRef.current.onTicketRequiredBounce?.();
+              }
             }
           }
         }
@@ -1182,10 +1185,14 @@ export const World3DCanvas = ({
         if (lastDisguiseSent) lastDisguiseSent = null;
       }
 
+      const targetGroundY = indoorCtx?.getGroundY ? indoorCtx.getGroundY(st.x, st.z) : 0;
+      smoothGroundY += (targetGroundY - smoothGroundY) * Math.min(1, dt * 14);
+
       // Destination ring
       if (st.targetPoint && !inDialogue && !(isTagActive && tagFrozen)) {
         destRing.visible = true;
-        destRing.position.set(st.targetPoint.x, 0.08, st.targetPoint.z);
+        const destY = indoorCtx?.getGroundY ? indoorCtx.getGroundY(st.targetPoint.x, st.targetPoint.z) : 0;
+        destRing.position.set(st.targetPoint.x, destY + 0.08, st.targetPoint.z);
         const pulse = 0.85 + Math.sin(tSec * 6) * 0.2;
         destRing.scale.set(pulse, pulse, 1);
       } else {
@@ -1216,7 +1223,7 @@ export const World3DCanvas = ({
         playerMesh.rotation.y = st.seatedSeat.yaw;
         animatePaperDollLimbs(activeDoll, { isSeated: true });
       } else {
-        playerMesh.position.set(st.x, 0, st.z);
+        playerMesh.position.set(st.x, smoothGroundY, st.z);
         playerMesh.rotation.y = st.yaw;
         if (!curLocalDisguise) {
           animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
@@ -1623,7 +1630,8 @@ export const World3DCanvas = ({
         camTargetPos.set(midX + perpX * 3.2 + (dx / len) * 1.2, 2.25, midZ + perpZ * 3.2 + (dz / len) * 1.2);
         camLookAtPos.set(nx, 1.35, nz);
       } else if (mode === 'first') {
-        const baseEye = st.seatedSeat ? 1.22 : 1.65;
+        const playerBaseY = st.seatedSeat ? ((st.seatedSeat.seatHeight ?? 0.45) - 0.45) : smoothGroundY;
+        const baseEye = (st.seatedSeat ? 1.22 : 1.65) + playerBaseY;
         const eyeY = baseEye + (isMoving ? Math.sin(st.walkPhase * 2) * 0.04 : 0);
         const px = st.seatedSeat ? st.seatedSeat.position[0] : st.x;
         const pz = st.seatedSeat ? st.seatedSeat.position[1] : st.z;
@@ -1634,16 +1642,17 @@ export const World3DCanvas = ({
           pz - Math.cos(st.camYaw) * Math.cos(st.camPitch) * 6
         );
       } else {
+        const playerBaseY = st.seatedSeat ? ((st.seatedSeat.seatHeight ?? 0.45) - 0.45) : smoothGroundY;
         const px = st.seatedSeat ? st.seatedSeat.position[0] : st.x;
         const pz = st.seatedSeat ? st.seatedSeat.position[1] : st.z;
         const horizDist = Math.cos(st.camPitch) * st.camDistance;
-        const vertDist = Math.sin(st.camPitch) * st.camDistance + 1.5;
+        const vertDist = Math.sin(st.camPitch) * st.camDistance + 1.5 + playerBaseY;
         camTargetPos.set(
           px + Math.sin(st.camYaw) * horizDist,
           vertDist,
           pz + Math.cos(st.camYaw) * horizDist
         );
-        camLookAtPos.set(px, 1.35, pz);
+        camLookAtPos.set(px, 1.35 + playerBaseY, pz);
       }
 
       // Interpolate 30-player remote avatars & overhead quest markers

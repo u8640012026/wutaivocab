@@ -535,7 +535,7 @@ node scripts/test_priori_sql_pg.mjs ; if ($LASTEXITCODE -eq 0) { npm run lint } 
 3. **山豬影城 (`wutaiCinemaIndoor.js` / `cinemaBuilders3D.js`) 實作規格**：
    - **雙區紅地毯空間 (`20m × 22m`)**：南側明亮奢華售票廳（`z > 3.0`，含海報燈箱、售票與爆米花櫃台＋🐗山豬店長）與北側微暗放映內廳（`z < 3.0`，含 3 排階梯式左右各 4 席共 24 張紅絨座椅＋正前方大銀幕）。
    - **免費選片領票 ＋ 手持爆米花**：點售票台或山豬店長開啟 `UNIT_VIDEO_LIBRARY` 免費片單彈窗，選片即免費領票並自動附贈爆米花（另有獨立「我要領取爆米花」鈕；當天首次領取加 `+2` 探索積分，共用 `wutai_cinema_popcorn_${studentId}_${todayStr}`）。未領票走進 `z = 3.0` 驗票口會微彈回外廳並提示購票；走出影城大門後電影票根與手上爆米花自動消失。
-   - **入座全黑放映模式**：入座紅絨椅即暫停 BGM 並進入全黑 `YouTubeClipPlayer` 放映畫面；播畢或點擊「🧍 站起來」立刻恢復微暗影廳走動。鬼抓人期間 (`allowInTag: false`) 禁止進入影城。
+   - **入座全黑放映模式與階梯地形**：內廳採階梯式向下（`0 → -0.45 → -0.90`）搭配 `getGroundY` 與 `smoothGroundY` 讓人物腳底永遠貼地不穿模；入座紅絨椅即暫停 BGM 並進入全黑 `YouTubeClipPlayer` 放映畫面；播畢或點擊「🧍 站起來」立刻恢復微暗影廳走動。鬼抓人期間可自由進出外廳售票廳，但驗票口會無聲阻擋進入內廳（且停用店長、路人與座椅互動）。
 4. **3D 室內開發必查契約（避免黑屏／無反應地雷）**：
    - [`World3DCanvas.jsx`](src/games/world3d/World3DCanvas.jsx)：任何新增給 Three.js 動畫迴圈或事件讀取的 React props，**必須同步寫入 `propsRef.current` 物件**，且使用 `replace_file_content` 時嚴禁對同一檔案平行呼叫。
    - 每個 `indoor` builder 回傳的 `principal` 若為固定櫃台 NPC，**必須提供 `mesh` 群組與 `stationary: true`**，並提供 `seats`、`exitMat`（`userData.actionType = 'exit_indoor'`）與頂部 `PointLight`（天花板保持單面不擋第三人稱鏡頭）。

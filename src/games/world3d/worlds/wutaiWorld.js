@@ -148,7 +148,7 @@ export const WUTAI_3D_WORLD = {
       indoorWorldId: 'wutai_cinema_indoor',
       exitSpawnPoint: [20.2, 13.5],
       exitYaw: 0,
-      allowInTag: false
+      allowInTag: true
     },
     {
       locationId: 'home',
