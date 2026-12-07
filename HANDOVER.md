@@ -133,9 +133,10 @@
      - **百步蛇祭司**（`2,300 HP`）：5 連降對手 1 格氣；8 連大招（直傷 `360`）施放毒霧每秒扣 **`100`** 持續 **`5 秒`**。
      - **大武山雲豹戰神**（`2,750 HP`）：血量 `<= 45%` 燃燒紫金火焰進入狂暴，全攻擊 **`× 1.5`** 倍；高階 AI 反應放寬至 `3.0s` / `76%`。
      - **台灣黑熊霸主**（`3,050 HP`）：每次攻擊後下次傷害 **`× 1.05`** 無上限疊加（金光亮度第 5 層封頂）；高階 AI 反應 `3.2s` / `78%` 且移除錯題保留連擊。
-  3. **6 隻魔王 `special.webp` ＋ 動態光環 ＋ 全套驗證通過**：
+  3. **2P / 連線純對戰「公平競技數值（`pvp` 覆寫）」＋ 6 隻魔王 `special.webp` ＋ 全套驗證通過**：
+     - 1P 討伐維持原階級數值；**2P 同屏與多人連線對戰**透過 `getCombatStats(fighter, isPvP)` 自動套用公平競技數值（如飛鼠 `1,750 HP / 145-310-560`、黑熊 `2,450 HP`、女勇每秒 `+8`／答對 `+20`），經 8×8 蒙地卡羅實測全 8 角均勝率皆落在 **44%～58%** 平衡區間。
      - 透過 Nano Banana 圖生圖分兩批產出並去背為 `public/assets/word-arena/fighters/{deer_walker,squirrel_scout,boar_warrior,viper_priest,leopard_god,bear_titan}/special.webp`，搭配戰鬥中動態光環、狀態標籤與解鎖慶祝卡。
-     - 通過 `npm run lint`（0 errors）、`npm run build`（49.26s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+     - 通過 `npm run lint`（0 errors）、`npm run build`（26.22s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
 
 - **2026-12-05 3D 霧臺小鎮新增「雲豹書局 (`wutai_bookstore_indoor`) 室內場景」＋ 通用 `interactiveProps` 抽取**：
   1. **真實書店空間與雙語互動（`worlds/wutaiBookstoreIndoor.js` / `bookstoreBuilders3D.js`）**：

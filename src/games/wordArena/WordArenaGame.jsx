@@ -43,6 +43,7 @@ import {
   PLAYABLE_FIGHTERS,
   PLAYABLE_HEROES,
   getArenaStageForMatch,
+  getCombatStats,
   getFighterById,
   isFighterUnlocked,
 } from './arenaRoster';
@@ -59,8 +60,8 @@ const P2_KEY_MAP = { j: 0, k: 1, l: 2, ';': 3 };
 const P1_KEY_LABELS = ['A', 'S', 'D', 'F'];
 const P2_KEY_LABELS = ['J', 'K', 'L', ';'];
 
-const createSideState = (question, fighter = null) => {
-  const maxHp = fighter?.maxHp || ARENA_MAX_HP;
+const createSideState = (question, fighter = null, isPvP = false) => {
+  const maxHp = getCombatStats(fighter, isPvP).maxHp;
   return {
     hp: maxHp,
     maxHp,
@@ -353,8 +354,9 @@ export function WordArenaGame({
     const qLeft = buildArenaQuestion(activePool, normalizedWords, questionMode, null);
     const qRight = buildArenaQuestion(activePool, normalizedWords, questionMode, qLeft?.wordId);
 
-    const initLeft = createSideState(qLeft, leftFighter);
-    const initRight = createSideState(qRight, rightFighter);
+    const isPvP = isOnline || matchMode === '2p';
+    const initLeft = createSideState(qLeft, leftFighter, isPvP);
+    const initRight = createSideState(qRight, rightFighter, isPvP);
 
     matchRef.current.phase = 'battle';
     matchRef.current.isPaused = false;
@@ -577,7 +579,8 @@ export function WordArenaGame({
         const nowTs = Date.now();
 
         // 1. Compute base + attacker special damage
-        let rawDamage = attackerFighter.damage?.[tier] ?? ARENA_DAMAGE[tier];
+        const isPvP = isOnline || matchMode === '2p';
+        let rawDamage = getCombatStats(attackerFighter, isPvP).damage?.[tier] ?? ARENA_DAMAGE[tier];
         if (attackerFighter.special?.id === 'flame_enrage' && latestAtt.enraged) {
           rawDamage = Math.round(rawDamage * (attackerFighter.special.enrageDamageMult || 1.5));
         }
@@ -821,12 +824,12 @@ export function WordArenaGame({
         // Reset gauge immediately upon triggering 8-hit Super so Q9+ during animation charges cleanly from 0->1
         const nextGauge = hitTier === 'super' ? 0 : rawGauge;
 
-        // Female Warrior: heal +35 HP on every correct answer (capped at maxHp)
+        // Female Warrior: heal on every correct answer (capped at maxHp)
         let nextHp = cur.hp;
         let nextTrailHp = cur.trailHp;
         let healOnHit = 0;
         if (fighter.special?.id === 'lily_blessing' && cur.hp > 0 && cur.hp < cur.maxHp) {
-          healOnHit = fighter.special.healOnHit || 35;
+          healOnHit = getCombatStats(fighter, isOnline || matchMode === '2p').healOnHit || 35;
           nextHp = Math.min(cur.maxHp, cur.hp + healOnHit);
           nextTrailHp = Math.max(cur.trailHp, nextHp);
         }
@@ -1245,7 +1248,7 @@ export function WordArenaGame({
           let delta = 0;
           let nextPoison = curS.poisonTicks || 0;
           if (fObj.special?.id === 'lily_blessing' && nowMs >= (curS.stunUntil || 0)) {
-            delta += fObj.special.regenPerSec || 10;
+            delta += getCombatStats(fObj, isOnline || matchMode === '2p').regenPerSec || 10;
           }
           if (nextPoison > 0) {
             delta -= 100;
@@ -1565,7 +1568,7 @@ export function WordArenaGame({
     enforceUnlock = false,
   }) => {
     const isLeft = side === 'left';
-    const fighterHp = fighter?.maxHp || ARENA_MAX_HP;
+    const fighterHp = getCombatStats(fighter, matchMode === '2p').maxHp;
     return (
       <div className="relative flex flex-col items-center justify-between h-full min-h-0 px-1 sm:px-3 pt-1 pb-1">
         {/* Top Floating Nameplate */}

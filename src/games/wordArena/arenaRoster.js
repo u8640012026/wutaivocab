@@ -74,6 +74,7 @@ export const ARENA_ROSTER = [
     tier: 'hero',
     maxHp: 1950,
     damage: { light: 160, heavy: 340, super: 620 },
+    pvp: { maxHp: 2150, damage: { light: 160, heavy: 340, super: 620 } },
     nameZh: '魯凱青年勇士',
     nameEn: 'Rukai Spear Warrior',
     titleZh: '大武山長矛守衛',
@@ -107,6 +108,7 @@ export const ARENA_ROSTER = [
     tier: 'hero',
     maxHp: 1750,
     damage: { light: 160, heavy: 340, super: 620 },
+    pvp: { maxHp: 1900, damage: { light: 150, heavy: 320, super: 580 }, regenPerSec: 8, healOnHit: 20 },
     nameZh: '魯凱女青年勇士',
     nameEn: 'Rukai Lily Lancer',
     titleZh: '百合琉璃女戰士',
@@ -143,6 +145,7 @@ export const ARENA_ROSTER = [
     tier: 'easy',
     maxHp: 1650,
     damage: { light: 120, heavy: 260, super: 480 },
+    pvp: { maxHp: 1950, damage: { light: 145, heavy: 300, super: 520 } },
     nameZh: '水鹿行者',
     nameEn: 'Sambar Deer Walker',
     titleZh: '初階草食神獸',
@@ -187,6 +190,7 @@ export const ARENA_ROSTER = [
     tier: 'easy',
     maxHp: 1450,
     damage: { light: 125, heavy: 270, super: 500 },
+    pvp: { maxHp: 1750, damage: { light: 145, heavy: 310, super: 560 } },
     nameZh: '飛鼠斥候',
     nameEn: 'Flying Squirrel Scout',
     titleZh: '大武林冠滑翔斥候',
@@ -229,6 +233,7 @@ export const ARENA_ROSTER = [
     tier: 'medium',
     maxHp: 2200,
     damage: { light: 140, heavy: 300, super: 550 },
+    pvp: { maxHp: 2350, damage: { light: 155, heavy: 330, super: 600 } },
     nameZh: '山林野豬勇士',
     nameEn: 'Forest Boar Brawler',
     titleZh: '中階猛獸神獸',
@@ -272,6 +277,7 @@ export const ARENA_ROSTER = [
     tier: 'medium',
     maxHp: 2300,
     damage: { light: 140, heavy: 300, super: 360 },
+    pvp: { maxHp: 2200, damage: { light: 150, heavy: 315, super: 400 } },
     nameZh: '百步蛇祭司',
     nameEn: 'Hundred-Pacer Shaman',
     titleZh: '百步聖紋圖騰祭司',
@@ -315,6 +321,7 @@ export const ARENA_ROSTER = [
     tier: 'hard',
     maxHp: 2750,
     damage: { light: 145, heavy: 310, super: 560 },
+    pvp: { maxHp: 2350, damage: { light: 150, heavy: 315, super: 560 } },
     nameZh: '大武山雲豹戰神',
     nameEn: 'Clouded Leopard War God',
     titleZh: '高階魔王神獸',
@@ -361,6 +368,7 @@ export const ARENA_ROSTER = [
     tier: 'hard',
     maxHp: 3050,
     damage: { light: 140, heavy: 300, super: 540 },
+    pvp: { maxHp: 2450, damage: { light: 145, heavy: 305, super: 540 } },
     nameZh: '台灣黑熊霸主',
     nameEn: 'Formosan Bear Titan',
     titleZh: '大武山月紋巨熊',
@@ -411,4 +419,22 @@ export const isFighterUnlocked = (fighterOrId, unlockedIds = []) => {
   if (!fighter) return false;
   if (fighter.role === 'hero') return true;
   return Array.isArray(unlockedIds) && unlockedIds.includes(fighter.id);
+};
+
+export const getCombatStats = (fighter, isPvP = false) => {
+  if (!fighter) {
+    return {
+      maxHp: ARENA_MAX_HP,
+      damage: ARENA_DAMAGE,
+      regenPerSec: 0,
+      healOnHit: 0,
+    };
+  }
+  const pvp = isPvP ? fighter.pvp : null;
+  return {
+    maxHp: pvp?.maxHp ?? fighter.maxHp ?? ARENA_MAX_HP,
+    damage: pvp?.damage ?? fighter.damage ?? ARENA_DAMAGE,
+    regenPerSec: pvp?.regenPerSec ?? fighter.special?.regenPerSec ?? 0,
+    healOnHit: pvp?.healOnHit ?? fighter.special?.healOnHit ?? 0,
+  };
 };
