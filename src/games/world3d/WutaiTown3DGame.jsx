@@ -24,6 +24,7 @@ import { WUTAI_CINEMA_INDOOR } from './worlds/wutaiCinemaIndoor';
 import { WUTAI_CLINIC_INDOOR } from './worlds/wutaiClinicIndoor';
 import { WUTAI_STATION_INDOOR } from './worlds/wutaiStationIndoor';
 import { WUTAI_PARK_INDOOR } from './worlds/wutaiParkIndoor';
+import { WUTAI_PLAZA_INDOOR } from './worlds/wutaiPlazaIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
 import { UNIT_VIDEO_LIBRARY } from '../../data/unitVideoQuestionData';
 import { YouTubeClipPlayer } from '../../components/common/YouTubeClipPlayer';
@@ -71,6 +72,7 @@ const WORLD_REGISTRY = {
   wutai_clinic_indoor: WUTAI_CLINIC_INDOOR,
   wutai_station_indoor: WUTAI_STATION_INDOOR,
   wutai_park_indoor: WUTAI_PARK_INDOOR,
+  wutai_plaza_indoor: WUTAI_PLAZA_INDOOR,
   sydney_opera: SYDNEY_OPERA_WORLD
 };
 
@@ -628,6 +630,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? (isZh ? '🚌 走出霧臺客運站回到霧臺小鎮...' : '🚌 Exiting Bus Station to Wutai Town...')
         : activeSceneId === 'wutai_park_indoor'
         ? (isZh ? '🐿️ 走出飛鼠公園回到霧臺小鎮...' : '🐿️ Exiting Park to Wutai Town...')
+        : activeSceneId === 'wutai_plaza_indoor'
+        ? (isZh ? '🌺 走出百步蛇集會所回到霧臺小鎮...' : '🌺 Exiting Gathering Hall to Wutai Town...')
         : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
     );
 
@@ -648,6 +652,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? { x: -20.4, z: 2.0, yaw: 0 }
         : activeSceneId === 'wutai_park_indoor'
         ? { x: 19.2, z: -4.0, yaw: 0 }
+        : activeSceneId === 'wutai_plaza_indoor'
+        ? { x: -19.4, z: -12.0, yaw: 0 }
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);

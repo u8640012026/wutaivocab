@@ -88,7 +88,11 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [-19.4, -12.0],
       npcBodyColor: 0x9333ea,
       npcHeadColor: 0xfbcfe8,
-      triggerRadius: 3.6
+      triggerRadius: 3.6,
+      indoorWorldId: 'wutai_plaza_indoor',
+      exitSpawnPoint: [-19.4, -12.0],
+      exitYaw: 0,
+      allowInTag: false
     },
     {
       locationId: 'station',

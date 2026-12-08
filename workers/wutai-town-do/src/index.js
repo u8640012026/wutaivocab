@@ -38,7 +38,8 @@ const VALID_INDOOR_SCENES = new Set([
   'wutai_cinema_indoor',
   'wutai_clinic_indoor',
   'wutai_station_indoor',
-  'wutai_park_indoor'
+  'wutai_park_indoor',
+  'wutai_plaza_indoor'
 ]);
 const VALID_TOWN_SEASONS = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
 const QUICK_CHAT_WHITELIST = new Set([
@@ -112,7 +113,8 @@ const SHOP_ZONES = {
   },
   "plaza": {
     "coords": [-19.4, -12],
-    "radius": 3.6
+    "radius": 3.6,
+    "indoorSceneId": "wutai_plaza_indoor"
   },
   "cinema": {
     "coords": [20.2, 14.5],
