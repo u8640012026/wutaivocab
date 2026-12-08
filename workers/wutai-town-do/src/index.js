@@ -29,7 +29,16 @@ const TAG_RECONNECT_GRACE_MS = 15000;
 const TAG_CATCH_RADIUS = 1.85;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
-const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor']);
+const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor', 'wutai_cinema_indoor', 'wutai_station_indoor']);
+const VALID_INDOOR_SCENES = new Set([
+  'wutai_school_indoor',
+  'wutai_home_indoor',
+  'wutai_bookstore_indoor',
+  'wutai_supermarket_indoor',
+  'wutai_cinema_indoor',
+  'wutai_clinic_indoor',
+  'wutai_station_indoor'
+]);
 const VALID_TOWN_SEASONS = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
 const QUICK_CHAT_WHITELIST = new Set([
   'town_hello', 'town_follow', 'town_wait', 'town_where',
@@ -2903,7 +2912,7 @@ export class WutaiTownRoom extends DurableObject {
     }
 
     if (msg.type === 'scene_change') {
-      const nextScene = (msg.sceneId === 'wutai_school_indoor' || msg.sceneId === 'wutai_home_indoor' || msg.sceneId === 'wutai_bookstore_indoor')
+      const nextScene = VALID_INDOOR_SCENES.has(msg.sceneId)
         ? msg.sceneId
         : 'wutai';
       const rawX = Number(msg.x);
@@ -2921,7 +2930,7 @@ export class WutaiTownRoom extends DurableObject {
 
     if (msg.type === 'seat_claim') {
       const seatId = String(msg.seatId || '');
-      const inSeatScene = att.sceneId === 'wutai_school_indoor' || att.sceneId === 'wutai_home_indoor' || att.sceneId === 'wutai_bookstore_indoor';
+      const inSeatScene = VALID_INDOOR_SCENES.has(att.sceneId);
       if (!seatId || !inSeatScene) {
         ws.serializeAttachment(att);
         return;

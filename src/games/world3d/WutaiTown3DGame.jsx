@@ -21,6 +21,8 @@ import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
 import { WUTAI_BOOKSTORE_INDOOR } from './worlds/wutaiBookstoreIndoor';
 import { WUTAI_SUPERMARKET_INDOOR, getSupermarketSeasonTheme } from './worlds/wutaiSupermarketIndoor';
 import { WUTAI_CINEMA_INDOOR } from './worlds/wutaiCinemaIndoor';
+import { WUTAI_CLINIC_INDOOR } from './worlds/wutaiClinicIndoor';
+import { WUTAI_STATION_INDOOR } from './worlds/wutaiStationIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
 import { UNIT_VIDEO_LIBRARY } from '../../data/unitVideoQuestionData';
 import { YouTubeClipPlayer } from '../../components/common/YouTubeClipPlayer';
@@ -65,6 +67,8 @@ const WORLD_REGISTRY = {
   wutai_bookstore_indoor: WUTAI_BOOKSTORE_INDOOR,
   wutai_supermarket_indoor: WUTAI_SUPERMARKET_INDOOR,
   wutai_cinema_indoor: WUTAI_CINEMA_INDOOR,
+  wutai_clinic_indoor: WUTAI_CLINIC_INDOOR,
+  wutai_station_indoor: WUTAI_STATION_INDOOR,
   sydney_opera: SYDNEY_OPERA_WORLD
 };
 
@@ -616,6 +620,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             : (returnedCart ? '🛒 Cart returned! Exiting Supermarket to Wutai Town...' : '🐻 Exiting Supermarket to Wutai Town...'))
         : activeSceneId === 'wutai_cinema_indoor'
         ? (isZh ? '🎬 走出山豬影城回到霧臺小鎮...' : '🎬 Exiting Cinema to Wutai Town...')
+        : activeSceneId === 'wutai_clinic_indoor'
+        ? (isZh ? '🦉 走出貓頭鷹診所回到霧臺小鎮...' : '🦉 Exiting Clinic to Wutai Town...')
+        : activeSceneId === 'wutai_station_indoor'
+        ? (isZh ? '🚌 走出霧臺客運站回到霧臺小鎮...' : '🚌 Exiting Bus Station to Wutai Town...')
         : (isZh ? '🏔️ 走出教室回到霧臺小鎮...' : '🏔️ Exiting Classroom to Wutai Town...')
     );
 
@@ -630,6 +638,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         ? { x: 11.6, z: -16.8, yaw: 0 }
         : activeSceneId === 'wutai_cinema_indoor'
         ? { x: 20.2, z: 13.5, yaw: 0 }
+        : activeSceneId === 'wutai_clinic_indoor'
+        ? { x: 11.5, z: 10.2, yaw: 0 }
+        : activeSceneId === 'wutai_station_indoor'
+        ? { x: -20.4, z: 2.0, yaw: 0 }
         : { x: 0, z: -6.2, yaw: 0 };
       const ex = outdoorReturnSpawn || defaultReturn;
       setOutdoorReturnSpawn(ex);

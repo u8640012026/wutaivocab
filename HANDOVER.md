@@ -120,6 +120,17 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-08 3D 霧臺小鎮新增「貓頭鷹診所 (`wutai_clinic_indoor`) ＋ 霧臺客運站 (`wutai_station_indoor`)」＋ 鬼抓人 NPC 智能防圍堵／防誘餌閃避**：
+  1. **貓頭鷹診所 (`worlds/wutaiClinicIndoor.js` / `clinicBuilders3D.js`)**：
+     - 建置 `16m × 14m` 明亮診所空間：含掛號藥局櫃台（**貓頭鷹醫師 Dr. Owl**）、健康診療床與隔簾、Snellen 視力檢查表、身高體重計、薄荷潤喉糖保健櫃、溫開水飲水機與 3 張可入座候診椅，對齊 Book 6 健康單字互動。設 `allowInTag: false`，鬼抓人期間鎖門不可進入。
+  2. **霧臺客運站 (`worlds/wutaiStationIndoor.js` / `stationBuilders3D.js`)**：
+     - 建置 `18m × 14m` 開放式客運大廳：含售票亭（**雄鷹站長 Station Master Eagle**，保留前往雪梨歌劇院航班入口）、時刻表路線大看板、世界明信片與悠遊卡機、室內月台與綠色霧臺客運巴士、山林自行車架與 4 張可入座候車長椅。設 `allowInTag: true`，鬼抓人期間可自由跑進跑出追逐，且自動停用所有非鬼抓人互動。
+     - 同步更新 `workers/wutai-town-do/src/index.js` 之 `TAG_ALLOWED_SCENES`（補入 `wutai_station_indoor` 與 `wutai_cinema_indoor`）與 `VALID_INDOOR_SCENES` 通用校驗。*(Worker 修改待部署 `wrangler deploy`)*
+  3. **鬼抓人 NPC 智能防設計／防圍堵升級 (`tagNpcEngine.js`)**：
+     - 新增 **12 方向逃跑評分 (`pickSmartEscapeDirection`)**：綜合計算「離鬼距離、世界邊界避讓 (`MAX_OUTDOOR_R - 4.5`)、建築碰撞圓避讓、防其他跑者夾擊、近距離 (`< 5.5m`) 側切假動作 (`lateral juke`) 與行進慣性」，徹底避免 NPC 自己衝進牆角或被學生直線逼死。
+     - 偽裝靜止警覺距離由 `6.5m` 提升至 `10.5m`，且若任意玩家刻意貼身蹲守 `< 2.8m` 達 `1.2s` 立即解除偽裝轉移；`INDOOR_DOORS` 同步納入 `wutai_station_indoor` 與 `wutai_cinema_indoor`。
+  4. **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（33.40s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。*(待續：百步蛇集會所 `plaza`、飛鼠公園 `park` 大型生態園區＋環湖步道＋兒童遊樂區)*
+
 - **2026-12-08 霧臺小鎮 2D／3D 共用「10 位 NPC 雙語 AI 聊天系統 ＋ 3 棒接力閘道（`/api/ai-npc`，Worker `635e95e3-73a4-45b1-9430-3db834d2b240`）」上線**：
   1. **Worker 端 3 棒級聯 AI 閘道（`workers/wutai-town-do/src/index.js` / `wrangler.toml`）**：
      - 依序接力 **`Google Gemini (gemini-3.8-flash / 3.5-flash-lite)` → `Groq (openai/gpt-oss-120b / 20b)` → `Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast / 3.1-8b-fast)` → 離線角色句庫保底**，遇 `429`／`5xx` 或逾時自動切換下一棒並啟動 **60 秒智慧跳號冷卻**；已於 Cloudflare 設定 `GEMINI_API_KEY`、`GROQ_API_KEY` Secrets 及 `[ai] binding = "AI"`，並處理 Workers AI 預解析物件格式。

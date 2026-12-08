@@ -17,6 +17,8 @@ import { buildHomeInterior } from './homeBuilders3D';
 import { buildBookstoreInterior } from './bookstoreBuilders3D';
 import { buildSupermarketInterior, createShoppingCartMesh } from './supermarketBuilders3D';
 import { buildCinemaInterior, createPopcornBucketMesh } from './cinemaBuilders3D';
+import { buildClinicInterior } from './clinicBuilders3D';
+import { buildStationInterior } from './stationBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
@@ -486,6 +488,10 @@ export const World3DCanvas = ({
           })
         : worldManifest.indoorKind === 'cinema'
         ? buildCinemaInterior(worldManifest, envRefs, isDarkRef.current)
+        : worldManifest.indoorKind === 'clinic'
+        ? buildClinicInterior(worldManifest, envRefs, isDarkRef.current)
+        : worldManifest.indoorKind === 'station'
+        ? buildStationInterior(worldManifest, envRefs, isDarkRef.current)
         : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId

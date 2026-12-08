@@ -74,6 +74,24 @@ const INDOOR_DOORS = {
     maxX: 10.0,
     minZ: -7.8,
     maxZ: 8.45
+  },
+  wutai_station_indoor: {
+    sceneId: 'wutai_station_indoor',
+    outdoor: [-20.4, 2.0],
+    spawn: [0, 5.1],
+    exit: [0, 6.45],
+    maxX: 8.5,
+    minZ: -6.5,
+    maxZ: 6.45
+  },
+  wutai_cinema_indoor: {
+    sceneId: 'wutai_cinema_indoor',
+    outdoor: [20.2, 13.5],
+    spawn: [0, 9.0],
+    exit: [0, 10.45],
+    maxX: 9.2,
+    minZ: -10.2,
+    maxZ: 10.45
   }
 };
 
@@ -82,6 +100,84 @@ function resolveIndoorNpcBounds(sceneId, nx, nz) {
   const rx = Math.max(-door.maxX, Math.min(door.maxX, Number.isFinite(nx) ? nx : 0));
   const rz = Math.max(door.minZ, Math.min(door.maxZ, Number.isFinite(nz) ? nz : 6));
   return [rx, rz];
+}
+
+function pickSmartEscapeDirection(npc, ghost, realRunners, brain, now) {
+  const ghostDx = npc.x - ghost.x;
+  const ghostDz = npc.z - ghost.z;
+  const ghostDist = Math.hypot(ghostDx, ghostDz) || 1;
+  const baseAwayX = ghostDx / ghostDist;
+  const baseAwayZ = ghostDz / ghostDist;
+
+  if (now >= (brain.nextJukeFlipAt || 0)) {
+    brain.escapeTurnDir = (brain.escapeTurnDir || 1) * -1;
+    brain.nextJukeFlipAt = now + 1600 + Math.random() * 800;
+  }
+
+  let bestScore = -Infinity;
+  let bestVx = baseAwayX;
+  let bestVz = baseAwayZ;
+
+  for (let i = 0; i < 12; i++) {
+    const ang = (i * Math.PI * 2) / 12;
+    const vx = Math.cos(ang);
+    const vz = Math.sin(ang);
+
+    const midX = npc.x + vx * 1.6;
+    const midZ = npc.z + vz * 1.6;
+    const lookX = npc.x + vx * 3.4;
+    const lookZ = npc.z + vz * 3.4;
+
+    // 1. Distance gained from ghost
+    const dGhost = Math.hypot(lookX - ghost.x, lookZ - ghost.z);
+    let score = dGhost * 2.2;
+
+    // 2. Heavy penalty near world edge so NPCs never corner themselves
+    const edgeDist = Math.hypot(lookX, lookZ);
+    if (edgeDist > MAX_OUTDOOR_R - 4.5) {
+      score -= (edgeDist - (MAX_OUTDOOR_R - 4.5)) * 4.5;
+    }
+
+    // 3. Heavy penalty near or inside building colliders
+    for (let cIdx = 0; cIdx < OUTDOOR_COLLIDERS.length; cIdx++) {
+      const c = OUTDOOR_COLLIDERS[cIdx];
+      const dMid = Math.hypot(midX - c.x, midZ - c.z);
+      const dLook = Math.hypot(lookX - c.x, lookZ - c.z);
+      const minClear = c.radius + 1.1;
+      if (dMid < minClear) score -= (minClear - dMid) * 8.0;
+      if (dLook < minClear) score -= (minClear - dLook) * 6.0;
+    }
+
+    // 4. Anti-sandwiching: avoid running directly into other real players
+    for (let rIdx = 0; rIdx < realRunners.length; rIdx++) {
+      const rp = realRunners[rIdx];
+      if (!rp || (rp.sceneId || 'wutai') !== 'wutai') continue;
+      const dRunner = Math.hypot(lookX - rp.x, lookZ - rp.z);
+      if (dRunner < 2.8) {
+        score -= (2.8 - dRunner) * 2.5;
+      }
+    }
+
+    // 5. Close-range lateral juke bias (< 5.5m) to shake off linear pursuers
+    if (ghostDist < 5.5) {
+      const perpX = -baseAwayZ * (brain.escapeTurnDir || 1);
+      const perpZ = baseAwayX * (brain.escapeTurnDir || 1);
+      score += (vx * perpX + vz * perpZ) * 2.2;
+    }
+
+    // 6. Smooth heading momentum
+    if (brain.lastMoveX || brain.lastMoveZ) {
+      score += (vx * brain.lastMoveX + vz * brain.lastMoveZ) * 0.9;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestVx = vx;
+      bestVz = vz;
+    }
+  }
+
+  return [bestVx, bestVz];
 }
 
 function createInitialBrain(index, now) {
@@ -93,10 +189,14 @@ function createInitialBrain(index, now) {
     hideUntil: 0,
     nextHideTryAt: now + 6000 + index * 3000,
     standStillSec: 0,
+    campAlertSec: 0,
     stuckTimer: 0,
     lastCheckX: 0,
     lastCheckZ: 0,
+    lastMoveX: 0,
+    lastMoveZ: 0,
     escapeTurnDir: index % 2 === 0 ? 1 : -1,
+    nextJukeFlipAt: now + 2000,
     doorCooldownUntil: 0
   };
 }
@@ -344,10 +444,15 @@ export class TagNpcController {
           : 999;
 
         const hasDisguiseProp = brain.propType !== 'speed';
+        const hasNearbyCamper = realRunners.some(
+          (rp) => rp && (rp.sceneId || 'wutai') === 'wutai' && Math.hypot(rp.x - npc.x, rp.z - npc.z) < 2.8
+        );
         if (brain.hideUntil > now) {
-          if (ghostDist < 6.5 || !hasDisguiseProp) {
+          brain.campAlertSec = hasNearbyCamper ? (brain.campAlertSec || 0) + safeDt : 0;
+          if (ghostDist < 10.5 || !hasDisguiseProp || brain.campAlertSec >= 1.2) {
             brain.hideUntil = 0;
             brain.standStillSec = 0;
+            brain.campAlertSec = 0;
             npc.tagDisguise = null;
           } else {
             shouldMove = false;
@@ -356,39 +461,31 @@ export class TagNpcController {
               npc.tagDisguise = brain.propType;
             }
           }
-        } else if (hasDisguiseProp && ghostDist > 13.5 && now >= brain.nextHideTryAt) {
-          brain.hideUntil = now + 6500 + Math.random() * 4500;
-          brain.nextHideTryAt = brain.hideUntil + 9000 + Math.random() * 8000;
-          brain.standStillSec = 0;
-          shouldMove = false;
+        } else {
+          brain.campAlertSec = 0;
+          if (hasDisguiseProp && ghostDist > 14.5 && !hasNearbyCamper && now >= brain.nextHideTryAt) {
+            brain.hideUntil = now + 5500 + Math.random() * 4000;
+            brain.nextHideTryAt = brain.hideUntil + 9500 + Math.random() * 8000;
+            brain.standStillSec = 0;
+            shouldMove = false;
+          }
         }
 
         if (shouldMove) {
           npc.tagDisguise = null;
           brain.standStillSec = 0;
-          const wp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
-          if (Math.hypot(wp[0] - npc.x, wp[1] - npc.z) < 2.5) {
-            brain.waypointIdx = (brain.waypointIdx + 1 + Math.floor(Math.random() * 3)) % OUTDOOR_WAYPOINTS.length;
-          }
-          const targetWp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
-          let wx = targetWp[0] - npc.x;
-          let wz = targetWp[1] - npc.z;
-          const wLen = Math.hypot(wx, wz) || 1;
-          wx /= wLen;
-          wz /= wLen;
-
-          if (ghostSameScene && ghostDist < 17) {
-            let fx = npc.x - ghostParticipant.x;
-            let fz = npc.z - ghostParticipant.z;
-            const fLen = Math.hypot(fx, fz) || 1;
-            fx /= fLen;
-            fz /= fLen;
-            const weight = ghostDist < 9 ? 1.85 : 1.0;
-            dirX = fx * weight + wx * 0.45;
-            dirZ = fz * weight + wz * 0.45;
+          if (ghostSameScene && ghostDist < 18) {
+            const [sx, sz] = pickSmartEscapeDirection(npc, ghostParticipant, realRunners, brain, now);
+            dirX = sx;
+            dirZ = sz;
           } else {
-            dirX = wx;
-            dirZ = wz;
+            const wp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
+            if (Math.hypot(wp[0] - npc.x, wp[1] - npc.z) < 2.5) {
+              brain.waypointIdx = (brain.waypointIdx + 1 + Math.floor(Math.random() * 3)) % OUTDOOR_WAYPOINTS.length;
+            }
+            const targetWp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
+            dirX = targetWp[0] - npc.x;
+            dirZ = targetWp[1] - npc.z;
           }
         }
       }
@@ -424,6 +521,8 @@ export class TagNpcController {
             brain.stuckTimer = Math.max(0, brain.stuckTimer - safeDt * 2);
           }
 
+          brain.lastMoveX = vx;
+          brain.lastMoveZ = vz;
           npc.x = nx;
           npc.z = nz;
           npc.yaw = Math.atan2(vx, vz);
