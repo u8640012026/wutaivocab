@@ -49,7 +49,15 @@ export function NpcAiChatModal({ npcId, onClose }) {
 
   useEffect(() => {
     speakEnglish(persona.greetingEn, persona.id);
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       try {
         recognitionRef.current?.stop?.();
       } catch {
@@ -57,7 +65,7 @@ export function NpcAiChatModal({ npcId, onClose }) {
       }
       stopSpeech();
     };
-  }, [persona.greetingEn, persona.id]);
+  }, [onClose, persona.greetingEn, persona.id]);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -164,7 +172,12 @@ export function NpcAiChatModal({ npcId, onClose }) {
     Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   return (
-    <div className="fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
+    <div
+      className="fixed inset-0 z-[90] pointer-events-auto bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
       <div className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border-2 border-emerald-400/50 dark:border-emerald-500/40 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between gap-2 shrink-0">

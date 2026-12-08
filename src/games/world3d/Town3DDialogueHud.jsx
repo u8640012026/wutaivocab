@@ -398,10 +398,12 @@ export const Town3DDialogueHud = ({
       )}
 
       {isAiChatOpen && (
-        <NpcAiChatModal
-          npcId={activeVoicePersonaKey}
-          onClose={() => setIsAiChatOpen(false)}
-        />
+        <div className="pointer-events-auto">
+          <NpcAiChatModal
+            npcId={activeVoicePersonaKey}
+            onClose={() => setIsAiChatOpen(false)}
+          />
+        </div>
       )}
     </div>
   );
