@@ -719,38 +719,44 @@ async function callGeminiProvider(env, systemPrompt, history, userMessage) {
   }
   contents.push({ role: 'user', parts: [{ text: userMessage }] });
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 6000);
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: {
-            temperature: 0.65,
-            maxOutputTokens: 300,
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
-      }
-    );
-    clearTimeout(timer);
-    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
-    if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
-    const data = await resp.json().catch(() => null);
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
-  } catch (err) {
-    clearTimeout(timer);
-    return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
+  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+  let lastReason = 'failed';
+  for (const modelId of models) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5500);
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.65,
+              maxOutputTokens: 300,
+              responseMimeType: 'application/json',
+            },
+          }),
+        }
+      );
+      clearTimeout(timer);
+      if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
+      if (resp.status === 404) { lastReason = `${modelId}_404`; continue; }
+      if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
+      const data = await resp.json().catch(() => null);
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parsed = parseAiJsonReply(text);
+      if (parsed) return { ok: true, ...parsed };
+      lastReason = `${modelId}_empty`;
+    } catch (err) {
+      clearTimeout(timer);
+      return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
+    }
   }
+  return { failed: true, reason: lastReason };
 }
 
 async function callGroqProvider(env, systemPrompt, history, userMessage) {
@@ -766,35 +772,42 @@ async function callGroqProvider(env, systemPrompt, history, userMessage) {
   }
   messages.push({ role: 'user', content: userMessage });
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
-  try {
-    const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages,
-        temperature: 0.65,
-        max_tokens: 250,
-        response_format: { type: 'json_object' },
-      }),
-    });
-    clearTimeout(timer);
-    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
-    if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
-    const data = await resp.json().catch(() => null);
-    const text = data?.choices?.[0]?.message?.content || '';
-    const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
-  } catch (err) {
-    clearTimeout(timer);
-    return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
+  const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+  let lastReason = 'failed';
+  for (const modelId of models) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: modelId,
+          messages,
+          temperature: 0.65,
+          max_tokens: 250,
+          response_format: { type: 'json_object' },
+        }),
+      });
+      clearTimeout(timer);
+      if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
+      if (resp.status === 404) { lastReason = `${modelId}_404`; continue; }
+      if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
+      const data = await resp.json().catch(() => null);
+      const text = data?.choices?.[0]?.message?.content || '';
+      const parsed = parseAiJsonReply(text);
+      if (parsed) return { ok: true, ...parsed };
+      lastReason = `${modelId}_empty`;
+    } catch (err) {
+      clearTimeout(timer);
+      return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
+    }
   }
+  return { failed: true, reason: lastReason };
 }
 
 async function callWorkersAiProvider(env, systemPrompt, history, userMessage) {
@@ -809,18 +822,28 @@ async function callWorkersAiProvider(env, systemPrompt, history, userMessage) {
   }
   messages.push({ role: 'user', content: userMessage });
 
-  try {
-    const out = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-      messages,
-      max_tokens: 250,
-      temperature: 0.65,
-    });
-    const text = out?.response || '';
-    const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
-  } catch (err) {
-    return { rateLimited: true, reason: `err_${String(err?.message || err).slice(0, 60)}` };
+  const models = [
+    '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    '@cf/meta/llama-3.1-8b-instruct-fast',
+    '@cf/cloudflare/clairic-flash',
+  ];
+  let lastReason = 'failed';
+  for (const modelId of models) {
+    try {
+      const out = await env.AI.run(modelId, {
+        messages,
+        max_tokens: 250,
+        temperature: 0.65,
+      });
+      const text = out?.response || out?.choices?.[0]?.message?.content || '';
+      const parsed = parseAiJsonReply(text);
+      if (parsed) return { ok: true, ...parsed };
+      lastReason = `${modelId}_empty`;
+    } catch (err) {
+      lastReason = `err_${String(err?.message || err).slice(0, 60)}`;
+    }
   }
+  return { rateLimited: true, reason: lastReason };
 }
 
 async function handleAiNpcRequest(request, env, origin) {
