@@ -29,7 +29,7 @@ const TAG_RECONNECT_GRACE_MS = 15000;
 const TAG_CATCH_RADIUS = 1.85;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
-const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor', 'wutai_cinema_indoor', 'wutai_station_indoor']);
+const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor', 'wutai_cinema_indoor', 'wutai_station_indoor', 'wutai_park_indoor']);
 const VALID_INDOOR_SCENES = new Set([
   'wutai_school_indoor',
   'wutai_home_indoor',
@@ -37,7 +37,8 @@ const VALID_INDOOR_SCENES = new Set([
   'wutai_supermarket_indoor',
   'wutai_cinema_indoor',
   'wutai_clinic_indoor',
-  'wutai_station_indoor'
+  'wutai_station_indoor',
+  'wutai_park_indoor'
 ]);
 const VALID_TOWN_SEASONS = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
 const QUICK_CHAT_WHITELIST = new Set([

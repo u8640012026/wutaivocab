@@ -19,6 +19,7 @@ import { buildSupermarketInterior, createShoppingCartMesh } from './supermarketB
 import { buildCinemaInterior, createPopcornBucketMesh } from './cinemaBuilders3D';
 import { buildClinicInterior } from './clinicBuilders3D';
 import { buildStationInterior } from './stationBuilders3D';
+import { buildParkInterior } from './parkBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
@@ -184,8 +185,8 @@ export const World3DCanvas = ({
     z: initialZ,
     yaw: spawnOverride?.yaw ?? Math.PI,
     camYaw: initialCamYaw,
-    camPitch: isIndoor ? 0.36 : 0.34,
-    camDistance: (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : isIndoor ? 6.2 : 9.5,
+    camPitch: worldManifest.defaultCamPitch ?? (isIndoor ? 0.36 : 0.34),
+    camDistance: worldManifest.defaultCamDistance ?? ((worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : isIndoor ? 6.2 : 9.5),
     walkPhase: 0,
     targetPoint: null, // { x, z, autoInteractLocationId?, autoEnterBuilding?, autoExitIndoor?, autoSeat? }
     nearestId: null,
@@ -200,8 +201,8 @@ export const World3DCanvas = ({
     st.z = spawnOverride?.z ?? worldManifest.spawnPoint[1];
     st.yaw = spawnOverride?.yaw ?? Math.PI;
     st.camYaw = spawnOverride?.camYaw ?? worldManifest.spawnYaw ?? 0;
-    st.camPitch = worldManifest.sceneType === 'indoor' ? 0.36 : 0.34;
-    st.camDistance = (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : worldManifest.sceneType === 'indoor' ? 6.2 : 9.5;
+    st.camPitch = worldManifest.defaultCamPitch ?? (worldManifest.sceneType === 'indoor' ? 0.36 : 0.34);
+    st.camDistance = worldManifest.defaultCamDistance ?? ((worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 8.8 : worldManifest.sceneType === 'indoor' ? 6.2 : 9.5);
     st.targetPoint = null;
     st.nearestId = null;
     st.nearestSeat = null;
@@ -227,11 +228,12 @@ export const World3DCanvas = ({
 
   // Day/Night & Seasonal reactive lighting + 3D falling sprites
   useEffect(() => {
-    const activeTownSeason = worldManifest.worldId === 'wutai' ? season : 'summer';
+    const hasSeasonalWeather = worldManifest.worldId === 'wutai' || Boolean(worldManifest.isOutdoorPark);
+    const activeTownSeason = hasSeasonalWeather ? season : 'summer';
     if (envRefsRef.current) {
       applySeasonTheme(envRefsRef.current, activeTownSeason, isDark);
     }
-    if (sceneRef.current && worldManifest.worldId === 'wutai') {
+    if (sceneRef.current && hasSeasonalWeather) {
       if (seasonalParticlesRef.current && seasonalParticlesRef.current.season !== season) {
         seasonalParticlesRef.current.dispose();
         seasonalParticlesRef.current = null;
@@ -240,7 +242,7 @@ export const World3DCanvas = ({
         seasonalParticlesRef.current = createSeasonalParticles3D(sceneRef.current, season, isTouchDevice);
       }
     }
-  }, [isDark, season, worldManifest.worldId, isTouchDevice]);
+  }, [isDark, season, worldManifest.worldId, worldManifest.isOutdoorPark, isTouchDevice]);
 
   // Swap local player paper-doll mesh when avatarOutfit changes
   useEffect(() => {
@@ -492,6 +494,8 @@ export const World3DCanvas = ({
         ? buildClinicInterior(worldManifest, envRefs, isDarkRef.current)
         : worldManifest.indoorKind === 'station'
         ? buildStationInterior(worldManifest, envRefs, isDarkRef.current)
+        : worldManifest.indoorKind === 'park'
+        ? buildParkInterior(worldManifest, envRefs, isDarkRef.current)
         : buildClassroomInterior(worldManifest, envRefs, isDarkRef.current, {
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId
@@ -499,6 +503,10 @@ export const World3DCanvas = ({
       scene.add(indoorCtx.group);
       clickableMeshes = [...indoorCtx.groundTargets, ...indoorCtx.interactiveMeshes];
       boxColliders.push(...indoorCtx.boxColliders);
+      if (worldManifest.isOutdoorPark) {
+        applySeasonTheme(envRefs, seasonRef.current, isDarkRef.current);
+        seasonalParticlesRef.current = createSeasonalParticles3D(scene, seasonRef.current, isTouchDevice);
+      }
     } else if (worldManifest.sceneType === 'glb_landmark') {
       propsRef.current.onSceneLoadProgress?.(5);
       sydneyCtx = buildSydneyOperaScene(worldManifest, envRefs, isDarkRef.current, {
@@ -940,7 +948,15 @@ export const World3DCanvas = ({
       if (propsRef.current.cameraMode === 'first' || propsRef.current.isDialogueOpen) return;
       const st = playerStateRef.current;
       const minD = worldManifest.sceneType === 'indoor' ? 3.8 : 4.5;
-      const maxD = (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema') ? 14.5 : worldManifest.sceneType === 'indoor' ? 9.5 : worldManifest.sceneType === 'glb_landmark' ? 26 : 18;
+      const maxD = worldManifest.isOutdoorPark
+        ? 26
+        : (worldManifest.indoorKind === 'supermarket' || worldManifest.indoorKind === 'cinema')
+        ? 14.5
+        : worldManifest.sceneType === 'indoor'
+        ? 9.5
+        : worldManifest.sceneType === 'glb_landmark'
+        ? 26
+        : 18;
       st.camDistance = THREE.MathUtils.clamp(st.camDistance + e.deltaY * 0.006, minD, maxD);
     };
 
@@ -1670,7 +1686,7 @@ export const World3DCanvas = ({
       camera.position.copy(currentCamPos);
       camera.lookAt(currentLookAt);
 
-      if (seasonalParticlesRef.current && worldManifest.worldId === 'wutai') {
+      if (seasonalParticlesRef.current && (worldManifest.worldId === 'wutai' || worldManifest.isOutdoorPark)) {
         seasonalParticlesRef.current.update(dt, tSec, isTagActive);
       }
 

@@ -120,7 +120,11 @@ export const WUTAI_3D_WORLD = {
       npcPosition: [19.2, -4.0],
       npcBodyColor: 0x92400e,
       npcHeadColor: 0xfdba74,
-      triggerRadius: 3.8
+      triggerRadius: 3.8,
+      indoorWorldId: 'wutai_park_indoor',
+      exitSpawnPoint: [19.2, -4.0],
+      exitYaw: 0,
+      allowInTag: true
     },
     {
       locationId: 'clinic',

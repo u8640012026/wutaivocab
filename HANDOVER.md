@@ -120,8 +120,11 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
-- **2026-12-08 3D 霧臺小鎮新增「貓頭鷹診所 (`wutai_clinic_indoor`) ＋ 霧臺客運站 (`wutai_station_indoor`)」＋ 鬼抓人 NPC 智能防圍堵／防誘餌閃避**：
-  1. **貓頭鷹診所 (`worlds/wutaiClinicIndoor.js` / `clinicBuilders3D.js`)**：
+- **2026-12-08 3D 霧臺小鎮新增「飛鼠公園 (`wutai_park_indoor` 44×44m 大型生態園區)」＋「貓頭鷹診所 (`wutai_clinic_indoor`)」＋「霧臺客運站 (`wutai_station_indoor`)」＋ 鬼抓人 NPC 智能防堵／動態調速**：
+  1. **飛鼠公園 (`worlds/wutaiParkIndoor.js` / `parkBuilders3D.js`)**：
+     - 建置 `44m × 44m` 大型獨立生態園區，預設攝影機距離拉遠至 `15.5m`（俯角 `0.44`、滾輪最遠 `26m`）呈現全景一覽，並支援四季天色／粒子／日夜燈光聯動。
+     - 含**中央生態湖（水波脈動＋睡蓮）、雙向木橋、湖心觀景涼亭、環湖木棧步道與 4 張可入座長椅**、**兒童遊樂區**（彩虹溜滑梯、擺動鞦韆、上下翹翹板與雙語單字互動牌）、**飛鼠長老生態運動小舖**、大武山生態看板與非阻塞飛舞彩蝶。設 `allowInTag: true`，可於公園環湖追逐鬼抓人。
+  2. **貓頭鷹診所 (`worlds/wutaiClinicIndoor.js` / `clinicBuilders3D.js`)**：
      - 建置 `16m × 14m` 明亮診所空間：含掛號藥局櫃台（**貓頭鷹醫師 Dr. Owl**）、健康診療床與隔簾、Snellen 視力檢查表、身高體重計、薄荷潤喉糖保健櫃、溫開水飲水機與 3 張可入座候診椅，對齊 Book 6 健康單字互動。設 `allowInTag: false`，鬼抓人期間鎖門不可進入。
   2. **霧臺客運站 (`worlds/wutaiStationIndoor.js` / `stationBuilders3D.js`)**：
      - 建置 `18m × 14m` 開放式客運大廳：含售票亭（**雄鷹站長 Station Master Eagle**，保留前往雪梨歌劇院航班入口）、時刻表路線大看板、世界明信片與悠遊卡機、室內月台與綠色霧臺客運巴士、山林自行車架與 4 張可入座候車長椅。設 `allowInTag: true`，鬼抓人期間可自由跑進跑出追逐，且自動停用所有非鬼抓人互動。

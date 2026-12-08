@@ -92,6 +92,15 @@ const INDOOR_DOORS = {
     maxX: 9.2,
     minZ: -10.2,
     maxZ: 10.45
+  },
+  wutai_park_indoor: {
+    sceneId: 'wutai_park_indoor',
+    outdoor: [19.2, -4.0],
+    spawn: [-18.2, 0],
+    exit: [-20.5, 0],
+    maxX: 21.0,
+    minZ: -21.0,
+    maxZ: 21.0
   }
 };
 
