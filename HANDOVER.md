@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-11-19（學扶館 `PRIORI` 擴展至 **61 卷 / 1,525 題**〔含 110＋111＋112＋113＋114 年度三～六年級國／英／數全 60 卷 ＋ 115 三年級數學〕＋ 110 年 405 張 WebP / 51 段英聽 MP3 / 24 份 A3 原卷與解答 PDF 入庫並完成自動化契約檢核）  
+> **最後整理**：2026-12-08（3D 山豬影城室內場景 ＋ Word Arena 8 角討伐解鎖／特殊技／PvP 平衡 ＋ 2D／3D 霧臺小鎮 10 位 NPC 雙語 AI 聊天系統上線）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,13 +120,14 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
-- **2026-12-08 霧臺小鎮 2D／3D 共用「10 位 NPC 雙語 AI 聊天系統 ＋ 3 棒接力閘道（`/api/ai-npc`）」上線**：
+- **2026-12-08 霧臺小鎮 2D／3D 共用「10 位 NPC 雙語 AI 聊天系統 ＋ 3 棒接力閘道（`/api/ai-npc`，Worker `635e95e3-73a4-45b1-9430-3db834d2b240`）」上線**：
   1. **Worker 端 3 棒級聯 AI 閘道（`workers/wutai-town-do/src/index.js` / `wrangler.toml`）**：
-     - 依序接力 **`Google Gemini (gemini-2.5-flash)` → `Groq (llama-3.3-70b-versatile)` → `Cloudflare Workers AI (@cf/meta/llama-3.1-8b-instruct)` → 離線角色句庫保底**，任一端點回傳 `429`／`5xx` 或逾時 `3.2s` 自動切換下一棒並啟動 **60 秒智慧跳號冷卻**。
+     - 依序接力 **`Google Gemini (gemini-3.8-flash / 3.5-flash-lite)` → `Groq (openai/gpt-oss-120b / 20b)` → `Cloudflare Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast / 3.1-8b-fast)` → 離線角色句庫保底**，遇 `429`／`5xx` 或逾時自動切換下一棒並啟動 **60 秒智慧跳號冷卻**；已於 Cloudflare 設定 `GEMINI_API_KEY`、`GROQ_API_KEY` Secrets 及 `[ai] binding = "AI"`，並處理 Workers AI 預解析物件格式。
      - 內建 10 位小鎮角色（校長、雲豹店長、黑熊店員、飛鼠長老、雄鷹站長、貓頭鷹醫師、百合設計師、影城售票員、外師 Mario／Ibu）專屬人設、主題回答護欄與 **WutaiVocab 7 大主館＋14 款遊戲網站導覽地圖**，支援繁中／英文／中英夾雜輸入並回傳 `{ replyEn, replyZh }`。
   2. **2D／3D 共用雙軌對話視窗（`npcAiCatalog.js` / `NpcAiChatModal.jsx` / `DialogueEngine.jsx` / `Town3DDialogueHud.jsx`）**：
-     - 保留所有原本固定按鈕（購物、任務欄、影城時刻表），並於 2D 與 3D 對話框旁新增 **「AI 聊天」** 按鈕：預設顯示英文回覆並以 `speakEnglish()` 自動唸出、可點擊展開中文翻譯（或切換預設翻譯）、支援英語語音輸入與每日 20 次額度控管，完整支援中英雙語／日夜版／手機自適應。
-  3. **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（43.68s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。*(待於 Cloudflare 部署 `wutai-town-do` 並設定 `GEMINI_API_KEY` / `GROQ_API_KEY` Secrets 即可啟用線上 1～3 棒推論)*
+     - 保留所有原本固定按鈕（購物、任務欄、影城時刻表），並於 2D 與 3D 對話框旁新增 **「AI 聊天」** 按鈕：預設顯示英文回覆並以 `speakEnglish()` 自動唸出、可點擊展開中文翻譯（或切換預設翻譯）、支援英語語音輸入與每日 20 次額度控管。
+     - **3D 穿透防護（`164ba6b`）**：維持 `Town3DDialogueHud` 外層 `pointer-events-none` 不動，於 `NpcAiChatModal` 自身加上 `pointer-events-auto`、`z-[90]`、點擊背景關閉與 `Esc` 關閉。
+  3. **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（48.63s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）及線上 `curl` 實測 Groq／Workers AI 真實回覆。
 
 - **2026-12-07 霧臺單字快打擂台（Word Arena）「角色討伐解鎖制 ＋ 8 角專屬特殊技 ＋ 6 隻魔王 `special.webp` 新立繪」上線**：
   1. **角色解鎖與雲端雙軌同步（`accountTransferHelper.js` / `StudentContext.jsx` / `WordArenaGame.jsx`）**：
@@ -145,6 +146,11 @@
      - 1P 討伐維持原階級數值；**2P 同屏與多人連線對戰**透過 `getCombatStats(fighter, isPvP)` 自動套用公平競技數值（如飛鼠 `1,750 HP / 145-310-560`、黑熊 `2,450 HP`、女勇每秒 `+8`／答對 `+20`），經 8×8 蒙地卡羅實測全 8 角均勝率皆落在 **44%～58%** 平衡區間。
      - 透過 Nano Banana 圖生圖分兩批產出並去背為 `public/assets/word-arena/fighters/{deer_walker,squirrel_scout,boar_warrior,viper_priest,leopard_god,bear_titan}/special.webp`，搭配戰鬥中動態光環、狀態標籤與解鎖慶祝卡。
      - 通過 `npm run lint`（0 errors）、`npm run build`（26.22s）、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+
+- **2026-12-06 3D 霧臺小鎮新增「山豬影城 (`wutai_cinema_indoor`) 室內場景」（`088a645`）**：
+  1. **雙區影城與階梯放映廳（`worlds/wutaiCinemaIndoor.js` / `cinemaBuilders3D.js` / `World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
+     - 建置 `20m × 22m` 山豬影城：南側大廳設紅毯、電影海報燈箱、金色紅絨柱與 **野豬售票／爆米花櫃台 (`[5.5, 6.2]`)**；中央驗票拱門（`z = 3.0`，需領取免費電影票入場）；北側放映廳採 **3 排向下階梯地面（`24` 席絲絨座位）＋ 巨型銀幕**，搭配 `smoothGroundY` 平滑上下階梯高度追蹤。
+     - **鬼抓人區域分流**：鬼抓人期間允許進入影城南側大廳躲藏與活動，同時靜默封鎖北側放映廳入口。
 
 - **2026-12-05 3D 霧臺小鎮新增「雲豹書局 (`wutai_bookstore_indoor`) 室內場景」＋ 通用 `interactiveProps` 抽取**：
   1. **真實書店空間與雙語互動（`worlds/wutaiBookstoreIndoor.js` / `bookstoreBuilders3D.js`）**：
