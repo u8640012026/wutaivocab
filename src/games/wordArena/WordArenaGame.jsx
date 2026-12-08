@@ -852,7 +852,7 @@ export function WordArenaGame({
         let thrustDmg = 0;
         let thrustDodged = false;
         if (hitTier === 'charge' && fighter.special?.id === 'quick_thrust') {
-          let rawThrust = fighter.special.thrustDamage || 50;
+          let rawThrust = getCombatStats(fighter, isOnline || matchMode === '2p').thrustDamage || fighter.special.thrustDamage || 50;
           if (otherFighter.special?.id === 'airborne_glide' && otherCur.airborne) {
             if (Math.random() < (otherFighter.special.dodgeChance || 0.2)) {
               thrustDodged = true;

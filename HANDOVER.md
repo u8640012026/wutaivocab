@@ -131,6 +131,9 @@
   3. **全站 13 款遊戲結算串接 ＋ 推廣期 `1 題` 體驗 ＋ 浮動引導與目標發光 (`HonorSubmissionCard.jsx` / `DailyAdventureGuideOverlay.jsx` / `LanguageLabHub.jsx` / `DialogueEngine.jsx` / `NpcAiChatModal.jsx` / `Phonics` / `PureMcqExamView.jsx`)**：
      - 13 款單人遊戲於 `HonorSubmissionCard` 自動檢核完賽領獎；聽說館、NPC AI 聊天、自然發音與檢定館支援推廣期 `DAILY_QUICK_QUIZ_COUNT = 1` 題體驗，並搭配頂部可關閉之「浮動引導膠囊」與目標按鈕金色呼吸發光。
   4. **驗證完成**：通過 `npm run lint`（0 errors）、`npm run build`（29.47s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+  5. **Word Arena 魔王反應加速 ＋ 男勇士 1P/PvP 分流平衡（`arenaRoster.js` / `WordArenaGame.jsx`）**：
+     - 高階魔王反應放寬門檻由 `3.0s～3.2s` 調整為動態節奏：`leopard_god` `reactionMs: 1950` / `minReactionMs: 1500`、`bear_titan` `reactionMs: 2100` / `minReactionMs: 1600`。
+     - 男勇士（`rukai_warrior`）採 1P/PvP 分流：**1P 討伐魔王「疾風突刺」增強為 `+85` 傷害**（拉近與女勇勝率），**2P 與多人連線 PvP 透過 `getCombatStats` 覆寫維持 `+50`**，完整保留 8 角 PvP 平衡區間。
 
 - **2026-12-08 3D 霧臺小鎮全 9 大地標室內／園區全數完工！新增「百步蛇集會所 (`wutai_plaza_indoor`)」＋「飛鼠公園 (`wutai_park_indoor`)」＋「貓頭鷹診所 (`wutai_clinic_indoor`)」＋「霧臺客運站 (`wutai_station_indoor`)」**：
   0. **百步蛇集會所 (`worlds/wutaiPlazaIndoor.js` / `plazaBuilders3D.js`)**：

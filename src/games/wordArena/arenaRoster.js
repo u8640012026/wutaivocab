@@ -74,7 +74,7 @@ export const ARENA_ROSTER = [
     tier: 'hero',
     maxHp: 1950,
     damage: { light: 160, heavy: 340, super: 620 },
-    pvp: { maxHp: 2150, damage: { light: 160, heavy: 340, super: 620 } },
+    pvp: { maxHp: 2150, damage: { light: 160, heavy: 340, super: 620 }, thrustDamage: 50 },
     nameZh: '魯凱青年勇士',
     nameEn: 'Rukai Spear Warrior',
     titleZh: '大武山長矛守衛',
@@ -89,9 +89,9 @@ export const ARENA_ROSTER = [
       id: 'quick_thrust',
       nameZh: '疾風突刺',
       nameEn: 'Quick Thrust',
-      descZh: '非施放招式時，每次答對額外突刺 +50 傷害',
-      descEn: 'Non-skill correct hits deal +50 thrust damage',
-      thrustDamage: 50,
+      descZh: '非施放招式時，每次答對額外突刺 +85 傷害（對戰 +50）',
+      descEn: 'Non-skill hits deal +85 thrust damage (PvP +50)',
+      thrustDamage: 85,
     },
     moves: {
       light: { zh: '木矛疾刺', en: 'Quick Spear Jab' },
@@ -351,8 +351,8 @@ export const ARENA_ROSTER = [
       errorRate: 0.24,
       missBoost: 0.06,
       maxAccuracy: 0.9,
-      reactionMs: 3000,
-      minReactionMs: 2450,
+      reactionMs: 1950,
+      minReactionMs: 1500,
       jitterRatio: 0.12,
       recoverySpeedMult: 0.92,
       enrageHpRatio: 0.45,
@@ -398,8 +398,8 @@ export const ARENA_ROSTER = [
       errorRate: 0.22,
       missBoost: 0.06,
       maxAccuracy: 0.9,
-      reactionMs: 3200,
-      minReactionMs: 2550,
+      reactionMs: 2100,
+      minReactionMs: 1600,
       jitterRatio: 0.12,
     },
     poses: buildPoseMap('bear_titan', true),
@@ -428,6 +428,7 @@ export const getCombatStats = (fighter, isPvP = false) => {
       damage: ARENA_DAMAGE,
       regenPerSec: 0,
       healOnHit: 0,
+      thrustDamage: 0,
     };
   }
   const pvp = isPvP ? fighter.pvp : null;
@@ -436,5 +437,6 @@ export const getCombatStats = (fighter, isPvP = false) => {
     damage: pvp?.damage ?? fighter.damage ?? ARENA_DAMAGE,
     regenPerSec: pvp?.regenPerSec ?? fighter.special?.regenPerSec ?? 0,
     healOnHit: pvp?.healOnHit ?? fighter.special?.healOnHit ?? 0,
+    thrustDamage: pvp?.thrustDamage ?? fighter.special?.thrustDamage ?? 0,
   };
 };
