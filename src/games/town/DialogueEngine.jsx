@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getDialogueTreeForLocation, getSchoolVisitingTeacherDialogueTree } from './townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
@@ -8,6 +9,7 @@ import {
   Music, VolumeX, Eye, EyeOff, RotateCcw, Film
 } from 'lucide-react';
 import { CinemaTheaterModal } from './CinemaTheaterModal';
+import { NpcAiChatModal } from './NpcAiChatModal';
 
 export const DialogueEngine = ({
   location,
@@ -39,6 +41,8 @@ export const DialogueEngine = ({
   const [nodeHistory, setNodeHistory] = useState([]); // 樹狀對話歷史堆疊，支援回上一層
   const [showChineseNpc, setShowChineseNpc] = useState(false); // 預設隱藏 NPC 中文翻譯，由學生主動點擊展開
   const [showChineseOptions, setShowChineseOptions] = useState(false); // 預設隱藏應答選項中文，純美語閱讀練習
+  const { lang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const { isDark } = useTheme();
   const currentNode = tree?.nodes?.[currentNodeId];
   const [portraitError, setPortraitError] = useState(false);
@@ -46,6 +50,7 @@ export const DialogueEngine = ({
   const [isDialogueReady, setIsDialogueReady] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [isTheaterOpen, setIsTheaterOpen] = useState(false);
+  const [isAiChatOpen, setIsAiChatOpen] = useState(false);
   const [theaterInitialHall, setTheaterInitialHall] = useState('ALL');
   const [theaterInitialMovieId, setTheaterInitialMovieId] = useState(null);
 
@@ -417,15 +422,29 @@ export const DialogueEngine = ({
                   </span>
                 </div>
 
-                {/* 朗讀發音按鈕 */}
-                <button
-                  onClick={handleReplaySpeech}
-                  className="px-3 py-1 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 border border-emerald-300/40"
-                  title="重新聆聽發音"
-                >
-                  <Volume2 className="w-3.5 h-3.5 animate-pulse text-emerald-600 dark:text-emerald-400" />
-                  <span>朗讀</span>
-                </button>
+                {/* 朗讀發音 + AI 英語聊天按鈕 */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopSpeech();
+                      setIsAiChatOpen(true);
+                    }}
+                    className="px-2.5 sm:px-3 py-1 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-white text-xs font-black transition-all shadow-sm cursor-pointer flex items-center gap-1 active:scale-95"
+                    title={isZh ? '用英語和角色自由聊天 (AI)' : 'Chat in English (AI)'}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isZh ? 'AI 聊天' : 'AI Chat'}</span>
+                  </button>
+                  <button
+                    onClick={handleReplaySpeech}
+                    className="px-2.5 sm:px-3 py-1 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 border border-emerald-300/40"
+                    title={isZh ? '重新聆聽發音' : 'Replay Audio'}
+                  >
+                    <Volume2 className="w-3.5 h-3.5 animate-pulse text-emerald-600 dark:text-emerald-400" />
+                    <span>{isZh ? '朗讀' : 'Speak'}</span>
+                  </button>
+                </div>
               </div>
 
               {/* 英文主臺詞 (醒目美語原音主體) */}
@@ -573,6 +592,13 @@ export const DialogueEngine = ({
           initialHall={theaterInitialHall}
           initialMovieId={theaterInitialMovieId}
           onClose={() => setIsTheaterOpen(false)}
+        />
+      )}
+
+      {isAiChatOpen && (
+        <NpcAiChatModal
+          npcId={activeVoicePersonaKey}
+          onClose={() => setIsAiChatOpen(false)}
         />
       )}
     </div>

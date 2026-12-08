@@ -120,6 +120,14 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-08 霧臺小鎮 2D／3D 共用「10 位 NPC 雙語 AI 聊天系統 ＋ 3 棒接力閘道（`/api/ai-npc`）」上線**：
+  1. **Worker 端 3 棒級聯 AI 閘道（`workers/wutai-town-do/src/index.js` / `wrangler.toml`）**：
+     - 依序接力 **`Google Gemini (gemini-2.5-flash)` → `Groq (llama-3.3-70b-versatile)` → `Cloudflare Workers AI (@cf/meta/llama-3.1-8b-instruct)` → 離線角色句庫保底**，任一端點回傳 `429`／`5xx` 或逾時 `3.2s` 自動切換下一棒並啟動 **60 秒智慧跳號冷卻**。
+     - 內建 10 位小鎮角色（校長、雲豹店長、黑熊店員、飛鼠長老、雄鷹站長、貓頭鷹醫師、百合設計師、影城售票員、外師 Mario／Ibu）專屬人設、主題回答護欄與 **WutaiVocab 7 大主館＋14 款遊戲網站導覽地圖**，支援繁中／英文／中英夾雜輸入並回傳 `{ replyEn, replyZh }`。
+  2. **2D／3D 共用雙軌對話視窗（`npcAiCatalog.js` / `NpcAiChatModal.jsx` / `DialogueEngine.jsx` / `Town3DDialogueHud.jsx`）**：
+     - 保留所有原本固定按鈕（購物、任務欄、影城時刻表），並於 2D 與 3D 對話框旁新增 **「AI 聊天」** 按鈕：預設顯示英文回覆並以 `speakEnglish()` 自動唸出、可點擊展開中文翻譯（或切換預設翻譯）、支援英語語音輸入與每日 20 次額度控管，完整支援中英雙語／日夜版／手機自適應。
+  3. **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（43.68s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。*(待於 Cloudflare 部署 `wutai-town-do` 並設定 `GEMINI_API_KEY` / `GROQ_API_KEY` Secrets 即可啟用線上 1～3 棒推論)*
+
 - **2026-12-07 霧臺單字快打擂台（Word Arena）「角色討伐解鎖制 ＋ 8 角專屬特殊技 ＋ 6 隻魔王 `special.webp` 新立繪」上線**：
   1. **角色解鎖與雲端雙軌同步（`accountTransferHelper.js` / `StudentContext.jsx` / `WordArenaGame.jsx`）**：
      - 學生預設僅開放 **男勇士 / 女勇士**；於 **1P 模式全程未按暫停且 KO 擊殺魔王**（`finishReason === 'ko' && !usedPauseInMatch`）即永久解鎖該魔王；**2P 同屏** 雙側均遵守 1P 登入玩家的解鎖進度（未解鎖顯示 🔒）；**多人連線開房（`BattleGame`）** 純對戰全 8 角直接開放且可觸發魔王特殊技。

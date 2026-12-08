@@ -3,6 +3,7 @@ import { useI18n } from '../../context/I18nContext';
 import { getDialogueTreeForLocation, getSchoolVisitingTeacherDialogueTree } from '../town/townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import { CinemaTheaterModal } from '../town/CinemaTheaterModal';
+import { NpcAiChatModal } from '../town/NpcAiChatModal';
 import {
   Volume2, X, MessageSquare, Sparkles, ShoppingBag,
   ScrollText, ChevronRight, Eye, EyeOff, RotateCcw, Film
@@ -45,6 +46,7 @@ export const Town3DDialogueHud = ({
   const [showChineseNpc, setShowChineseNpc] = useState(false);
   const [showChineseOptions, setShowChineseOptions] = useState(false);
   const [isTheaterOpen, setIsTheaterOpen] = useState(false);
+  const [isAiChatOpen, setIsAiChatOpen] = useState(false);
   const [theaterInitialHall, setTheaterInitialHall] = useState('ALL');
   const [theaterInitialMovieId, setTheaterInitialMovieId] = useState(null);
 
@@ -253,6 +255,18 @@ export const Town3DDialogueHud = ({
                 </button>
               )}
               <button
+                type="button"
+                onClick={() => {
+                  stopSpeech();
+                  setIsAiChatOpen(true);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-white text-xs font-black flex items-center gap-1 shadow cursor-pointer active:scale-95"
+                title={isZh ? '用英語和角色自由聊天 (AI)' : 'Chat in English (AI)'}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isZh ? 'AI 聊天' : 'AI Chat'}</span>
+              </button>
+              <button
                 onClick={() => speakEnglish(currentNode.en, activeVoicePersonaKey)}
                 className="px-2.5 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-200 border border-emerald-400/40 text-xs font-black flex items-center gap-1 cursor-pointer active:scale-95"
                 title={isZh ? '重聽英語發音' : 'Replay Audio'}
@@ -380,6 +394,13 @@ export const Town3DDialogueHud = ({
           initialHall={theaterInitialHall}
           initialMovieId={theaterInitialMovieId}
           onClose={() => setIsTheaterOpen(false)}
+        />
+      )}
+
+      {isAiChatOpen && (
+        <NpcAiChatModal
+          npcId={activeVoicePersonaKey}
+          onClose={() => setIsAiChatOpen(false)}
         />
       )}
     </div>

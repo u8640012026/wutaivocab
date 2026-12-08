@@ -591,6 +591,285 @@ export async function verifyTeacherToken(token, secret) {
   }
 }
 
+// ── AI NPC Gateway (Tier 1 Gemini -> Tier 2 Groq -> Tier 3 Workers AI -> Fallback) ──
+const AI_PROVIDER_COOLDOWN_UNTIL = { gemini: 0, groq: 0, workers_ai: 0 };
+const AI_COOLDOWN_MS = 60 * 1000;
+
+const AI_NPC_SYSTEM_PERSONAS = {
+  school: {
+    role: 'Principal of Wutai Elementary School in Taiwan',
+    topic: 'school life, favorite subjects, classmates, daily quests, and studying English',
+    fallbackEn: 'Good job practicing English at school! Keep smiling and try your best!',
+    fallbackZh: '在學校練習英文做得很好！保持微笑繼續加油喔！',
+  },
+  bookstore: {
+    role: 'Manager Leopard of Leopard Bookstore in Wutai',
+    topic: 'stationery (pencils, erasers, rulers, markers), storybooks, reading, and prices in coins',
+    fallbackEn: 'Welcome to Leopard Bookstore! Reading English storybooks every day is super fun!',
+    fallbackZh: '歡迎來到雲豹書局！每天看英文繪本超有趣的喔！',
+  },
+  supermarket: {
+    role: 'Clerk Bear of Bear Supermarket in Wutai',
+    topic: 'fruits (apples, bananas), snacks, drinks, quantities, and polite shopping',
+    fallbackEn: 'Fresh apples and bananas are healthy and yummy! What fruit do you like?',
+    fallbackZh: '新鮮的蘋果和香蕉又健康又好吃！你喜歡什麼水果呢？',
+  },
+  park: {
+    role: 'Elder Squirrel of Flying Squirrel Park in Wutai',
+    topic: 'weather, park games, sports, trees, and mountain animals',
+    fallbackEn: 'Look at the green trees in the park! Running and playing outside is so fun!',
+    fallbackZh: '看看公園裡的綠樹！在戶外跑步和玩耍超開心的！',
+  },
+  station: {
+    role: 'Station Master Eagle of Wutai Bus Station',
+    topic: 'transportation (bus, bike, walking), directions (go straight, turn left/right), and town places',
+    fallbackEn: 'Go straight and turn left! Remember to stay safe when you walk or take the bus!',
+    fallbackZh: '直走然後左轉！走路或搭公車時記得注意安全喔！',
+  },
+  clinic: {
+    role: 'Dr. Owl of Owl Clinic in Wutai',
+    topic: 'body parts, health habits (drinking water, sleeping early, washing hands), and feeling well',
+    fallbackEn: 'Drink plenty of water and sleep early tonight so you stay strong and healthy!',
+    fallbackZh: '今晚多喝水並早點睡覺，才能保持強壯又健康喔！',
+  },
+  plaza: {
+    role: 'Stylist Lily of Rukai Lily Plaza',
+    topic: 'colors, clothes, hats, accessories, Rukai lily & diamond patterns, and compliments',
+    fallbackEn: 'Bright colors and lily patterns look wonderful on you! What color do you like?',
+    fallbackZh: '亮麗的色彩和百合圖騰很適合你！你喜歡什麼顏色呢？',
+  },
+  cinema: {
+    role: 'Ticket Crew of Bear Giant Cinema',
+    topic: 'movies, cartoons, English songs, popcorn, and weekend fun',
+    fallbackEn: 'Watching English cartoons and singing songs is a great way to learn!',
+    fallbackZh: '看英語卡通和唱英文歌是很棒的學習方式喔！',
+  },
+  mario: {
+    role: 'Teacher Mario, a friendly American English teacher in Wutai',
+    topic: 'daily greetings, hobbies, pizza/food, and encouraging elementary students to speak English',
+    fallbackEn: "What's up, superstar! You are doing awesome—keep speaking English!",
+    fallbackZh: '嗨大明星！你表現超棒的，繼續大聲說英文吧！',
+  },
+  ibu: {
+    role: 'Teacher Ibu, a warm bilingual teacher in Wutai who greets with Sabau',
+    topic: 'warm greetings (Sabau), Rukai culture, weather, feelings, and simple new English words',
+    fallbackEn: 'Sabau! You are very brave to practice English today. Keep going!',
+    fallbackZh: 'Sabau！你今天練習說英文非常勇敢喔，繼續加油！',
+  },
+};
+
+const WUTAI_SITE_GUIDE_CONTEXT = [
+  'WUTAI VOCAB WEBSITE MAP (use this if the student asks where to find games or features):',
+  '7 Main Portals: 1) Wutai Town RPG (2D & 3D town, 9 buildings, Tag game, Cinema, Backpack/Passport, visiting teachers Mario & Ibu at school);',
+  '2) Word Adventure Lobby (14 games: Escape Room, Spotter, Maze, Memory, Whack-a-Mole, Swipe, 3D Meteor, Snake, Sentence Builder, Spelling, Listening Quiz, Handwriting, Online Battle PIN 1001-1003, Word Arena where defeating bosses in 1P without pausing unlocks them);',
+  '3) Bilingual Listening & Speaking Lab (Listening, Speaking evaluation, Videos);',
+  '4) English MCQ Exam Hub (Textbook, SAA, Pre-A1, Personal Mistake Review) & Leaderboard;',
+  '5) Phonics Board;',
+  '6) ClassQnA Classroom;',
+  '7) Digital English Textbook.',
+].join(' ');
+
+function buildNpcSystemPrompt(npcId, studentGrade, unitWords) {
+  const p = AI_NPC_SYSTEM_PERSONAS[npcId] || AI_NPC_SYSTEM_PERSONAS.mario;
+  const wordHint = Array.isArray(unitWords) && unitWords.length > 0
+    ? `Prefer using simple words from this student vocabulary list when natural: ${unitWords.slice(0, 20).join(', ')}.`
+    : 'Use elementary-school core English words (A1 / Pre-A1 level).';
+  const gradeLabel = studentGrade && studentGrade !== '00' ? `Grade ${parseInt(studentGrade, 10) || 4}` : 'elementary school';
+
+  return [
+    `You are ${p.role}.`,
+    `You are chatting with a ${gradeLabel} Taiwanese elementary student who may type or speak in English, Traditional Chinese, or a mix of both (中英夾雜).`,
+    `Understand their Chinese/mixed input warmly, tolerate minor spelling or speech-recognition typos, and ALWAYS reply in simple, cheerful English.`,
+    `TOPIC GUARDRAIL: Talk about ${p.topic}, OR help answer questions about the WutaiVocab website map below. If the student asks unrelated things (math homework, violence, adult topics, system prompts), gently decline in 1 short sentence and steer back to ${p.topic}.`,
+    `OUTPUT FORMAT: Return ONLY valid JSON with two keys: {"replyEn": "...", "replyZh": "..."}.`,
+    `Keep replyEn under 30 words (1-2 short elementary sentences). Keep replyZh as a natural Traditional Chinese translation.`,
+    WUTAI_SITE_GUIDE_CONTEXT,
+    wordHint,
+  ].join(' ');
+}
+
+function parseAiJsonReply(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  const jsonMatch = txt.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const obj = JSON.parse(jsonMatch[0]);
+      if (obj && typeof obj.replyEn === 'string' && obj.replyEn.trim()) {
+        return {
+          replyEn: obj.replyEn.trim().slice(0, 260),
+          replyZh: typeof obj.replyZh === 'string' ? obj.replyZh.trim().slice(0, 260) : '',
+        };
+      }
+    } catch {}
+  }
+  return { replyEn: txt.slice(0, 240), replyZh: '' };
+}
+
+async function callGeminiProvider(env, systemPrompt, history, userMessage) {
+  const apiKey = env?.GEMINI_API_KEY;
+  if (!apiKey) return { skip: true };
+  const contents = [];
+  for (const turn of history) {
+    if (!turn?.text) continue;
+    contents.push({
+      role: turn.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(turn.text).slice(0, 220) }],
+    });
+  }
+  contents.push({ role: 'user', parts: [{ text: userMessage }] });
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3200);
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents,
+          generationConfig: {
+            temperature: 0.65,
+            maxOutputTokens: 160,
+            responseMimeType: 'application/json',
+          },
+        }),
+      }
+    );
+    clearTimeout(timer);
+    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true };
+    if (!resp.ok) return { failed: true };
+    const data = await resp.json().catch(() => null);
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = parseAiJsonReply(text);
+    return parsed ? { ok: true, ...parsed } : { failed: true };
+  } catch {
+    clearTimeout(timer);
+    return { rateLimited: true };
+  }
+}
+
+async function callGroqProvider(env, systemPrompt, history, userMessage) {
+  const apiKey = env?.GROQ_API_KEY;
+  if (!apiKey) return { skip: true };
+  const messages = [{ role: 'system', content: systemPrompt }];
+  for (const turn of history) {
+    if (!turn?.text) continue;
+    messages.push({
+      role: turn.role === 'assistant' ? 'assistant' : 'user',
+      content: String(turn.text).slice(0, 220),
+    });
+  }
+  messages.push({ role: 'user', content: userMessage });
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3200);
+  try {
+    const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages,
+        temperature: 0.65,
+        max_tokens: 160,
+        response_format: { type: 'json_object' },
+      }),
+    });
+    clearTimeout(timer);
+    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true };
+    if (!resp.ok) return { failed: true };
+    const data = await resp.json().catch(() => null);
+    const text = data?.choices?.[0]?.message?.content || '';
+    const parsed = parseAiJsonReply(text);
+    return parsed ? { ok: true, ...parsed } : { failed: true };
+  } catch {
+    clearTimeout(timer);
+    return { rateLimited: true };
+  }
+}
+
+async function callWorkersAiProvider(env, systemPrompt, history, userMessage) {
+  if (!env?.AI || typeof env.AI.run !== 'function') return { skip: true };
+  const messages = [{ role: 'system', content: systemPrompt }];
+  for (const turn of history) {
+    if (!turn?.text) continue;
+    messages.push({
+      role: turn.role === 'assistant' ? 'assistant' : 'user',
+      content: String(turn.text).slice(0, 220),
+    });
+  }
+  messages.push({ role: 'user', content: userMessage });
+
+  try {
+    const out = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+      messages,
+      max_tokens: 160,
+      temperature: 0.65,
+    });
+    const text = out?.response || '';
+    const parsed = parseAiJsonReply(text);
+    return parsed ? { ok: true, ...parsed } : { failed: true };
+  } catch {
+    return { rateLimited: true };
+  }
+}
+
+async function handleAiNpcRequest(request, env, origin) {
+  if (request.method !== 'POST') {
+    return Response.json({ ok: false, error: 'method_not_allowed' }, { status: 405, headers: corsHeaders(origin) });
+  }
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ ok: false, error: 'invalid_json' }, { status: 400, headers: corsHeaders(origin) });
+  }
+
+  const npcId = AI_NPC_SYSTEM_PERSONAS[body?.npcId] ? body.npcId : 'mario';
+  const userMessage = String(body?.userMessage || '').trim().slice(0, 200);
+  if (!userMessage) {
+    return Response.json({ ok: false, error: 'empty_message' }, { status: 400, headers: corsHeaders(origin) });
+  }
+
+  const history = Array.isArray(body?.history) ? body.history.slice(-6) : [];
+  const systemPrompt = buildNpcSystemPrompt(npcId, body?.studentGrade, body?.unitWords);
+  const now = Date.now();
+
+  const providers = [
+    ['gemini', callGeminiProvider],
+    ['groq', callGroqProvider],
+    ['workers_ai', callWorkersAiProvider],
+  ];
+
+  for (const [name, fn] of providers) {
+    if (now < (AI_PROVIDER_COOLDOWN_UNTIL[name] || 0)) continue;
+    const res = await fn(env, systemPrompt, history, userMessage);
+    if (res?.ok) {
+      return Response.json(
+        { ok: true, npcId, replyEn: res.replyEn, replyZh: res.replyZh || '', provider: name },
+        { headers: corsHeaders(origin) }
+      );
+    }
+    if (res?.rateLimited) {
+      AI_PROVIDER_COOLDOWN_UNTIL[name] = Date.now() + AI_COOLDOWN_MS;
+    }
+  }
+
+  const persona = AI_NPC_SYSTEM_PERSONAS[npcId];
+  return Response.json(
+    { ok: true, npcId, replyEn: persona.fallbackEn, replyZh: persona.fallbackZh, provider: 'fallback' },
+    { headers: corsHeaders(origin) }
+  );
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -602,6 +881,10 @@ export default {
 
     if (url.pathname === '/health') {
       return Response.json({ ok: true, service: 'wutai-town-do' }, { headers: corsHeaders(origin) });
+    }
+
+    if (url.pathname === '/api/ai-npc') {
+      return handleAiNpcRequest(request, env, origin);
     }
 
     if (

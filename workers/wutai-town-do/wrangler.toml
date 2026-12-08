@@ -14,3 +14,7 @@ bindings = [
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["WutaiTownRoom"]
+
+[ai]
+binding = "AI"
+
