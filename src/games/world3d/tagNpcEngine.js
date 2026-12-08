@@ -329,12 +329,36 @@ export class TagNpcController {
         isGhost && tagState?.ghostActiveSince > 0
           ? Math.max(0, (now - tagState.ghostActiveSince) / 1000)
           : 0;
-      const mult = computeTagSpeedMultiplier({
-        isTeacher: false,
-        isGhost,
-        ghostActiveSec,
-        hasSpeedBoost: npc.tagSpeedBoost
-      });
+      let mult;
+      if (isGhost) {
+        mult = computeTagSpeedMultiplier({
+          isTeacher: false,
+          isGhost: true,
+          ghostActiveSec,
+          hasSpeedBoost: npc.tagSpeedBoost
+        });
+      } else {
+        const realCount = realList.length;
+        const [minMult, maxMult] = realCount >= 6
+          ? [1.0, 1.3]
+          : realCount >= 4
+          ? [1.0, 1.1]
+          : [0.9, 1.05];
+        const ghostSameSceneForSpeed = ghostParticipant && ghostParticipant.id !== npc.id && (ghostParticipant.sceneId || 'wutai') === (npc.sceneId || 'wutai');
+        const dGhostForSpeed = ghostSameSceneForSpeed
+          ? Math.hypot(ghostParticipant.x - npc.x, ghostParticipant.z - npc.z)
+          : 999;
+        const crowdNearby = realRunners.filter(
+          (rp) => rp && (rp.sceneId || 'wutai') === (npc.sceneId || 'wutai') && Math.hypot(rp.x - npc.x, rp.z - npc.z) < 4.5
+        ).length;
+        const wave = 0.5 + 0.5 * Math.sin(now / 2600 + (brain.escapeTurnDir || 1));
+        let blend = wave * 0.55;
+        if (dGhostForSpeed < 11) blend += ((11 - dGhostForSpeed) / 11) * 0.45;
+        if (crowdNearby >= 2) blend += 0.25;
+        if (npc.tagSpeedBoost) blend += 0.15;
+        blend = Math.max(0, Math.min(1, blend));
+        mult = Number((minMult + (maxMult - minMult) * blend).toFixed(3));
+      }
       const isNpcIndoor = Boolean(INDOOR_DOORS[npc.sceneId]);
       const speed = (isNpcIndoor ? 5.0 : 7.0) * mult;
 

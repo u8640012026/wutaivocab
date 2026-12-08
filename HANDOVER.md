@@ -128,6 +128,7 @@
      - 同步更新 `workers/wutai-town-do/src/index.js` 之 `TAG_ALLOWED_SCENES`（補入 `wutai_station_indoor` 與 `wutai_cinema_indoor`）與 `VALID_INDOOR_SCENES` 通用校驗。*(Worker 修改待部署 `wrangler deploy`)*
   3. **鬼抓人 NPC 智能防設計／防圍堵升級 (`tagNpcEngine.js`)**：
      - 新增 **12 方向逃跑評分 (`pickSmartEscapeDirection`)**：綜合計算「離鬼距離、世界邊界避讓 (`MAX_OUTDOOR_R - 4.5`)、建築碰撞圓避讓、防其他跑者夾擊、近距離 (`< 5.5m`) 側切假動作 (`lateral juke`) 與行進慣性」，徹底避免 NPC 自己衝進牆角或被學生直線逼死。
+     - **依在線真人人數動態調整 NPC 逃跑速度**：`1–3` 人 `0.90–1.05x`、`4–5` 人 `1.00–1.10x`、`6+` 人 `1.00–1.30x`（依鬼逼近與群聚壓力平滑變動）；NPC 當鬼仍維持對齊學生 `1.08–1.50x`。
      - 偽裝靜止警覺距離由 `6.5m` 提升至 `10.5m`，且若任意玩家刻意貼身蹲守 `< 2.8m` 達 `1.2s` 立即解除偽裝轉移；`INDOOR_DOORS` 同步納入 `wutai_station_indoor` 與 `wutai_cinema_indoor`。
   4. **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`（33.40s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。*(待續：百步蛇集會所 `plaza`、飛鼠公園 `park` 大型生態園區＋環湖步道＋兒童遊樂區)*
 
