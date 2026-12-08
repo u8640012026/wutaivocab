@@ -302,7 +302,7 @@ export const SwipeCardGame = ({
     setMaxStreak(0);
     setTotalSwiped(0);
     setCorrectCount(0);
-    setTimeLeft(TOTAL_GAME_TIME);
+    setTimeLeft(settings?.dailyAdventureQuick ? 18 : TOTAL_GAME_TIME);
     setIsTimerRunning(true);
     setIsTimerFrozen(false);
     setActiveEffect(null);

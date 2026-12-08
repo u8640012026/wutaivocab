@@ -58,7 +58,11 @@ export const HonorSubmissionCard = ({
   useEffect(() => {
     if (dailyTaskTriggeredRef.current) return;
     const task = activeDailyAdventure?.task;
-    if (!task || task.targetView !== actualMode) return;
+    if (!task || !actualMode) return;
+    const tv = String(task.targetView || '');
+    const am = String(actualMode || '');
+    const isModeMatch = am === tv || am.startsWith(`${tv}-`);
+    if (!isModeMatch) return;
     dailyTaskTriggeredRef.current = true;
 
     const elapsedFromSession = activeDailyAdventure.startedAt

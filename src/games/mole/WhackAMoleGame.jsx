@@ -643,8 +643,9 @@ export const WhackAMoleGame = ({
     setMaxCombo(0);
     setLives(3);
     livesRef.current = 3;
-    setTimeLeft(60);
-    timeLeftRef.current = 60;
+    const initialSec = settings?.dailyAdventureQuick ? 20 : 60;
+    setTimeLeft(initialSec);
+    timeLeftRef.current = initialSec;
     setRoundIndex(0);
     setHoles(Array(9).fill(null));
     initQueues();

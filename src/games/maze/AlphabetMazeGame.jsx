@@ -18,7 +18,7 @@ import {
 const ALPHABET_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const ALPHABET_LOWER = 'abcdefghijklmnopqrstuvwxyz'.split('');
 
-export const AlphabetMazeGame = ({ onBack, qualifyingBook }) => {
+export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
   const { t, lang } = useI18n();
 
   // ── 遊戲模式狀態 ──
@@ -109,12 +109,15 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook }) => {
     }
 
     if (tier === 'standard') {
+      if (settings?.dailyAdventureQuick) {
+        return { sequence: alphabet.slice(0, 6), gridRows: 6, gridCols: 6 };
+      }
       return { sequence: alphabet, gridRows: 8, gridCols: 8 };
     }
 
     // 挑戰級：固定 10x10 網格
     return { sequence: alphabet, gridRows: 10, gridCols: 10 };
-  }, [tier, isLowercase, startChar, endChar]);
+  }, [tier, isLowercase, startChar, endChar, settings?.dailyAdventureQuick]);
 
   // ── 初始化或重新生成迷宮 ──
   const startNewMaze = useCallback(() => {
@@ -170,6 +173,10 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook }) => {
       const rec = getRecommendedGridSize(seq.length);
       r = rec.rows;
       c = rec.cols;
+    } else if (selectedTier === 'standard' && settings?.dailyAdventureQuick) {
+      seq = alphabet.slice(0, 6);
+      r = 6;
+      c = 6;
     } else if (selectedTier === 'challenge') {
       r = 10;
       c = 10;

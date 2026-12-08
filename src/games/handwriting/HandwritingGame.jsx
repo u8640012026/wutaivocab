@@ -121,7 +121,7 @@ export const HandwritingGame = ({
         }
         return letter;
       });
-      list = alphabetChars.slice(0, 10).map((char, i) => ({
+      list = alphabetChars.slice(0, settings?.dailyAdventureQuick ? 3 : 10).map((char, i) => ({
         id: `char_${char}_${i}`,
         type: 'letter',
         targetChar: char,
@@ -151,7 +151,7 @@ export const HandwritingGame = ({
         filtered = words;
       }
       const pool = filtered.filter(w => w.en && /^[a-zA-Z]+$/.test(w.en.trim()));
-      const shuffled = [...pool].sort(() => 0.5 - Math.random()).slice(0, 8);
+      const shuffled = [...pool].sort(() => 0.5 - Math.random()).slice(0, settings?.dailyAdventureQuick ? 3 : 8);
       list = (shuffled.length > 0 ? shuffled : [
         { id: 'sample_apple', en: 'apple', zh: '蘋果' },
         { id: 'sample_cat', en: 'cat', zh: '貓' },

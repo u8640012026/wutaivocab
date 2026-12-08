@@ -470,10 +470,21 @@ export function App() {
     if (view !== 'town-3d') {
       setTown3dInitialScene('wutai');
     }
-    if (view === 'portal' || view === 'phonics' || view === 'teaching') {
-      setReturnToTeaching(false);
-      setTeachingReturnContext(null);
-      setSettings((prev) => (prev.forceWordMode ? { ...prev, forceWordMode: false } : prev));
+    if (view === 'portal' || view === 'lobby' || view === 'phonics' || view === 'teaching') {
+      if (view !== 'lobby') {
+        setReturnToTeaching(false);
+        setTeachingReturnContext(null);
+      }
+      setSettings((prev) => {
+        if (!prev.forceWordMode && !prev.dailyAdventureQuick) return prev;
+        return {
+          ...prev,
+          ...(view !== 'lobby' ? { forceWordMode: false } : {}),
+          dailyAdventureQuick: false,
+          dailyAdventureTaskId: null,
+          ...(prev.dailyAdventureQuick ? { count: 10 } : {})
+        };
+      });
     }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -646,6 +657,7 @@ export function App() {
         selectedUnits: nextSelectedUnits,
         alphaMode: scope.alphaMode || prev?.alphaMode || 'mixed',
         alphaGrade: scope.alphaGrade || prev?.alphaGrade || 1,
+        count: 3,
         questionCount: 3,
         dailyAdventureTaskId: task.id,
         dailyAdventureQuick: true
@@ -871,6 +883,7 @@ export function App() {
 
           {currentView === 'maze' && (
             <AlphabetMazeGame
+              settings={settings}
               qualifyingBook={qualifyingBook}
               onBack={() => handleNavigate('lobby')}
             />

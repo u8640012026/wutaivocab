@@ -276,14 +276,15 @@ export const MemoryGameSingle = ({
 
   // 初始化牌組 (方案A：9組中英單字 18張 + 2張單人專屬功能神卡 = 20張 4x5 網格)
   const handleStart = () => {
+    const pairCount = settings?.dailyAdventureQuick ? 4 : 9;
     let pool = words.filter(w => (settings?.selectedUnits || []).includes(`${w.book}-${w.lesson}`));
-    if (pool.length < 9) pool = words;
-    const selected = [...pool].sort(() => 0.5 - Math.random()).slice(0, 9);
+    if (pool.length < pairCount) pool = words;
+    const selected = [...pool].sort(() => 0.5 - Math.random()).slice(0, pairCount);
     selectedWordsRef.current = selected;
     const cardList = [];
     if (isAlphabetMode) {
-      // 字母模式：抽 9 組英文字母大小寫配對 (A ↔ a)
-      const selectedRoots = SHUFFLE(UPPERCASE_ALPHABET).slice(0, 9);
+      // 字母模式：抽英文字母大小寫配對 (A ↔ a)
+      const selectedRoots = SHUFFLE(UPPERCASE_ALPHABET).slice(0, pairCount);
       selectedRoots.forEach((upper) => {
         const matchKey = `pair_${upper}`;
         cardList.push({

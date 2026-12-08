@@ -313,7 +313,7 @@ export const SentenceBuilderGame = ({
       selectedUnits: units,
       qualifyingBook,
       level: targetLevel,
-      count: 10,
+      count: settings?.dailyAdventureQuick ? 3 : 10,
       alphaMode: targetAlphaMode,
       alphaGrade: targetAlphaGrade
     });
