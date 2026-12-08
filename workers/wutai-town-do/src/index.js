@@ -708,7 +708,7 @@ function parseAiJsonReply(rawText) {
 
 async function callGeminiProvider(env, systemPrompt, history, userMessage) {
   const apiKey = env?.GEMINI_API_KEY;
-  if (!apiKey) return { skip: true };
+  if (!apiKey) return { skip: true, reason: 'no_key' };
   const contents = [];
   for (const turn of history) {
     if (!turn?.text) continue;
@@ -720,7 +720,7 @@ async function callGeminiProvider(env, systemPrompt, history, userMessage) {
   contents.push({ role: 'user', parts: [{ text: userMessage }] });
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 3200);
+  const timer = setTimeout(() => ctrl.abort(), 6000);
   try {
     const resp = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -733,28 +733,29 @@ async function callGeminiProvider(env, systemPrompt, history, userMessage) {
           contents,
           generationConfig: {
             temperature: 0.65,
-            maxOutputTokens: 160,
+            maxOutputTokens: 300,
             responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
       }
     );
     clearTimeout(timer);
-    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true };
-    if (!resp.ok) return { failed: true };
+    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
+    if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
     const data = await resp.json().catch(() => null);
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true };
-  } catch {
+    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
+  } catch (err) {
     clearTimeout(timer);
-    return { rateLimited: true };
+    return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
   }
 }
 
 async function callGroqProvider(env, systemPrompt, history, userMessage) {
   const apiKey = env?.GROQ_API_KEY;
-  if (!apiKey) return { skip: true };
+  if (!apiKey) return { skip: true, reason: 'no_key' };
   const messages = [{ role: 'system', content: systemPrompt }];
   for (const turn of history) {
     if (!turn?.text) continue;
@@ -766,7 +767,7 @@ async function callGroqProvider(env, systemPrompt, history, userMessage) {
   messages.push({ role: 'user', content: userMessage });
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 3200);
+  const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
     const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -779,25 +780,25 @@ async function callGroqProvider(env, systemPrompt, history, userMessage) {
         model: 'llama-3.3-70b-versatile',
         messages,
         temperature: 0.65,
-        max_tokens: 160,
+        max_tokens: 250,
         response_format: { type: 'json_object' },
       }),
     });
     clearTimeout(timer);
-    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true };
-    if (!resp.ok) return { failed: true };
+    if (resp.status === 429 || resp.status >= 500) return { rateLimited: true, reason: `http_${resp.status}` };
+    if (!resp.ok) return { failed: true, reason: `http_${resp.status}` };
     const data = await resp.json().catch(() => null);
     const text = data?.choices?.[0]?.message?.content || '';
     const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true };
-  } catch {
+    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
+  } catch (err) {
     clearTimeout(timer);
-    return { rateLimited: true };
+    return { rateLimited: true, reason: `err_${err?.name || 'fetch'}` };
   }
 }
 
 async function callWorkersAiProvider(env, systemPrompt, history, userMessage) {
-  if (!env?.AI || typeof env.AI.run !== 'function') return { skip: true };
+  if (!env?.AI || typeof env.AI.run !== 'function') return { skip: true, reason: 'no_binding' };
   const messages = [{ role: 'system', content: systemPrompt }];
   for (const turn of history) {
     if (!turn?.text) continue;
@@ -811,14 +812,14 @@ async function callWorkersAiProvider(env, systemPrompt, history, userMessage) {
   try {
     const out = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
       messages,
-      max_tokens: 160,
+      max_tokens: 250,
       temperature: 0.65,
     });
     const text = out?.response || '';
     const parsed = parseAiJsonReply(text);
-    return parsed ? { ok: true, ...parsed } : { failed: true };
-  } catch {
-    return { rateLimited: true };
+    return parsed ? { ok: true, ...parsed } : { failed: true, reason: 'empty_parse' };
+  } catch (err) {
+    return { rateLimited: true, reason: `err_${String(err?.message || err).slice(0, 60)}` };
   }
 }
 
@@ -842,6 +843,7 @@ async function handleAiNpcRequest(request, env, origin) {
   const history = Array.isArray(body?.history) ? body.history.slice(-6) : [];
   const systemPrompt = buildNpcSystemPrompt(npcId, body?.studentGrade, body?.unitWords);
   const now = Date.now();
+  const reasons = {};
 
   const providers = [
     ['gemini', callGeminiProvider],
@@ -850,14 +852,18 @@ async function handleAiNpcRequest(request, env, origin) {
   ];
 
   for (const [name, fn] of providers) {
-    if (now < (AI_PROVIDER_COOLDOWN_UNTIL[name] || 0)) continue;
+    if (now < (AI_PROVIDER_COOLDOWN_UNTIL[name] || 0)) {
+      reasons[name] = 'cooldown';
+      continue;
+    }
     const res = await fn(env, systemPrompt, history, userMessage);
     if (res?.ok) {
       return Response.json(
-        { ok: true, npcId, replyEn: res.replyEn, replyZh: res.replyZh || '', provider: name },
+        { ok: true, npcId, replyEn: res.replyEn, replyZh: res.replyZh || '', provider: name, ...(body?.debug ? { reasons } : {}) },
         { headers: corsHeaders(origin) }
       );
     }
+    reasons[name] = res?.reason || 'failed';
     if (res?.rateLimited) {
       AI_PROVIDER_COOLDOWN_UNTIL[name] = Date.now() + AI_COOLDOWN_MS;
     }
@@ -865,7 +871,7 @@ async function handleAiNpcRequest(request, env, origin) {
 
   const persona = AI_NPC_SYSTEM_PERSONAS[npcId];
   return Response.json(
-    { ok: true, npcId, replyEn: persona.fallbackEn, replyZh: persona.fallbackZh, provider: 'fallback' },
+    { ok: true, npcId, replyEn: persona.fallbackEn, replyZh: persona.fallbackZh, provider: 'fallback', ...(body?.debug ? { reasons } : {}) },
     { headers: corsHeaders(origin) }
   );
 }
