@@ -80,8 +80,9 @@
 
 ## 三、 全站現行架構與各館規格 (`src/App.jsx`)
 
-### 入口首頁 (`src/components/Portal.jsx`) 七大主館
+### 入口首頁 (`src/components/Portal.jsx`) 七大主館 ＋ 今日冒險任務
 依序為：**1. 霧臺小鎮 RPG** (`town`) → **2. 英語單字冒險館** (`lobby`) → **3. 雙語聽說探險館** (`langlab`) → **4. 霧臺英語檢定館** (`mcq-exam`) → **5. 自然發音探索館** (`phonics`) → **6. ClassQnA 互動教室** (`classqna.pages.dev`) → **7. 自編英語電子教科書** (`textbook`)。
+- **今日冒險任務 (`src/utils/dailyAdventureHelper.js` / `DailyAdventureBanner.jsx` / `DailyAdventureModal.jsx` / `DailyAdventureFloatingPill.jsx` / `DailyAdventureGuideOverlay.jsx`)**：全站跨館導覽與金幣獎勵系統（與校長室小鎮探索委託徹底分流），依年級自動帶入範圍直達縮短體驗版，推廣期測驗題數集中控管於 `DAILY_QUICK_QUIZ_COUNT = 1`，教師 `980000`/`980001` 登入首頁可開全 18 項測試清單。
 
 | 館別 / 模組 | 關鍵原始碼 | 現行核心規範與設計要點 |
 | :--- | :--- | :--- |
