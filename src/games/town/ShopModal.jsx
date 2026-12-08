@@ -75,18 +75,34 @@ export const ShopModal = ({
       setIsBuying(true);
       try {
         let confirmed = true;
+        let rejectReason = '';
         if (onPurchaseSuccess) {
           const ack = await onPurchaseSuccess(item, { usedQuestAllowance: true });
           if (ack && ack.ok === false) {
             confirmed = false;
+            rejectReason = String(ack.reason || '');
           }
         }
         if (!confirmed) {
           soundEngine.wrong();
+          const reasonMapZh = {
+            must_be_at_shop: '請進入對應商店或站於商店旁完成購買！',
+            allowance_already_used: '本輪任務臨時代金已使用或已買過囉！',
+            quest_expired: '本輪限時任務已結束！',
+            quest_mismatch: '任務場次已更換，請重新查看最新任務！',
+            reconnecting: '3D 連線重連中，請稍候幾秒再試！'
+          };
+          const reasonMapEn = {
+            must_be_at_shop: 'Please enter or stand near the target shop to complete purchase!',
+            allowance_already_used: 'Allowance already used for this quest!',
+            quest_expired: 'This 5-minute quest has expired!',
+            quest_mismatch: 'Quest changed; please check the latest quest!',
+            reconnecting: 'Reconnecting to 3D Town, please retry in a moment!'
+          };
           setErrorToast(
             isZh
-              ? '任務臨時代金尚未獲伺服器確認（請確認站於商店旁或連線穩定）'
-              : 'Quest allowance confirmation failed; stand near shop or retry.'
+              ? (reasonMapZh[rejectReason] || '任務臨時代金尚未獲伺服器確認（請確認站於商店旁或連線穩定）')
+              : (reasonMapEn[rejectReason] || 'Quest allowance confirmation failed; stand near shop or retry.')
           );
           setTimeout(() => setErrorToast(null), 3500);
           return;

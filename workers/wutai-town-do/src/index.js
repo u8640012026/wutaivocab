@@ -91,53 +91,38 @@ async function verifySupabaseTeacherRpcToken(env, rpcToken) {
 // Mirrors src/games/world3d/worlds/wutaiWorld.js & classQuestsCatalog.js
 const SHOP_ZONES = {
   "supermarket": {
-    "coords": [
-      11.6,
-      -17.8
-    ],
-    "radius": 3.6
+    "coords": [11.6, -17.8],
+    "radius": 3.6,
+    "indoorSceneId": "wutai_supermarket_indoor"
   },
   "bookstore": {
-    "coords": [
-      -10.8,
-      -18.8
-    ],
-    "radius": 3.5
+    "coords": [-10.8, -18.8],
+    "radius": 3.5,
+    "indoorSceneId": "wutai_bookstore_indoor"
   },
   "clinic": {
-    "coords": [
-      11.5,
-      10.2
-    ],
-    "radius": 3.5
+    "coords": [11.5, 10.2],
+    "radius": 3.5,
+    "indoorSceneId": "wutai_clinic_indoor"
   },
   "station": {
-    "coords": [
-      -20.4,
-      2
-    ],
-    "radius": 3.6
+    "coords": [-20.4, 2],
+    "radius": 3.6,
+    "indoorSceneId": "wutai_station_indoor"
   },
   "plaza": {
-    "coords": [
-      -19.4,
-      -12
-    ],
+    "coords": [-19.4, -12],
     "radius": 3.6
   },
   "cinema": {
-    "coords": [
-      20.2,
-      14.5
-    ],
-    "radius": 3.8
+    "coords": [20.2, 14.5],
+    "radius": 3.8,
+    "indoorSceneId": "wutai_cinema_indoor"
   },
   "park": {
-    "coords": [
-      19.2,
-      -4
-    ],
-    "radius": 3.8
+    "coords": [19.2, -4],
+    "radius": 3.8,
+    "indoorSceneId": "wutai_park_indoor"
   }
 };
 
@@ -3118,7 +3103,9 @@ export class WutaiTownRoom extends DurableObject {
       const paymentMethod = msg.paymentMethod === 'allowance' ? 'allowance' : 'coins';
       const zone = SHOP_ZONES[activeQuest.targetShopId] || SHOP_ZONES.supermarket;
       const distToShop = Math.hypot(att.x - zone.coords[0], att.z - zone.coords[1]);
-      if (att.sceneId !== 'wutai' || distToShop > zone.radius + 2.2) {
+      const isAtOutdoorShop = att.sceneId === 'wutai' && distToShop <= zone.radius + 2.2;
+      const isAtMatchingIndoorShop = Boolean(zone.indoorSceneId && att.sceneId === zone.indoorSceneId);
+      if (!isAtOutdoorShop && !isAtMatchingIndoorShop) {
         ws.serializeAttachment(att);
         ws.send(JSON.stringify({ type: 'action_rejected', reason: 'must_be_at_shop' }));
         return;

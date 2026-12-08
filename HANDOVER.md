@@ -134,6 +134,7 @@
      - **依在線真人人數動態調整 NPC 逃跑速度**：`1–3` 人 `0.90–1.05x`、`4–5` 人 `1.00–1.10x`、`6+` 人 `1.00–1.30x`（依鬼逼近與群聚壓力平滑變動）；NPC 當鬼仍維持對齊學生 `1.08–1.50x`。
      - 偽裝靜止警覺距離由 `6.5m` 提升至 `10.5m`，且若任意玩家刻意貼身蹲守 `< 2.8m` 達 `1.2s` 立即解除偽裝轉移；`INDOOR_DOORS` 同步納入 `wutai_station_indoor` 與 `wutai_cinema_indoor`。
      - **飛鼠公園 / 診所 / 客運站 3D 渲染契約與視角修復**：補齊三個新場景 `principal` 之 `{ cfg, group, mesh, ring, stationary: true }`、`createStylizedCharacter({...})` 物件傳參、`customers` `{ group, baseY }` 結構、`seatId` 互動鍵、`updateAnimation` 命名、公園 `envRefs.foliageMats` 物件賦值及診所／車站／公園進場攝影機距離與面向（`spawnYaw: -Math.PI / 2` 東向全景俯瞰），並加上 `World3DCanvas.jsx` 渲染迴圈防禦檢查，徹底消除進場全黑畫面。
+     - **課堂任務室內商店購買修復（`workers/wutai-town-do/src/index.js` / `ShopModal.jsx`）**：`SHOP_ZONES` 補上各店對應 `indoorSceneId`（超市、書局、診所、客運站、影城、公園），修復先前 `quest_bought_item` 僅認室外 `att.sceneId === 'wutai'` 導致學生走進黑熊超市等 3D 室內無法使用代金／金幣完成購買之問題；並於 `ShopModal` 直接顯示明確雙語失敗原因。*(Worker 修改需於本機執行 `wrangler deploy` 部署上線)*
      - **驗證完成**：通過 `node --check workers/wutai-town-do/src/index.js`、`npm run lint`（0 errors）、`npm run build`、6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）與無頭 Chrome 實測診所／客運站／公園進場渲染零報錯。*(待續：百步蛇集會所 `plaza`)*
 
 - **2026-12-08 霧臺小鎮 2D／3D 共用「10 位 NPC 雙語 AI 聊天系統 ＋ 3 棒接力閘道（`/api/ai-npc`，Worker `635e95e3-73a4-45b1-9430-3db834d2b240`）」上線**：
