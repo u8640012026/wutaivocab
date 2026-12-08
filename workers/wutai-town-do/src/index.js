@@ -689,8 +689,17 @@ function buildNpcSystemPrompt(npcId, studentGrade, unitWords) {
 }
 
 function parseAiJsonReply(rawText) {
+  if (rawText && typeof rawText === 'object') {
+    if (typeof rawText.replyEn === 'string' && rawText.replyEn.trim()) {
+      return {
+        replyEn: rawText.replyEn.trim().slice(0, 260),
+        replyZh: typeof rawText.replyZh === 'string' ? rawText.replyZh.trim().slice(0, 260) : '',
+      };
+    }
+    rawText = JSON.stringify(rawText);
+  }
   const txt = String(rawText || '').trim();
-  if (!txt) return null;
+  if (!txt || txt === '[object Object]') return null;
   const jsonMatch = txt.match(/\{[\s\S]*\}/);
   if (jsonMatch) {
     try {
