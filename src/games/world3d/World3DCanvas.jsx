@@ -207,6 +207,9 @@ export const World3DCanvas = ({
     st.nearestId = null;
     st.nearestSeat = null;
     st.seatedSeat = null;
+    lastLabelSigRef.current = '';
+    lastNearestSigRef.current = '';
+    setProjectedLabels([]);
     setNearestAction(null);
     propsRef.current.onSeatChange?.(null);
   }, [worldManifest, spawnOverride]);
@@ -505,6 +508,9 @@ export const World3DCanvas = ({
       boxColliders.push(...indoorCtx.boxColliders);
       if (worldManifest.isOutdoorPark) {
         applySeasonTheme(envRefs, seasonRef.current, isDarkRef.current);
+        if (scene.fog && isDarkRef.current) {
+          scene.fog.density = 0.0045;
+        }
         seasonalParticlesRef.current = createSeasonalParticles3D(scene, seasonRef.current, isTouchDevice);
       }
     } else if (worldManifest.sceneType === 'glb_landmark') {
@@ -983,8 +989,15 @@ export const World3DCanvas = ({
     let labelFrameCounter = 0;
     const camTargetPos = new THREE.Vector3();
     const camLookAtPos = new THREE.Vector3();
-    const currentCamPos = new THREE.Vector3(playerStateRef.current.x, 5, playerStateRef.current.z + 7);
-    const currentLookAt = new THREE.Vector3(playerStateRef.current.x, 1.4, playerStateRef.current.z);
+    const initSt = playerStateRef.current;
+    const initHoriz = Math.cos(initSt.camPitch) * initSt.camDistance;
+    const initVert = Math.sin(initSt.camPitch) * initSt.camDistance + 1.5;
+    const currentCamPos = new THREE.Vector3(
+      initSt.x + Math.sin(initSt.camYaw) * initHoriz,
+      initVert,
+      initSt.z + Math.cos(initSt.camYaw) * initHoriz
+    );
+    const currentLookAt = new THREE.Vector3(initSt.x, 1.35, initSt.z);
     const projVec = new THREE.Vector3();
     let smoothGroundY = 0;
 
@@ -1338,13 +1351,17 @@ export const World3DCanvas = ({
             }
           }
 
-          p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
+          if (p.ring?.material) {
+            p.ring.material.opacity = insidePrincipal ? 0.9 : 0.45 + Math.sin(tSec * 3) * 0.12;
+          }
         }
 
-        // Gentle idle breathing for indoor bookstore customers
+        // Gentle idle breathing for indoor customers
         if (Array.isArray(indoorCtx.customers)) {
           indoorCtx.customers.forEach((cust) => {
-            cust.group.position.y = cust.baseY + Math.sin(tSec * 1.8 + cust.phase) * 0.025;
+            if (cust?.group) {
+              cust.group.position.y = (cust.baseY ?? 0) + Math.sin(tSec * 1.8 + (cust.phase ?? 0)) * 0.025;
+            }
           });
         }
 

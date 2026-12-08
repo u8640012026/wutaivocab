@@ -18,8 +18,10 @@ export const WUTAI_CLINIC_INDOOR = {
   titleZh: '貓頭鷹診所',
   titleEn: 'Owl Health Clinic',
   roomSize: { width: 16, depth: 14, height: 4.6 },
-  spawnPoint: [0, 5.1],
-  spawnYaw: Math.PI,
+  spawnPoint: [0, 3.6],
+  spawnYaw: 0,
+  defaultCamDistance: 5.0,
+  defaultCamPitch: 0.32,
   exitDoor: {
     position: [0, 6.45],
     triggerRadius: 1.7,

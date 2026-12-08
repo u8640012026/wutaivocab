@@ -20,8 +20,10 @@ export const WUTAI_STATION_INDOOR = {
   titleZh: '霧臺客運站',
   titleEn: 'Wutai Bus Station',
   roomSize: { width: 18, depth: 14, height: 5.0 },
-  spawnPoint: [0, 5.1],
-  spawnYaw: Math.PI,
+  spawnPoint: [0, 3.8],
+  spawnYaw: 0,
+  defaultCamDistance: 5.4,
+  defaultCamPitch: 0.32,
   exitDoor: {
     position: [0, 6.45],
     triggerRadius: 1.75,

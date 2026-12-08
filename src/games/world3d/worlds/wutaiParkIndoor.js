@@ -21,9 +21,9 @@ export const WUTAI_PARK_INDOOR = {
   titleEn: 'Flying Squirrel Park',
   roomSize: { width: 44, depth: 44, height: 14 },
   spawnPoint: [-18.2, 0],
-  spawnYaw: Math.PI / 2,
-  defaultCamDistance: 15.5,
-  defaultCamPitch: 0.44,
+  spawnYaw: -Math.PI / 2,
+  defaultCamDistance: 14.0,
+  defaultCamPitch: 0.46,
   exitDoor: {
     position: [-20.5, 0],
     triggerRadius: 2.1,

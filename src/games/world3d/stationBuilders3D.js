@@ -81,13 +81,13 @@ export function buildStationInterior(manifest, envRefs, isDark) {
   const halfW = rw / 2;
   const halfD = rd / 2;
 
-  // Warm transit hall lights
-  const lightA = new THREE.PointLight(0xfff1dc, isDark ? 2.8 : 1.4, 26, 1.1);
+  // Warm transit hall lights (always bright indoors)
+  const indoorFill = new THREE.AmbientLight(0xfff7ed, isDark ? 0.7 : 0.42);
+  const lightA = new THREE.PointLight(0xfff1dc, isDark ? 2.5 : 1.35, 28, 1.0);
   lightA.position.set(-3.5, rh - 0.6, -1.5);
-  const lightB = new THREE.PointLight(0xfff1dc, isDark ? 2.7 : 1.35, 26, 1.1);
+  const lightB = new THREE.PointLight(0xfff1dc, isDark ? 2.4 : 1.3, 28, 1.0);
   lightB.position.set(4.0, rh - 0.6, 1.5);
-  group.add(lightA, lightB);
-  envRefs.lampLights.push(lightA, lightB);
+  group.add(indoorFill, lightA, lightB);
 
   // 1. Terrazzo Station Floor + Yellow Tactile Platform Strip
   const floorGeo = new THREE.PlaneGeometry(rw, rd);
@@ -154,30 +154,26 @@ export function buildStationInterior(manifest, envRefs, isDark) {
   timetable.position.set(0.6, 2.35, -halfD + 0.05);
   group.add(timetable);
 
-  // 3. Exit Door (South Center)
+  // 3. Exit Door Archway & Mat (South Center — keeps 3rd-person camera view clear)
   const ex = manifest.exitDoor;
   const doorGroup = new THREE.Group();
-  const doorFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 2.9, 0.18),
-    new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.6 })
-  );
-  doorFrame.position.set(0, 1.45, 0);
-  const doorGlass = new THREE.Mesh(
-    new THREE.BoxGeometry(2.0, 2.6, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0xffedd5, emissive: 0xfb923c, emissiveIntensity: 0.25, roughness: 0.25 })
-  );
-  doorGlass.position.set(0, 1.4, 0);
-  doorGlass.userData = { actionType: 'exit_indoor' };
-  interactiveMeshes.push(doorGlass);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
+  [-1.2, 1.2].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.7, 0.18), postMat);
+    post.position.set(px, 1.35, 0);
+    doorGroup.add(post);
+  });
+  const doorHeader = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.26, 0.2), postMat);
+  doorHeader.position.set(0, 2.8, 0);
   const exitMat = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.6, 1.15),
-    new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.88 })
+    new THREE.PlaneGeometry(2.5, 1.25),
+    new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.88, side: THREE.DoubleSide })
   );
   exitMat.rotation.x = -Math.PI / 2;
-  exitMat.position.set(0, 0.025, -0.7);
+  exitMat.position.set(0, 0.025, -0.45);
   exitMat.userData = { actionType: 'exit_indoor' };
   interactiveMeshes.push(exitMat);
-  doorGroup.add(doorFrame, doorGlass, exitMat);
+  doorGroup.add(doorHeader, exitMat);
   doorGroup.position.set(ex.position[0], 0, ex.position[1] + 0.35);
   group.add(doorGroup);
 
@@ -197,15 +193,33 @@ export function buildStationInterior(manifest, envRefs, isDark) {
   );
 
   const npcCfg = manifest.counterNpc;
-  const eagleMesh = createStylizedCharacter(npcCfg.bodyColor, npcCfg.headColor, npcCfg.accentColor);
-  eagleMesh.position.set(npcCfg.startPosition[0], 0, npcCfg.startPosition[1]);
+  const principalGroup = new THREE.Group();
+  principalGroup.position.set(npcCfg.startPosition[0], 0, npcCfg.startPosition[1]);
+
+  const pRingGeo = new THREE.RingGeometry(npcCfg.triggerRadius - 0.22, npcCfg.triggerRadius, 32);
+  pRingGeo.rotateX(-Math.PI / 2);
+  const pRing = new THREE.Mesh(
+    pRingGeo,
+    new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+  );
+  pRing.position.y = 0.06;
+  principalGroup.add(pRing);
+
+  const eagleMesh = createStylizedCharacter({
+    bodyColor: npcCfg.bodyColor,
+    headColor: npcCfg.headColor,
+    accentColor: npcCfg.accentColor,
+    hasHat: true,
+    locationId: npcCfg.locationId
+  });
   eagleMesh.traverse((o) => {
     if (o.isMesh) {
-      o.userData = { actionType: 'principal_indoor', locationId: npcCfg.locationId };
+      o.userData = { locationId: npcCfg.locationId };
       interactiveMeshes.push(o);
     }
   });
-  group.add(eagleMesh);
+  principalGroup.add(eagleMesh);
+  group.add(principalGroup);
 
   // 5. World Postcard & Metro Card Kiosk (West Wall)
   const kioskBody = new THREE.Mesh(
@@ -295,7 +309,7 @@ export function buildStationInterior(manifest, envRefs, isDark) {
     bg.rotation.y = s.yaw;
     bg.traverse((o) => {
       if (o.isMesh) {
-        o.userData = { actionType: 'seat', seat: s };
+        o.userData = { seatId: s.id, actionType: 'seat' };
         interactiveMeshes.push(o);
       }
     });
@@ -331,12 +345,15 @@ export function buildStationInterior(manifest, envRefs, isDark) {
   group.add(suitcase);
 
   (manifest.customers || []).forEach((cust, idx) => {
-    const avatar = createPaperDollAvatar(cust.outfit, `station_traveler_${idx}`);
-    avatar.position.set(cust.position[0], 0, cust.position[1]);
-    avatar.rotation.y = cust.yaw || 0;
-    group.add(avatar);
+    const custGroup = new THREE.Group();
+    custGroup.position.set(cust.position[0], 0, cust.position[1]);
+    custGroup.rotation.y = cust.yaw || 0;
+    const avatar = createPaperDollAvatar(cust.outfit, { castShadow: false, useShadowDisc: true });
+    custGroup.add(avatar);
+    group.add(custGroup);
     customers.push({
-      mesh: avatar,
+      group: custGroup,
+      baseY: 0,
       baseYaw: cust.yaw || 0,
       phase: idx * 1.9
     });
@@ -349,14 +366,14 @@ export function buildStationInterior(manifest, envRefs, isDark) {
     interactiveMeshes,
     seats,
     customers,
-    principal: { group: eagleMesh, cfg: npcCfg },
+    principal: {
+      cfg: npcCfg,
+      group: principalGroup,
+      mesh: eagleMesh,
+      ring: pRing,
+      stationary: true
+    },
     visitingTeacher: null,
-    blackboards: [],
-    update(tSec) {
-      customers.forEach((c) => {
-        c.mesh.position.y = Math.sin(tSec * 2.0 + c.phase) * 0.025;
-        c.mesh.rotation.y = c.baseYaw + Math.sin(tSec * 0.8 + c.phase) * 0.1;
-      });
-    }
+    blackboards: []
   };
 }

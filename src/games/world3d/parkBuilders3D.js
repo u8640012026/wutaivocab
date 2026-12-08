@@ -59,7 +59,9 @@ export function buildParkInterior(manifest, envRefs, isDark) {
   grassFloor.name = 'walkable_ground';
   group.add(grassFloor);
   groundTargets.push(grassFloor);
-  if (envRefs?.foliageMats) envRefs.foliageMats.push(grassMat);
+  if (envRefs) {
+    envRefs.groundMat = grassMat;
+  }
 
   // Subtle perimeter timber fence posts (no camera blocking walls)
   const fenceMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
@@ -234,7 +236,7 @@ export function buildParkInterior(manifest, envRefs, isDark) {
     bg.rotation.y = s.yaw;
     bg.traverse((o) => {
       if (o.isMesh) {
-        o.userData = { actionType: 'seat', seat: s };
+        o.userData = { seatId: s.id, actionType: 'seat' };
         interactiveMeshes.push(o);
       }
     });
@@ -274,15 +276,33 @@ export function buildParkInterior(manifest, envRefs, isDark) {
   boxColliders.push({ minX: -15.0, maxX: -10.6, minZ: -14.1, maxZ: -12.6 });
 
   const npcCfg = manifest.counterNpc;
-  const squirrelMesh = createStylizedCharacter(npcCfg.bodyColor, npcCfg.headColor, npcCfg.accentColor);
-  squirrelMesh.position.set(npcCfg.startPosition[0], 0, npcCfg.startPosition[1]);
+  const principalGroup = new THREE.Group();
+  principalGroup.position.set(npcCfg.startPosition[0], 0, npcCfg.startPosition[1]);
+
+  const pRingGeo = new THREE.RingGeometry(npcCfg.triggerRadius - 0.22, npcCfg.triggerRadius, 32);
+  pRingGeo.rotateX(-Math.PI / 2);
+  const pRing = new THREE.Mesh(
+    pRingGeo,
+    new THREE.MeshBasicMaterial({ color: 0x0d9488, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+  );
+  pRing.position.y = 0.06;
+  principalGroup.add(pRing);
+
+  const squirrelMesh = createStylizedCharacter({
+    bodyColor: npcCfg.bodyColor,
+    headColor: npcCfg.headColor,
+    accentColor: npcCfg.accentColor,
+    hasHat: true,
+    locationId: npcCfg.locationId
+  });
   squirrelMesh.traverse((o) => {
     if (o.isMesh) {
-      o.userData = { actionType: 'principal_indoor', locationId: npcCfg.locationId };
+      o.userData = { locationId: npcCfg.locationId };
       interactiveMeshes.push(o);
     }
   });
-  group.add(squirrelMesh);
+  principalGroup.add(squirrelMesh);
+  group.add(principalGroup);
 
   // 6. Kids' Playground (South-West [-13.5, 13.0])
   const playMat = new THREE.Mesh(
@@ -386,15 +406,21 @@ export function buildParkInterior(manifest, envRefs, isDark) {
   // 8. Seasonal Park Trees & Meadow Flowers (Perimeter only, open Tag aisles)
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
   const canopyMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.82 });
-  if (envRefs?.foliageMats) envRefs.foliageMats.push(canopyMat);
+  const canopyAccentMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.82 });
+  if (envRefs) {
+    envRefs.foliageMats = { normal: canopyMat, accent: canopyAccentMat, extra: canopyMat };
+  }
   [
     [-18.5, -17.5], [-6.5, -18.5], [6.5, -18.5], [18.5, -17.5],
     [18.5, -6.5], [18.5, 6.5], [18.5, 17.5], [6.5, 18.5],
     [-6.5, 18.5], [-18.5, 17.5], [13.5, 13.5]
-  ].forEach(([tx, tz]) => {
+  ].forEach(([tx, tz], idx) => {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 2.2, 8), trunkMat);
     trunk.position.set(tx, 1.1, tz);
-    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 1), canopyMat);
+    const crown = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(1.65, 1),
+      idx % 3 === 0 ? canopyAccentMat : canopyMat
+    );
     crown.position.set(tx, 3.1, tz);
     group.add(trunk, crown);
     boxColliders.push({ minX: tx - 0.55, maxX: tx + 0.55, minZ: tz - 0.55, maxZ: tz + 0.55 });
@@ -422,7 +448,8 @@ export function buildParkInterior(manifest, envRefs, isDark) {
     emissiveIntensity: isDark ? 1.4 : 0.2
   });
   [
-    [-8.8, -8.8], [8.8, -8.8], [-8.8, 8.8], [8.8, 8.8]
+    [-8.8, -8.8], [8.8, -8.8], [-8.8, 8.8], [8.8, 8.8],
+    [-16.5, -6.5], [-16.5, 6.5], [-13.0, 9.5]
   ].forEach(([lx, lz]) => {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.0, 8), poleMat);
     pole.position.set(lx, 1.5, lz);
@@ -430,6 +457,10 @@ export function buildParkInterior(manifest, envRefs, isDark) {
     bulb.position.set(lx, 3.1, lz);
     group.add(pole, bulb);
   });
+  if (isDark) {
+    const nightParkFill = new THREE.AmbientLight(0xdbeafe, 0.78);
+    group.add(nightParkFill);
+  }
 
   // 9. Interactive Prop Hotspots
   const propById = new Map((manifest.interactiveProps || []).map((p) => [p.id, p]));
@@ -453,12 +484,15 @@ export function buildParkInterior(manifest, envRefs, isDark) {
 
   // 10. Non-blocking Park Visitors
   (manifest.customers || []).forEach((cust, idx) => {
-    const avatar = createPaperDollAvatar(cust.outfit, `park_visitor_${idx}`);
-    avatar.position.set(cust.position[0], 0, cust.position[1]);
-    avatar.rotation.y = cust.yaw || 0;
-    group.add(avatar);
+    const custGroup = new THREE.Group();
+    custGroup.position.set(cust.position[0], 0, cust.position[1]);
+    custGroup.rotation.y = cust.yaw || 0;
+    const avatar = createPaperDollAvatar(cust.outfit, { castShadow: false, useShadowDisc: true });
+    custGroup.add(avatar);
+    group.add(custGroup);
     customers.push({
-      mesh: avatar,
+      group: custGroup,
+      baseY: 0,
       baseYaw: cust.yaw || 0,
       phase: idx * 2.2
     });
@@ -471,10 +505,16 @@ export function buildParkInterior(manifest, envRefs, isDark) {
     interactiveMeshes,
     seats,
     customers,
-    principal: { group: squirrelMesh, cfg: npcCfg },
+    principal: {
+      cfg: npcCfg,
+      group: principalGroup,
+      mesh: squirrelMesh,
+      ring: pRing,
+      stationary: true
+    },
     visitingTeacher: null,
     blackboards: [],
-    update(tSec) {
+    updateAnimation(tSec) {
       // Gentle water ripple pulse
       const rippleScale = 0.8 + ((tSec * 0.35) % 1) * 1.15;
       rippleRing.scale.set(rippleScale, rippleScale, 1);
@@ -490,11 +530,6 @@ export function buildParkInterior(manifest, envRefs, isDark) {
         b.mesh.position.z = b.cz + Math.cos(tSec * 1.1 + b.phase) * 1.8;
         b.mesh.position.y = 1.2 + Math.sin(tSec * 4.5 + b.phase) * 0.25;
         b.mesh.rotation.y = tSec * 2.4 + b.phase;
-      });
-
-      customers.forEach((c) => {
-        c.mesh.position.y = Math.sin(tSec * 1.8 + c.phase) * 0.02;
-        c.mesh.rotation.y = c.baseYaw + Math.sin(tSec * 0.7 + c.phase) * 0.1;
       });
     }
   };
