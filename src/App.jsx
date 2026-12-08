@@ -35,10 +35,14 @@ import { PrioriPracticeHub } from './features/priori/PrioriPracticeHub';
 import { AiWorkshopDeck } from './features/workshop/AiWorkshopDeck';
 import { TeacherAuthModal } from './components/TeacherAuthModal';
 import { StudentProfileModal } from './components/StudentProfileModal';
+import { DailyAdventureModal } from './components/DailyAdventureModal';
+import { DailyAdventureFloatingPill } from './components/DailyAdventureFloatingPill';
+import { DailyAdventureGuideOverlay } from './components/DailyAdventureGuideOverlay';
 import { InactivityGuard } from './components/common/InactivityGuard';
 import { useI18n } from './context/I18nContext';
 import { useTheme } from './context/ThemeContext';
 import { useStudent } from './context/StudentContext';
+import { DAILY_ADVENTURE_TASK_COUNT, getLocalDateKey } from './utils/dailyAdventureHelper';
 import { isSuperuserSession } from './services/teacherAuthService';
 import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
@@ -104,7 +108,18 @@ class ErrorBoundary extends React.Component {
 export function App() {
   const { lang, setLang } = useI18n();
   const { isDark, toggleTheme } = useTheme();
-  const { currentStudent } = useStudent();
+  const {
+    currentStudent,
+    isLoggedIn,
+    isLoading: isStudentLoading,
+    isModalOpen,
+    openModal,
+    dailyAdventureState,
+    startDailyAdventureSession
+  } = useStudent();
+
+  const [isDailyAdvModalOpen, setIsDailyAdvModalOpen] = useState(false);
+  const pendingDailyTaskRef = useRef(null);
 
   const resolveViewFromUrl = () => {
     try {
@@ -610,6 +625,79 @@ export function App() {
     handleNavigate(targetView, queryParams, { teachingContext: returnCtx });
   };
 
+  const handleLaunchDailyAdventure = (task) => {
+    if (!task) return;
+    if (!isLoggedIn) {
+      pendingDailyTaskRef.current = task;
+      openModal();
+      return;
+    }
+
+    startDailyAdventureSession(task);
+
+    if (task.category === 'game') {
+      const scope = task.autoScope || {};
+      const nextSelectedUnits = Array.isArray(scope.selectedUnits) && scope.selectedUnits.length > 0
+        ? scope.selectedUnits
+        : ['1-0', '1-1', '1-2', '1-3', '1-4', '1-festival'];
+
+      setSettings((prev) => ({
+        ...prev,
+        selectedUnits: nextSelectedUnits,
+        alphaMode: scope.alphaMode || prev?.alphaMode || 'mixed',
+        alphaGrade: scope.alphaGrade || prev?.alphaGrade || 1,
+        questionCount: 3,
+        dailyAdventureTaskId: task.id,
+        dailyAdventureQuick: true
+      }));
+      handleNavigate(task.targetView);
+      return;
+    }
+
+    handleNavigate(task.targetView);
+  };
+
+  // 1. 登入完成後，若有待啟動的今日冒險任務，自動接續跳轉
+  useEffect(() => {
+    if (isLoggedIn && pendingDailyTaskRef.current) {
+      const taskToRun = pendingDailyTaskRef.current;
+      pendingDailyTaskRef.current = null;
+      handleLaunchDailyAdventure(taskToRun);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn]);
+
+  // 2. 首頁未登入自動跳出一次登入視窗（僅在純首頁且本分頁尚未彈過時觸發）
+  useEffect(() => {
+    if (isStudentLoading || currentView !== 'portal' || isLoggedIn || isModalOpen) return;
+    try {
+      const hasUrlView = new URLSearchParams(window.location.search).has('view');
+      if (hasUrlView) return;
+      if (sessionStorage.getItem('wutai_portal_login_prompted') === '1') return;
+      sessionStorage.setItem('wutai_portal_login_prompted', '1');
+      openModal();
+    } catch {
+      // ignore storage error
+    }
+  }, [isStudentLoading, currentView, isLoggedIn, isModalOpen, openModal]);
+
+  // 3. 已登入學生每日首次進首頁且任務未全完成時，彈出一次「今日冒險任務」開門彈窗
+  useEffect(() => {
+    if (isStudentLoading || currentView !== 'portal' || !isLoggedIn || isModalOpen) return;
+    const completedCount = (dailyAdventureState?.completedIds || []).length;
+    if (completedCount >= DAILY_ADVENTURE_TASK_COUNT) return;
+    try {
+      const todayKey = getLocalDateKey();
+      const sid = String(currentStudent?.student_id || 'guest');
+      const seenKey = `wutai_daily_adv_modal_seen_${todayKey}_${sid}`;
+      if (localStorage.getItem(seenKey) === '1') return;
+      localStorage.setItem(seenKey, '1');
+      setIsDailyAdvModalOpen(true);
+    } catch {
+      // ignore storage error
+    }
+  }, [isStudentLoading, currentView, isLoggedIn, isModalOpen, dailyAdventureState, currentStudent?.student_id]);
+
   // 當處於單字學習遊戲或大廳且單字尚未同步完成時顯示輕量載入動畫
   if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'workshop') {
     return (
@@ -663,6 +751,7 @@ export function App() {
               onOpenLeaderboard={() => handleNavigate('leaderboard')}
               onOpenTeacherHub={handleOpenTeacherHub}
               onOpenSuperuserGate={() => handleOpenTeacherHub(null, { mode: 'superuser' })}
+              onLaunchDailyAdventure={handleLaunchDailyAdventure}
               wordsCount={words.length}
             />
           )}
@@ -970,6 +1059,18 @@ export function App() {
 
       {/* 學生 6 碼雲端漫遊通行證彈窗 */}
       <StudentProfileModal />
+
+      {/* 🌟 今日冒險任務：每日首次開門彈窗 ＋ 館內右下角呼吸懸浮膠囊 */}
+      <DailyAdventureModal
+        isOpen={isDailyAdvModalOpen}
+        onClose={() => setIsDailyAdvModalOpen(false)}
+        onLaunchTask={handleLaunchDailyAdventure}
+      />
+      <DailyAdventureFloatingPill
+        currentView={currentView}
+        onLaunchTask={handleLaunchDailyAdventure}
+      />
+      <DailyAdventureGuideOverlay currentView={currentView} />
 
       {/* 全域單人 12 款遊戲與互動模組 45 分鐘閒置保護與休眠監控 */}
       <InactivityGuard

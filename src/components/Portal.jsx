@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { GlassCard } from './ui/GlassCard';
 import { Button3D } from './ui/Button3D';
 import { InstallAppButton } from './InstallAppButton';
+import { DailyAdventureBanner } from './DailyAdventureBanner';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { useEasterEgg } from '../hooks/useEasterEgg';
@@ -26,6 +27,7 @@ export const Portal = ({
   onOpenLeaderboard,
   onOpenTeacherHub,
   onOpenSuperuserGate,
+  onLaunchDailyAdventure,
   wordsCount = 0
 }) => {
   const { t } = useI18n();
@@ -67,6 +69,9 @@ export const Portal = ({
       </div>
 
       <div className="relative z-10 w-full max-w-5xl mx-auto px-3 sm:px-4 py-3 sm:py-5 space-y-3 sm:space-y-4 animate-fadeIn pb-12">
+        {/* 🌟 今日冒險任務（七大主館最上方） */}
+        <DailyAdventureBanner onLaunchTask={onLaunchDailyAdventure} />
+
         {/* ══════════════════════════════════════════════════════════ */}
         {/* 📱 1. 手機專屬極精簡版面 (< 640px) */}
         {/* 順序：小鎮 RPG ➔ 單字館 ➔ 聽說館 ➔ 題庫檢定館 ➔ 自然發音館 ➔ ClassQnA ➔ 電子教科書 */}

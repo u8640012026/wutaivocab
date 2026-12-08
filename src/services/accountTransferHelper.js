@@ -6,6 +6,7 @@ import {
   buildGrimoireYearArchiveEntry
 } from '../utils/grimoireHelper.js';
 import { mergeWardrobeStates } from '../games/world3d/avatarCatalog.js';
+import { mergeDailyAdventureStates } from '../utils/dailyAdventureHelper.js';
 
 export const INTERNAL_DQ_META_KEYS = [
   '_grimoire',
@@ -17,7 +18,8 @@ export const INTERNAL_DQ_META_KEYS = [
   '_claimed_quests',
   '_avatar_wardrobe',
   '_tag_prop_buff',
-  '_arena_unlocked'
+  '_arena_unlocked',
+  '_daily_adventure'
 ];
 
 /**
@@ -109,6 +111,13 @@ export const mergeDailyQuestPreservingMeta = (existingDq = {}, incomingDq = {}) 
         ...(Array.isArray(base._arena_unlocked) ? base._arena_unlocked : []),
         ...(Array.isArray(next._arena_unlocked) ? next._arena_unlocked : [])
       ])
+    );
+  }
+
+  if (base._daily_adventure || next._daily_adventure) {
+    result._daily_adventure = mergeDailyAdventureStates(
+      base._daily_adventure || null,
+      next._daily_adventure || null
     );
   }
 

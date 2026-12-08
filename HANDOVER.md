@@ -120,6 +120,18 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-08 全站「今日冒險任務 (`Daily Adventure`)」雙軌上線（與校長室小鎮探索委託徹底分流）**：
+  1. **核心抽選引擎與雲端保護 (`src/utils/dailyAdventureHelper.js` / `accountTransferHelper.js` / `StudentContext.jsx`)**：
+     - 依「日期＋座號」確定性隨機抽出 3 項任務（排除多人 `battle`，保底最少 2 款單人遊戲、最多 1 項檢定），並依學生年級與當學期自動帶入冊別／`abc` 免選範圍直達。
+     - 雲端雙軌同步於 `daily_quest._daily_adventure`（採同日聯集融合，跨裝置不遺失）；**訪客採純體驗模式不寫入 `localStorage` 跨人紀錄**，確保公用平板不鎖死下一位訪客。
+     - 獎勵機制：正常完賽（有效停留 `>= 8s` 且有互動，不論勝敗）每項 `+5` 金幣，3 項全達成額外 `+10` 金幣（每日共 `+25` 金幣）。
+  2. **首頁引導、館內懸浮膠囊與慶祝條 (`DailyAdventureBanner.jsx` / `DailyAdventureModal.jsx` / `DailyAdventureFloatingPill.jsx` / `Portal.jsx`)**：
+     - 進首頁無身分自動跳出一次登入框；登入後每日首次進首頁彈出開門任務視窗；首頁 7 大主館正上方呈現三張並排任務卡（手機極簡 3 格），全達成後顯示慶祝條並於 **5 分鐘後自動收掉回歸一般畫面**。
+     - 館內右下角常駐呼吸懸浮膠囊（`🎯 0/3`），全達成後徹底消失本日不再出現；頂列 `<Header>` 維持 6 顆按鈕不塞爆。
+  3. **全站 13 款遊戲結算串接 ＋ 推廣期 `1 題` 體驗 ＋ 浮動引導與目標發光 (`HonorSubmissionCard.jsx` / `DailyAdventureGuideOverlay.jsx` / `LanguageLabHub.jsx` / `DialogueEngine.jsx` / `NpcAiChatModal.jsx` / `Phonics` / `PureMcqExamView.jsx`)**：
+     - 13 款單人遊戲於 `HonorSubmissionCard` 自動檢核完賽領獎；聽說館、NPC AI 聊天、自然發音與檢定館支援推廣期 `DAILY_QUICK_QUIZ_COUNT = 1` 題體驗，並搭配頂部可關閉之「浮動引導膠囊」與目標按鈕金色呼吸發光。
+  4. **驗證完成**：通過 `npm run lint`（0 errors）、`npm run build`（29.47s）與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
+
 - **2026-12-08 3D 霧臺小鎮全 9 大地標室內／園區全數完工！新增「百步蛇集會所 (`wutai_plaza_indoor`)」＋「飛鼠公園 (`wutai_park_indoor`)」＋「貓頭鷹診所 (`wutai_clinic_indoor`)」＋「霧臺客運站 (`wutai_station_indoor`)」**：
   0. **百步蛇集會所 (`worlds/wutaiPlazaIndoor.js` / `plazaBuilders3D.js`)**：
      - 建置 `20m × 20m` 挑高 `6.8m` 魯凱族石板集會殿堂：使用天然石板牆／石板地磚／百步蛇菱形圖騰帶、6 根對稱雕刻石柱與閃爍火把、中央二階圓形聖火壇、8 張環形議席長椅、北側百步蛇與高山百合聖徽＋神聖陶甕、東側勇士禮刀工藝架、西側七彩琉璃珠牆與西北側百合設計師櫃台。設 `allowInTag: false`（鬼抓人期間閉館）。

@@ -25,8 +25,17 @@ export const HonorSubmissionCard = ({
   reviewWords = [],
   onSuccess
 }) => {
-  const { t } = useI18n();
-  const { currentStudent, isLoggedIn, addCoins, openModal, coins } = useStudent();
+  const { t, lang } = useI18n();
+  const isZh = lang === 'zh-TW';
+  const {
+    currentStudent,
+    isLoggedIn,
+    addCoins,
+    openModal,
+    coins,
+    activeDailyAdventure,
+    completeDailyAdventureTask
+  } = useStudent();
   const isTeacherAccount = isTeacherRoleStudent(currentStudent);
   const effectivePracticeOnly = Boolean(practiceOnly || isTeacherAccount);
   const [status, setStatus] = useState(effectivePracticeOnly ? 'practice_only' : 'checking'); // 'checking' | 'practice_only' | 'not_qualifying_book' | 'not_top50' | 'unconfirmed' | 'qualified' | 'submitting' | 'submitted'
@@ -36,12 +45,35 @@ export const HonorSubmissionCard = ({
 
   const grantedCoinsRef = useRef(0);
   const [awardedInfo, setAwardedInfo] = useState({ delta: 0, reason: '', type: 'none' });
+  const dailyTaskTriggeredRef = useRef(false);
+  const [dailyAdvResult, setDailyAdvResult] = useState(null);
 
   // 支援雙向相容 mode/gameMode 與 book/qualifyingBook
   const actualMode = mode || gameMode;
   const rawBook = book || qualifyingBook;
   const isAlphabet = isAlphabetGameMode(actualMode, rawBook);
   const effectiveBook = rawBook || (isAlphabet ? 'abc' : null);
+
+  // 🌟 今日冒險任務自動結算（只要正常走到結算畫面且有互動／時長 >= 8 秒，不論勝敗皆發獎）
+  useEffect(() => {
+    if (dailyTaskTriggeredRef.current) return;
+    const task = activeDailyAdventure?.task;
+    if (!task || task.targetView !== actualMode) return;
+    dailyTaskTriggeredRef.current = true;
+
+    const elapsedFromSession = activeDailyAdventure.startedAt
+      ? (Date.now() - activeDailyAdventure.startedAt)
+      : 0;
+    const durationMs = Math.max(elapsedFromSession, (Number(time) || 0) * 1000);
+    const hasInteraction = score > 0 || (Number(correctCount) || 0) > 0 || (Number(totalCount) || 0) > 0 || durationMs >= 8000;
+
+    completeDailyAdventureTask(task.id, {
+      durationMs,
+      interactionsCount: hasInteraction ? Math.max(1, Number(totalCount) || 1) : 0
+    }).then((res) => {
+      if (res) setDailyAdvResult({ ...res, taskTitle: isZh ? task.titleZh : task.titleEn });
+    }).catch(() => {});
+  }, [activeDailyAdventure, actualMode, time, score, correctCount, totalCount, completeDailyAdventureTask, isZh]);
 
   useEffect(() => {
     if (currentStudent && !playerName) {
@@ -347,6 +379,39 @@ export const HonorSubmissionCard = ({
 
       {/* ── 下部：英雄榜上榜狀態與身分確認 (緊湊防呆一頁式) ── */}
       {/* 狀況 0：試玩 / 練習模式 (絕不寫入排行榜或發放金幣) */}
+      {dailyAdvResult && (
+        <div className={`p-3 rounded-xl border-2 text-left mb-2 ${
+          dailyAdvResult.ok
+            ? 'bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-emerald-500/15 dark:from-amber-950/60 dark:to-emerald-950/50 border-amber-400/80 dark:border-amber-600/70'
+            : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+        }`}>
+          {dailyAdvResult.ok ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <p className="text-xs font-black text-amber-900 dark:text-amber-200">
+                  {dailyAdvResult.isGuestDemo
+                    ? (isZh
+                        ? `🎉 今日冒險體驗完成（${dailyAdvResult.taskTitle}）！登入座號即可領取金幣喔！`
+                        : `🎉 Daily Adventure demo done (${dailyAdvResult.taskTitle})! Sign in to earn coins!`)
+                    : dailyAdvResult.alreadyCompleted
+                      ? (isZh ? `✅ 今日冒險任務（${dailyAdvResult.taskTitle}）已完成！` : `✅ Daily Adventure (${dailyAdvResult.taskTitle}) already done!`)
+                      : (isZh
+                          ? `🎉 今日冒險任務達成！獲得 +${dailyAdvResult.earnedCoins} 宇宙金幣${dailyAdvResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`
+                          : `🎉 Daily Adventure Cleared! +${dailyAdvResult.earnedCoins} Coins${dailyAdvResult.allClearBonusGranted ? ' (incl. +10 Clear Bonus!)' : ''}`)}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              {isZh
+                ? '💡 遊玩時間太短囉！正常遊玩一下下再結算就能領取今日冒險任務金幣！'
+                : '💡 Played too briefly! Play a little longer to claim your Daily Adventure coins.'}
+            </p>
+          )}
+        </div>
+      )}
+
       {status === 'practice_only' && (
         <div className="p-2.5 rounded-xl bg-sky-50/90 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/70 text-left">
           <p className="text-[11px] font-bold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">

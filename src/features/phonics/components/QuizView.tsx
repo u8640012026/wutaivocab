@@ -4,6 +4,8 @@ import { QUIZ_QUESTIONS } from '../data/phonicsData';
 import { PhonicsCardView } from './PhonicsCardView';
 import { speakWord, playSuccessChime, playErrorBonk, playCardSnapSound } from '../utils/audio';
 import { getT } from '../utils/i18n';
+import { useStudent } from '../../../context/StudentContext';
+import { DAILY_QUICK_QUIZ_COUNT } from '../../../utils/dailyAdventureHelper';
 import confetti from 'canvas-confetti';
 import {
   Volume2,
@@ -31,9 +33,13 @@ export const QuizView: React.FC<QuizViewProps> = ({
   onReturnToTeaching,
 }) => {
   const t = getT(lang);
+  const studentCtx: any = useStudent();
+  const isPhonicsDailyActive = studentCtx?.activeDailyAdventure?.task?.id === 'adv_phonics_quiz';
+  const [dailyPhonicsResult, setDailyPhonicsResult] = useState<any>(null);
 
   // Filter or generate question deck based on selected cards or full curriculum
   const questionPool = useMemo(() => {
+    let basePool = QUIZ_QUESTIONS;
     // If teacher selected specific cards, prioritize words using those cards
     if (selectedCardIds.size >= 3) {
       const filtered = QUIZ_QUESTIONS.filter((q) =>
@@ -42,10 +48,10 @@ export const QuizView: React.FC<QuizViewProps> = ({
           return card && selectedCardIds.has(card.id);
         })
       );
-      if (filtered.length >= 5) return filtered;
+      if (filtered.length >= 5) basePool = filtered;
     }
-    return QUIZ_QUESTIONS;
-  }, [allCards, selectedCardIds]);
+    return isPhonicsDailyActive ? basePool.slice(0, DAILY_QUICK_QUIZ_COUNT) : basePool;
+  }, [allCards, selectedCardIds, isPhonicsDailyActive]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [stars, setStars] = useState(0);
@@ -55,6 +61,15 @@ export const QuizView: React.FC<QuizViewProps> = ({
   const [hintMessage, setHintMessage] = useState<string | null>(null);
   const [isCompleted, setIsCompleted] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+
+  useEffect(() => {
+    if (!isCompleted || !isPhonicsDailyActive) return;
+    studentCtx?.completeDailyAdventureTask?.('adv_phonics_quiz', { skipDurationCheck: true })
+      ?.then((res: any) => {
+        if (res) setDailyPhonicsResult(res);
+      })
+      ?.catch(() => {});
+  }, [isCompleted, isPhonicsDailyActive, studentCtx]);
 
   const currentQ: QuizQuestion | undefined = questionPool[currentIndex];
 
@@ -399,6 +414,18 @@ export const QuizView: React.FC<QuizViewProps> = ({
                 {t.quizScoreMsg}
               </p>
             </div>
+
+            {dailyPhonicsResult?.ok && (
+              <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 to-emerald-500/15 border-2 border-amber-400 text-amber-800 dark:text-amber-200 text-xs font-black">
+                {dailyPhonicsResult.isGuestDemo
+                  ? (lang === 'zh' ? '🎉 今日冒險體驗完成！登入座號即可領取 +5 金幣！' : '🎉 Daily Adventure demo done! Sign in to earn +5 Coins!')
+                  : dailyPhonicsResult.alreadyCompleted
+                    ? (lang === 'zh' ? '✅ 今日冒險任務已完成！' : '✅ Daily Adventure already cleared!')
+                    : (lang === 'zh'
+                        ? `🎉 今日冒險任務達成！獲得 +${dailyPhonicsResult.earnedCoins} 宇宙金幣${dailyPhonicsResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`
+                        : `🎉 Daily Adventure Cleared! +${dailyPhonicsResult.earnedCoins} Coins!`)}
+              </div>
+            )}
 
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-around">
               <div>

@@ -22,7 +22,8 @@ import {
 
 export function NpcAiChatModal({ npcId, onClose }) {
   const { lang } = useI18n();
-  const { currentStudent, studentGrade } = useStudent();
+  const { currentStudent, studentGrade, activeDailyAdventure, completeDailyAdventureTask } = useStudent();
+  const [dailyChatBanner, setDailyChatBanner] = useState(null);
   const isZh = lang === 'zh-TW';
   const studentId = currentStudent?.student_id || 'guest';
   const persona = useMemo(() => getNpcPersona(npcId), [npcId]);
@@ -126,6 +127,22 @@ export function NpcAiChatModal({ npcId, onClose }) {
     };
     setMessages((prev) => [...prev, aiMsg]);
     speakEnglish(res.replyEn, persona.id);
+
+    if (activeDailyAdventure?.task?.id === 'adv_town_ai_chat') {
+      completeDailyAdventureTask('adv_town_ai_chat', { skipDurationCheck: true }).then((result) => {
+        if (result?.ok) {
+          setDailyChatBanner(
+            result.isGuestDemo
+              ? (isZh ? '🎉 今日冒險體驗完成！登入座號即可領取 +5 金幣！' : '🎉 Daily Adventure demo done! Sign in to earn +5 Coins!')
+              : result.alreadyCompleted
+                ? null
+                : (isZh
+                    ? `🎉 今日冒險任務達成！獲得 +${result.earnedCoins} 宇宙金幣${result.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`
+                    : `🎉 Daily Adventure Cleared! +${result.earnedCoins} Coins!`)
+          );
+        }
+      }).catch(() => {});
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -275,6 +292,11 @@ export function NpcAiChatModal({ npcId, onClose }) {
               <div className="px-3.5 py-2 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-500 dark:text-slate-400 animate-pulse">
                 {isZh ? '思考回覆中…' : 'Thinking…'}
               </div>
+            </div>
+          )}
+          {dailyChatBanner && (
+            <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border-2 border-amber-400 text-amber-800 dark:text-amber-200 text-xs font-black">
+              {dailyChatBanner}
             </div>
           )}
           <div ref={listEndRef} />

@@ -2,6 +2,7 @@ import React from 'react';
 import type { AppMode, Language, ThemeMode } from '../types/phonics';
 import type { PronunciationMode } from '../utils/audio';
 import { getT } from '../utils/i18n';
+import { useStudent } from '../../../context/StudentContext';
 import { Maximize, Minimize, BookOpen, Headphones, Layers, Ear, BookA } from 'lucide-react';
 
 interface HeaderProps {
@@ -30,6 +31,8 @@ export const Header: React.FC<HeaderProps> = ({
   onTogglePronunciationMode,
 }) => {
   const t = getT(lang);
+  const studentCtx: any = useStudent();
+  const isPhonicsQuizDailyTarget = studentCtx?.activeDailyAdventure?.task?.id === 'adv_phonics_quiz' && mode !== 'quiz';
 
   return (
     <div className="w-full max-w-6xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2.5 border-b border-slate-200/80 dark:border-slate-800/80 mb-1 sm:mb-2 transition-colors overflow-x-auto scrollbar-none">
@@ -73,7 +76,9 @@ export const Header: React.FC<HeaderProps> = ({
             className={`flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1 rounded-md sm:rounded-lg text-xs sm:text-sm font-black transition-all duration-200 cursor-pointer ${
               mode === 'quiz'
                 ? 'bg-white dark:bg-slate-700 text-pink-600 dark:text-pink-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                : isPhonicsQuizDailyTarget
+                  ? 'bg-amber-400 text-slate-950 ring-4 ring-amber-400/70 animate-pulse'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             <Headphones className="w-3 h-3 sm:w-3.5 sm:h-3.5" />

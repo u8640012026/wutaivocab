@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useStudent } from '../../context/StudentContext';
 import { getDialogueTreeForLocation, getSchoolVisitingTeacherDialogueTree } from './townData';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import {
@@ -25,6 +26,8 @@ export const DialogueEngine = ({
   onTeacherBonusClaimed,
   onDialogueComplete
 }) => {
+  const { activeDailyAdventure } = useStudent();
+  const isAiChatDailyTarget = activeDailyAdventure?.task?.id === 'adv_town_ai_chat';
   const isSchoolTeacherMode = Boolean(location?.id === 'school' && isSchoolVisitingTeacher && visitingTeacher);
   // 智慧決定當前對話樹
   const tree = useMemo(() => {
@@ -430,7 +433,11 @@ export const DialogueEngine = ({
                       stopSpeech();
                       setIsAiChatOpen(true);
                     }}
-                    className="px-2.5 sm:px-3 py-1 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-white text-xs font-black transition-all shadow-sm cursor-pointer flex items-center gap-1 active:scale-95"
+                    className={`px-2.5 sm:px-3 py-1 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-400 hover:to-emerald-400 text-white text-xs font-black transition-all shadow-sm cursor-pointer flex items-center gap-1 active:scale-95 ${
+                      isAiChatDailyTarget
+                        ? 'ring-4 ring-amber-400 animate-pulse'
+                        : ''
+                    }`}
                     title={isZh ? '用英語和角色自由聊天 (AI)' : 'Chat in English (AI)'}
                   >
                     <Sparkles className="w-3.5 h-3.5" />

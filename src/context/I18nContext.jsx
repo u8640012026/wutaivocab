@@ -62,6 +62,21 @@ const DICTIONARY = {
     showQrBtn: '顯示網站 QR Code 分享',
     hideQrBtn: '收合網站 QR Code',
 
+    // 今日冒險任務 (Daily Adventure)
+    dailyAdvTitle: '今日冒險任務',
+    dailyAdvBonusBadge: '全達成加碼 +10 金幣',
+    dailyAdvStartBtn: '出發',
+    dailyAdvDoneBadge: '已完成',
+    dailyAdvMobileSlot: '任務',
+    dailyAdvAllClearTitle: '今日冒險任務全達成！已領取 +25 金幣',
+    dailyAdvAllClearSub: '明天再來挑戰全新任務吧！',
+    dailyAdvModalHeadline: '🌟 今日冒險任務已送達！',
+    dailyAdvModalDesc: '完成下方任一體驗即得 +5 金幣，全部完成再加碼 +10 金幣！',
+    dailyAdvLaterBtn: '先逛逛首頁',
+    dailyAdvPillLabel: '今日任務',
+    dailyAdvCloseTip: '關閉',
+    dailyAdvNeedLoginHint: '請先登入座號或選用訪客身分，即可開始今日冒險任務！',
+
     // 大廳區塊
     rangeTitle: '1. 設定複習範圍',
     officialBooks: '教育部教材',
@@ -330,6 +345,21 @@ const DICTIONARY = {
     textbookModuleShortBadge: 'Flipbook',
     showQrBtn: 'Show Share QR Code',
     hideQrBtn: 'Hide QR Code',
+
+    // Daily Adventure Quests
+    dailyAdvTitle: 'Daily Adventure',
+    dailyAdvBonusBadge: 'Clear all +10 Coins',
+    dailyAdvStartBtn: 'Go',
+    dailyAdvDoneBadge: 'Done',
+    dailyAdvMobileSlot: 'Quest',
+    dailyAdvAllClearTitle: 'All Daily Adventures Cleared! +25 Coins Earned',
+    dailyAdvAllClearSub: 'Come back tomorrow for fresh quests!',
+    dailyAdvModalHeadline: '🌟 Your Daily Adventure Awaits!',
+    dailyAdvModalDesc: 'Earn +5 Coins per quest, plus +10 bonus Coins when all 3 are cleared!',
+    dailyAdvLaterBtn: 'Browse Home',
+    dailyAdvPillLabel: 'Daily Quests',
+    dailyAdvCloseTip: 'Close',
+    dailyAdvNeedLoginHint: 'Please sign in or pick Guest mode to start your Daily Adventure!',
 
     // Lobby
     rangeTitle: '1. Select Review Range',

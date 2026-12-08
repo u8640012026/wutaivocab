@@ -62,6 +62,7 @@ import {
   MASTERY_STATES
 } from '../../utils/masteryHelper';
 import { resolveCanonicalId } from '../../data/exam';
+import { DAILY_QUICK_QUIZ_COUNT } from '../../utils/dailyAdventureHelper';
 import { PreA1MasteryDashboard } from '../../components/exam/PreA1MasteryDashboard';
 import {
   assembleExamForm,
@@ -137,9 +138,11 @@ function formatQuestionStem(text) {
 }
 
 export function PureMcqExamView({ settings, onBack, onComplete }) {
-  const { currentStudent, isLoggedIn, addCoins, openModal, coins } = useStudent();
+  const { currentStudent, isLoggedIn, addCoins, openModal, coins, activeDailyAdventure, completeDailyAdventureTask } = useStudent();
   const { t, lang } = useI18n();
   const isEn = lang === 'en';
+  const isExamDailyActive = activeDailyAdventure?.task?.id === 'adv_exam_curriculum';
+  const [dailyExamResult, setDailyExamResult] = useState(null);
 
   // 依據學生年級或外部傳入設定決定預設冊別
   const initialBook = useMemo(() => {
@@ -587,6 +590,23 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
     selectedUnits,
     textbookExamMode
   ]);
+
+  // 若從今日冒險任務進入，預設為推廣期體驗題數（1 題）
+  useEffect(() => {
+    if (isExamDailyActive && phase === 'setup') {
+      setQuestionCountOpt(DAILY_QUICK_QUIZ_COUNT);
+    }
+  }, [isExamDailyActive, phase]);
+
+  // 今日冒險任務：進檢定結算頁即自動發放獎勵
+  useEffect(() => {
+    if (phase !== 'result' || !isExamDailyActive) return;
+    completeDailyAdventureTask('adv_exam_curriculum', { skipDurationCheck: true })
+      .then((res) => {
+        if (res) setDailyExamResult(res);
+      })
+      .catch(() => {});
+  }, [phase, isExamDailyActive, completeDailyAdventureTask]);
 
   // 若在成績單頁面剛登入，自動補發當次應得金幣
   useEffect(() => {
@@ -3045,7 +3065,7 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
                     : scopeMode === 'mistakes'
                     ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/25'
                     : 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/25'
-                }`}
+                } ${isExamDailyActive ? 'ring-4 ring-amber-400 animate-pulse' : ''}`}
               >
                 <span>
                   {scopeMode === 'tme-preA1'
@@ -4104,6 +4124,20 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
         {/* 左欄：成績（得分旁直接顯示本次金幣） */}
         <div className="shrink-0 lg:col-span-4 bg-slate-50/90 dark:bg-slate-800/50 rounded-2xl p-3 sm:p-5 border border-slate-200 dark:border-slate-700 flex flex-col justify-between gap-3">
           <div className="space-y-2.5 sm:space-y-3">
+            {dailyExamResult?.ok && (
+              <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-500/15 to-emerald-500/15 border-2 border-amber-400 text-amber-800 dark:text-amber-200 text-xs font-black flex items-center gap-2">
+                <Sparkles size={15} className="text-amber-500 shrink-0" />
+                <span>
+                  {dailyExamResult.isGuestDemo
+                    ? (isEn ? 'Daily Adventure demo done! Sign in to earn +5 Coins!' : '🎉 今日冒險體驗完成！登入座號即可領取 +5 金幣！')
+                    : dailyExamResult.alreadyCompleted
+                      ? (isEn ? 'Daily Adventure already cleared!' : '✅ 今日冒險任務已完成！')
+                      : (isEn
+                          ? `Daily Adventure Cleared! +${dailyExamResult.earnedCoins} Coins!`
+                          : `🎉 今日冒險任務達成！獲得 +${dailyExamResult.earnedCoins} 宇宙金幣${dailyExamResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`)}
+                </span>
+              </div>
+            )}
             {/* 分數、答對題數與金幣 */}
             <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 sm:p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
               <div className="min-w-0">

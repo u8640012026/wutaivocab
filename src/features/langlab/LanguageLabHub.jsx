@@ -14,6 +14,7 @@ import {
   getGradeSpeakingQuestions
 } from '../../services/hereWeGoQuestionBank';
 import { HonorSubmissionCard } from '../../components/HonorSubmissionCard';
+import { DAILY_QUICK_QUIZ_COUNT } from '../../utils/dailyAdventureHelper';
 import confetti from 'canvas-confetti';
 import {
   ArrowLeft, Volume2, Mic, MicOff, CheckCircle2, XCircle, X,
@@ -29,7 +30,8 @@ const MENTOR_OWL = '/assets/langlab/mentor_owl_standee.webp';
 const STUDENT_BEAR = '/assets/langlab/student_bear_standee.webp';
 
 export const LanguageLabHub = ({ onBack, onNavigate }) => {
-  const { coins, questPoints, addCoins, addQuestPoints } = useStudent();
+  const { coins, questPoints, addCoins, addQuestPoints, activeDailyAdventure, completeDailyAdventureTask } = useStudent();
+  const [dailyLangResult, setDailyLangResult] = useState(null);
 
   // ── 畫面導航狀態機 ──
   // 'main_menu': 貓頭鷹迎接，三大由上而下主入口 (聽力測驗 / 口說測驗 / 影音播放)
@@ -41,6 +43,20 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
 
   // 當前測驗模式：'listening' | 'speaking'
   const [activeMode, setActiveMode] = useState('listening');
+
+  useEffect(() => {
+    if (viewState !== 'settlement') return;
+    const task = activeDailyAdventure?.task;
+    if (!task || task.targetView !== 'langlab') return;
+    const isMatch =
+      (task.id === 'adv_lab_listening' && activeMode === 'listening') ||
+      (task.id === 'adv_lab_speaking' && activeMode === 'speaking');
+    if (!isMatch) return;
+
+    completeDailyAdventureTask(task.id, { skipDurationCheck: true }).then((res) => {
+      if (res) setDailyLangResult(res);
+    }).catch(() => {});
+  }, [viewState, activeMode, activeDailyAdventure, completeDailyAdventureTask]);
 
   // 當前挑戰分類標籤與 ID
   const [currentChallengeInfo, setCurrentChallengeInfo] = useState({
@@ -167,7 +183,11 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
     questionScoresRef.current = {};
 
     let qList = [];
-    const count = 15;
+    const isDailyQuickMode = Boolean(
+      (activeDailyAdventure?.task?.id === 'adv_lab_listening' && mode === 'listening') ||
+      (activeDailyAdventure?.task?.id === 'adv_lab_speaking' && mode === 'speaking')
+    );
+    const count = isDailyQuickMode ? DAILY_QUICK_QUIZ_COUNT : 15;
 
     const vMatch = UNIT_VIDEO_LIBRARY.find(v => v.id === challengeId);
     if (vMatch) {
@@ -685,10 +705,20 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                   onClick={() => {
                     stopSpeech();
                     soundEngine.click();
+                    if (activeDailyAdventure?.task?.id === 'adv_lab_listening') {
+                      const g = Number(activeDailyAdventure?.task?.autoScope?.grade || 3);
+                      const cid = g <= 2 ? 'alpha_mixed' : `grade_g${Math.min(6, Math.max(3, g))}`;
+                      startChallenge('listening', cid, activeDailyAdventure.task.titleZh, '今日任務');
+                      return;
+                    }
                     setActiveMode('listening');
                     setViewState('grade_select');
                   }}
-                  className="group w-full p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-blue-900/90 to-indigo-900/90 hover:from-blue-800 hover:to-indigo-800 border-2 border-blue-400/50 hover:border-blue-300 shadow-xl transition-all duration-200 cursor-pointer text-left flex items-center gap-3.5 active:scale-98"
+                  className={`group w-full p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-blue-900/90 to-indigo-900/90 hover:from-blue-800 hover:to-indigo-800 border-2 shadow-xl transition-all duration-200 cursor-pointer text-left flex items-center gap-3.5 active:scale-98 ${
+                    activeDailyAdventure?.task?.id === 'adv_lab_listening'
+                      ? 'border-amber-400 ring-4 ring-amber-400/80 animate-pulse'
+                      : 'border-blue-400/50 hover:border-blue-300'
+                  }`}
                 >
                   <div className="w-11 h-11 rounded-2xl bg-blue-600/30 border border-blue-400/50 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0">
                     🎧
@@ -699,7 +729,7 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                         聽力測驗 (Listening Quiz)
                       </h3>
                       <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-[10px] font-mono font-bold">
-                        15 題特訓
+                        {activeDailyAdventure?.task?.id === 'adv_lab_listening' ? `🌟 今日體驗 ${DAILY_QUICK_QUIZ_COUNT} 題` : '15 題特訓'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 font-bold mt-0.5 truncate">
@@ -715,10 +745,20 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                   onClick={() => {
                     stopSpeech();
                     soundEngine.click();
+                    if (activeDailyAdventure?.task?.id === 'adv_lab_speaking') {
+                      const g = Number(activeDailyAdventure?.task?.autoScope?.grade || 3);
+                      const cid = g <= 2 ? 'alpha_mixed' : `grade_g${Math.min(6, Math.max(3, g))}`;
+                      startChallenge('speaking', cid, activeDailyAdventure.task.titleZh, '今日任務');
+                      return;
+                    }
                     setActiveMode('speaking');
                     setViewState('grade_select');
                   }}
-                  className="group w-full p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-rose-900/90 to-pink-900/90 hover:from-rose-800 hover:to-pink-800 border-2 border-rose-400/50 hover:border-rose-300 shadow-xl transition-all duration-200 cursor-pointer text-left flex items-center gap-3.5 active:scale-98"
+                  className={`group w-full p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-rose-900/90 to-pink-900/90 hover:from-rose-800 hover:to-pink-800 border-2 shadow-xl transition-all duration-200 cursor-pointer text-left flex items-center gap-3.5 active:scale-98 ${
+                    activeDailyAdventure?.task?.id === 'adv_lab_speaking'
+                      ? 'border-amber-400 ring-4 ring-amber-400/80 animate-pulse'
+                      : 'border-rose-400/50 hover:border-rose-300'
+                  }`}
                 >
                   <div className="w-11 h-11 rounded-2xl bg-rose-600/30 border border-rose-400/50 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform shrink-0">
                     🎙️
@@ -729,7 +769,7 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                         口說測驗 (Speaking Challenge)
                       </h3>
                       <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-mono font-bold">
-                        AI 即時評測
+                        {activeDailyAdventure?.task?.id === 'adv_lab_speaking' ? `🌟 今日體驗 ${DAILY_QUICK_QUIZ_COUNT} 題` : 'AI 即時評測'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 font-bold mt-0.5 truncate">
@@ -1585,6 +1625,20 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                   <span>已獲得學習金幣與榮譽學分！</span>
                 </div>
 
+                {/* 🌟 今日冒險任務達標橫幅 */}
+                {dailyLangResult?.ok && (
+                  <div className="w-full mb-3 p-3 rounded-xl bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border-2 border-amber-400/80 text-amber-100 text-xs font-black flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>
+                      {dailyLangResult.isGuestDemo
+                        ? '🎉 今日冒險體驗完成！登入學生座號即可領取 +5 金幣喔！'
+                        : dailyLangResult.alreadyCompleted
+                          ? '✅ 今日冒險任務已完成！'
+                          : `🎉 今日冒險任務達成！獲得 +${dailyLangResult.earnedCoins} 宇宙金幣${dailyLangResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`}
+                    </span>
+                  </div>
+                )}
+
                 {/* 榮譽榜提交組件 */}
                 <div className="w-full mb-4">
                   {(() => {
@@ -1618,6 +1672,7 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                         book={submissionBook}
                         score={scoreStats.correct}
                         totalCount={questions.length}
+                        practiceOnly={questions.length <= 5}
                         rangeText={submissionTitle}
                       />
                     );

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   fetchStudentProfile,
   upsertStudentProfile,
@@ -35,6 +35,15 @@ import {
 } from '../games/world3d/tagPropsCatalog';
 import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
+import {
+  DAILY_ADVENTURE_TASK_COUNT,
+  DAILY_ADVENTURE_REWARD_PER_TASK,
+  DAILY_ADVENTURE_ALL_CLEAR_BONUS,
+  DAILY_ADVENTURE_MIN_DURATION_MS,
+  getLocalDateKey,
+  getDailyAdventureTasks,
+  normalizeDailyAdventureState
+} from '../utils/dailyAdventureHelper';
 import {
   formatStudentId,
   parseStudentId,
@@ -1139,6 +1148,126 @@ export const StudentProvider = ({ children }) => {
     return { ok: true, newlyUnlocked: true, unlocked: nextList };
   }, [currentStudent]);
 
+  // ── 今日冒險任務 (Daily Adventure) ──────────────────────────────────
+  const dailyAdventureTodayStr = getLocalDateKey();
+  const [activeDailyAdventure, setActiveDailyAdventure] = useState(null);
+
+  const dailyAdventureTasks = useMemo(
+    () => getDailyAdventureTasks(currentStudent, dailyAdventureTodayStr),
+    [currentStudent, dailyAdventureTodayStr]
+  );
+
+  const dailyAdventureState = useMemo(
+    () => normalizeDailyAdventureState(currentStudent?.daily_quest?._daily_adventure, dailyAdventureTodayStr),
+    [currentStudent?.daily_quest, dailyAdventureTodayStr]
+  );
+
+  const startDailyAdventureSession = useCallback((task) => {
+    if (!task) return;
+    setActiveDailyAdventure({
+      task,
+      startedAt: Date.now(),
+      guideDismissed: false
+    });
+  }, []);
+
+  const dismissDailyAdventureGuide = useCallback(() => {
+    setActiveDailyAdventure((prev) => (prev ? { ...prev, guideDismissed: true } : null));
+  }, []);
+
+  const clearDailyAdventureSession = useCallback(() => {
+    setActiveDailyAdventure(null);
+  }, []);
+
+  const persistDailyAdventureState = useCallback(async (nextAdvState) => {
+    if (!currentStudent) return;
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const nextDq = mergeDailyQuestPreservingMeta(currentStudent.daily_quest || {}, {
+      ...(currentStudent.daily_quest || {}),
+      _daily_adventure: nextAdvState
+    });
+
+    setCurrentStudent((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, daily_quest: nextDq };
+      // 訪客不寫入 localStorage 跨人紀錄，避免公用平板鎖死下一位訪客
+      if (!isGuestPlain && isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
+      return updated;
+    });
+
+    if (!isGuestPlain && !isIsolatedLocalAccount(currentStudent)) {
+      try {
+        await apiUpdateDailyQuest(currentStudent.student_id, nextDq);
+      } catch (e) {
+        console.warn('今日冒險任務雲端同步異常:', e);
+      }
+    }
+  }, [currentStudent]);
+
+  const completeDailyAdventureTask = useCallback(async (taskId, options = {}) => {
+    if (!currentStudent) return { ok: false, reason: 'not_logged_in' };
+    if (!taskId) return { ok: false, reason: 'invalid_task' };
+
+    const { durationMs = 0, interactionsCount = 1, skipDurationCheck = false } = options;
+    const todayStr = getLocalDateKey();
+    const curState = normalizeDailyAdventureState(currentStudent?.daily_quest?._daily_adventure, todayStr);
+
+    if (curState.completedIds.includes(taskId)) {
+      setActiveDailyAdventure((prev) => (prev?.task?.id === taskId ? null : prev));
+      return { ok: true, alreadyCompleted: true, earnedCoins: 0, state: curState };
+    }
+
+    if (!skipDurationCheck && (durationMs < DAILY_ADVENTURE_MIN_DURATION_MS || interactionsCount < 1)) {
+      return { ok: false, reason: 'too_fast_or_idle' };
+    }
+
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const nextCompletedIds = [...curState.completedIds, taskId];
+    const isNowAllClear = nextCompletedIds.length >= DAILY_ADVENTURE_TASK_COUNT;
+    const shouldGrantAllClearBonus = !isGuestPlain && isNowAllClear && !curState.bonusClaimed;
+    const earnedCoins = isGuestPlain
+      ? 0
+      : (DAILY_ADVENTURE_REWARD_PER_TASK + (shouldGrantAllClearBonus ? DAILY_ADVENTURE_ALL_CLEAR_BONUS : 0));
+
+    const nextAdvState = {
+      ...curState,
+      date: todayStr,
+      completedIds: nextCompletedIds,
+      bonusClaimed: curState.bonusClaimed || shouldGrantAllClearBonus,
+      completedAt: curState.completedAt || (isNowAllClear ? Date.now() : null),
+      dismissedBanner: curState.dismissedBanner
+    };
+
+    await persistDailyAdventureState(nextAdvState);
+    if (earnedCoins > 0) {
+      await addCoins(earnedCoins);
+    }
+    setActiveDailyAdventure((prev) => (prev?.task?.id === taskId ? null : prev));
+
+    return {
+      ok: true,
+      alreadyCompleted: false,
+      isGuestDemo: isGuestPlain,
+      earnedCoins,
+      allClearBonusGranted: shouldGrantAllClearBonus,
+      state: nextAdvState
+    };
+  }, [currentStudent, persistDailyAdventureState, addCoins]);
+
+  const dismissDailyAdventureBanner = useCallback(async () => {
+    if (!currentStudent) return;
+    const todayStr = getLocalDateKey();
+    const curState = normalizeDailyAdventureState(currentStudent?.daily_quest?._daily_adventure, todayStr);
+    if (curState.dismissedBanner) return;
+    await persistDailyAdventureState({
+      ...curState,
+      date: todayStr,
+      dismissedBanner: true
+    });
+  }, [currentStudent, persistDailyAdventureState]);
+
   const value = {
     currentStudent,
     isLoggedIn: Boolean(currentStudent),
@@ -1188,7 +1317,15 @@ export const StudentProvider = ({ children }) => {
     currentSemesterId: getCurrentSemesterId(),
     semesterName: getSemesterDisplayName(),
     semesterNotice,
-    clearSemesterNotice: () => setSemesterNotice(null)
+    clearSemesterNotice: () => setSemesterNotice(null),
+    dailyAdventureTasks,
+    dailyAdventureState,
+    activeDailyAdventure,
+    startDailyAdventureSession,
+    dismissDailyAdventureGuide,
+    clearDailyAdventureSession,
+    completeDailyAdventureTask,
+    dismissDailyAdventureBanner
   };
 
   return (
