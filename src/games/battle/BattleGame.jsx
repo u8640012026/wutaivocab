@@ -99,6 +99,7 @@ export const BattleGame = ({
   setSettings,
   words = [],
   onBack,
+  onHideHeader,
   autoJoinCode = null
 }) => {
   const { t } = useI18n();
@@ -107,6 +108,11 @@ export const BattleGame = ({
   const [hubMode, setHubMode] = useState(() => (autoJoinCode ? 'multiplayer' : 'select')); // 'select' | 'local-setup' | 'multiplayer'
   const [localPlayerMode, setLocalPlayerMode] = useState('1p'); // '1p' | '2p'
   const [localActiveGame, setLocalActiveGame] = useState(null); // null | 'word-arena' | 'dots'
+
+  useEffect(() => {
+    onHideHeader?.(Boolean(localActiveGame));
+    return () => onHideHeader?.(false);
+  }, [localActiveGame, onHideHeader]);
   const [showNicknameModal, setShowNicknameModal] = useState(false);
   const [selectedArena, setSelectedArena] = useState(FIXED_ARENAS[0]);
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('wutai_player_name') || '');

@@ -118,6 +118,7 @@ export function App() {
     dailyAdventureState,
     startDailyAdventureSession
   } = useStudent();
+  const [hideGlobalHeader, setHideGlobalHeader] = useState(false);
 
   const [isDailyAdvModalOpen, setIsDailyAdvModalOpen] = useState(false);
   const pendingDailyTaskRef = useRef(null);
@@ -740,7 +741,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && (
+      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -939,7 +940,9 @@ export function App() {
               setSettings={setSettings}
               words={words}
               autoJoinCode={autoJoinCode}
+              onHideHeader={setHideGlobalHeader}
               onBack={() => {
+                setHideGlobalHeader(false);
                 setAutoJoinCode(null);
                 handleNavigate('lobby');
               }}

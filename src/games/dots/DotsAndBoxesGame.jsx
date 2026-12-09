@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { ArrowLeft, Volume2, Users, Bot, RotateCcw, Trophy, Clock, Sparkles, Ban } from 'lucide-react';
+import { ArrowLeft, Volume2, Users, Bot, RotateCcw, Trophy, Clock, Sparkles } from 'lucide-react';
 import { useStudent } from '../../context/StudentContext';
 import { useI18n } from '../../context/I18nContext';
 import { soundEngine } from '../../services/audio';
@@ -72,7 +72,9 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
 
   // Grades 3-6: Vocabulary 4-choice
   const units = Array.isArray(selectedUnits) ? selectedUnits : [];
-  let pool = words.filter((w) => units.length === 0 || units.includes(w.unit));
+  let pool = words.filter(
+    (w) => units.length === 0 || units.includes(`${w.book}-${w.lesson}`) || units.includes(w.unit)
+  );
   if (pool.length < 4) pool = words;
   if (pool.length < 4) {
     return {
@@ -514,28 +516,24 @@ export function DotsAndBoxesGame({
             {isEn ? 'Opponent turn...' : '等待對手作答中...'}
           </div>
         ) : phase === 'drawing' ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center">
-            <div className="text-xs font-bold text-amber-300 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-              {isEn ? 'Connect 2 dots on the slate!' : '請在中央石板連兩點畫線！'}
+          <div className="flex-1 flex flex-col items-center justify-center gap-1.5 text-center">
+            <div className="text-xs sm:text-sm font-black text-amber-300 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 animate-pulse" />
+              {isEn ? 'Connect 2 adjacent dots on the slate!' : '請在中央石板連兩點畫線！'}
             </div>
-            <button
-              onClick={() => switchTurn(turn === 'p1' ? 'p2' : 'p1')}
-              className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white flex items-center gap-1.5"
-            >
-              <Ban className="w-3.5 h-3.5" />
-              {isEn ? 'End Turn' : '結束回合'}
-            </button>
+            <p className="text-[11px] text-slate-400">
+              {isEn ? 'Completing a box requires drawing another line (+5s).' : '圍成一格後必須再畫一線（+5 秒），直到未成格為止'}
+            </p>
           </div>
         ) : (
           question && (
             <div>
-              <div className="flex items-baseline justify-between gap-2 mb-1.5">
-                <span className="text-[11px] text-slate-400">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] sm:text-xs font-bold text-slate-300">
                   {isEn ? question.promptEn : question.promptZh}
                 </span>
                 {question.displayPrompt && (
-                  <span className="text-base sm:text-lg font-black text-white truncate">
+                  <span className="text-lg sm:text-2xl font-black text-amber-200 tracking-wide">
                     {question.displayPrompt}
                   </span>
                 )}
@@ -545,7 +543,7 @@ export function DotsAndBoxesGame({
                   <button
                     key={`${opt}-${idx}`}
                     onClick={() => handleAnswer(side, opt)}
-                    className="py-2 px-2 rounded-xl bg-slate-800/90 hover:bg-amber-500 hover:text-stone-950 border border-slate-700 font-bold text-xs sm:text-sm text-white transition active:scale-95 truncate"
+                    className="py-2.5 px-2 rounded-xl bg-slate-800/95 hover:bg-amber-500 hover:text-stone-950 border border-slate-600 font-bold text-xs sm:text-sm text-white transition active:scale-95 truncate"
                   >
                     {opt}
                   </button>
@@ -559,7 +557,7 @@ export function DotsAndBoxesGame({
   };
 
   return (
-    <div className="relative min-h-[calc(100dvh-64px)] w-full flex flex-col justify-between text-white overflow-hidden p-2 sm:p-3">
+    <div className="relative min-h-[100dvh] w-full flex flex-col justify-between text-white overflow-hidden p-2 sm:p-3">
       {/* Dawn Dawu Mountain & Wutai Slate Courtyard Backdrop */}
       <div className="fixed inset-0 pointer-events-none z-0 select-none">
         <img src={BG_COURTYARD} alt="Wutai Slate Courtyard" className="w-full h-full object-cover brightness-[0.58]" />
@@ -726,19 +724,25 @@ export function DotsAndBoxesGame({
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
                     <line x1={pA.x} y1={pA.y + 1.2} x2={pB.x} y2={pB.y + 1.2} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
-                    {/* Drawn line outer glow (breathing pulse for AI last edge) */}
+                    {/* Drawn line outer glow (real SVG breathing pulse for AI last edge) */}
                     {owner && (owner === 'p1' || owner === 'p2') && (
                       <line
                         x1={pA.x}
                         y1={pA.y}
                         x2={pB.x}
                         y2={pB.y}
-                        stroke={glowStroke}
-                        strokeWidth={isLastAi ? 12 : 9}
+                        stroke={isLastAi ? '#bae6fd' : glowStroke}
+                        strokeWidth={isLastAi ? 14 : 9}
                         strokeLinecap="round"
-                        opacity={isLastAi ? 0.65 : 0.32}
-                        className={isLastAi ? 'animate-pulse' : undefined}
-                      />
+                        opacity={isLastAi ? 0.85 : 0.32}
+                      >
+                        {isLastAi && (
+                          <>
+                            <animate attributeName="stroke-width" values="7;17;7" dur="1.1s" repeatCount="indefinite" />
+                            <animate attributeName="opacity" values="0.25;0.95;0.25" dur="1.1s" repeatCount="indefinite" />
+                          </>
+                        )}
+                      </line>
                     )}
                     {/* Drawn line core */}
                     {owner && (
@@ -779,19 +783,25 @@ export function DotsAndBoxesGame({
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
                     <line x1={pA.x + 1.2} y1={pA.y} x2={pB.x + 1.2} y2={pB.y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
-                    {/* Drawn line outer glow (breathing pulse for AI last edge) */}
+                    {/* Drawn line outer glow (real SVG breathing pulse for AI last edge) */}
                     {owner && (owner === 'p1' || owner === 'p2') && (
                       <line
                         x1={pA.x}
                         y1={pA.y}
                         x2={pB.x}
                         y2={pB.y}
-                        stroke={glowStroke}
-                        strokeWidth={isLastAi ? 12 : 9}
+                        stroke={isLastAi ? '#bae6fd' : glowStroke}
+                        strokeWidth={isLastAi ? 14 : 9}
                         strokeLinecap="round"
-                        opacity={isLastAi ? 0.65 : 0.32}
-                        className={isLastAi ? 'animate-pulse' : undefined}
-                      />
+                        opacity={isLastAi ? 0.85 : 0.32}
+                      >
+                        {isLastAi && (
+                          <>
+                            <animate attributeName="stroke-width" values="7;17;7" dur="1.1s" repeatCount="indefinite" />
+                            <animate attributeName="opacity" values="0.25;0.95;0.25" dur="1.1s" repeatCount="indefinite" />
+                          </>
+                        )}
+                      </line>
                     )}
                     {/* Drawn line core */}
                     {owner && (
@@ -878,8 +888,12 @@ export function DotsAndBoxesGame({
         </div>
       ) : (
         <div className="relative z-10 max-w-5xl w-full mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {renderPlayerPanel('p1')}
-          {renderPlayerPanel('p2')}
+          <div className={mode === '2p' && turn !== 'p1' ? 'hidden sm:block' : ''}>
+            {renderPlayerPanel('p1')}
+          </div>
+          <div className={mode === '1p' || turn !== 'p2' ? 'hidden sm:block' : ''}>
+            {renderPlayerPanel('p2')}
+          </div>
         </div>
       )}
     </div>
