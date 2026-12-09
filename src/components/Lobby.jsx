@@ -374,7 +374,8 @@ export const Lobby = ({
         { id: 'swipe', name: '極速是非滑牌', iconComp: Flame, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '30秒對決' },
         { id: 'meteor', name: '3D 隕石防衛戰', iconComp: Rocket, iconColor: 'text-amber-400', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '打字擊墜' },
         { id: 'snake', name: '叢林神山貪蛇', iconComp: Zap, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '百步蛇' },
-        { id: 'word-arena', name: '單字快打擂台', iconComp: Swords, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '1P/2P 快打' }
+        { id: 'word-arena', name: '單字快打擂台', iconComp: Swords, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '1P/2P 快打' },
+        { id: 'dots', name: '石板圍地盤', iconComp: Layers, iconColor: 'text-amber-300', iconBg: 'bg-stone-500/30 border-amber-400/40', badge: '1P/2P 棋盤' }
       ]
     },
     {

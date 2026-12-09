@@ -96,6 +96,7 @@ export function WordArenaGame({
   qualifyingBook = null,
   initialMode = '1p',
   onlineSession = null,
+  balancedArena = false,
   onBack,
 }) {
   const { lang, toggleLang, t } = useI18n();
@@ -289,7 +290,7 @@ export function WordArenaGame({
 
   const nextAiTargetTime = useCallback((fighter, options = {}) => {
     const aiCfg = fighter.ai || {};
-    let baseMs = aiCfg.reactionMs ?? 3000;
+    let baseMs = balancedArena ? 2350 : (aiCfg.reactionMs ?? 3000);
     const rightMaxHp = matchRef.current.right?.maxHp || fighter.maxHp || ARENA_MAX_HP;
     const rightHpRatio = (matchRef.current.right?.hp ?? rightMaxHp) / rightMaxHp;
 
@@ -354,9 +355,17 @@ export function WordArenaGame({
     const qLeft = buildArenaQuestion(activePool, normalizedWords, questionMode, null);
     const qRight = buildArenaQuestion(activePool, normalizedWords, questionMode, qLeft?.wordId);
 
-    const isPvP = isOnline || matchMode === '2p';
+    let effectiveRightFighter = rightFighter;
+    if (balancedArena && matchMode === '1p' && !isOnline) {
+      const candidates = PLAYABLE_FIGHTERS.filter((f) => f.id !== leftFighterId);
+      const picked = candidates[Math.floor(Math.random() * candidates.length)] || PLAYABLE_FIGHTERS[0];
+      setRightFighterId(picked.id);
+      effectiveRightFighter = picked;
+    }
+
+    const isPvP = balancedArena || isOnline || matchMode === '2p';
     const initLeft = createSideState(qLeft, leftFighter, isPvP);
-    const initRight = createSideState(qRight, rightFighter, isPvP);
+    const initRight = createSideState(qRight, effectiveRightFighter, isPvP);
 
     matchRef.current.phase = 'battle';
     matchRef.current.isPaused = false;
@@ -579,7 +588,7 @@ export function WordArenaGame({
         const nowTs = Date.now();
 
         // 1. Compute base + attacker special damage
-        const isPvP = isOnline || matchMode === '2p';
+        const isPvP = balancedArena || isOnline || matchMode === '2p';
         let rawDamage = getCombatStats(attackerFighter, isPvP).damage?.[tier] ?? ARENA_DAMAGE[tier];
         if (attackerFighter.special?.id === 'flame_enrage' && latestAtt.enraged) {
           rawDamage = Math.round(rawDamage * (attackerFighter.special.enrageDamageMult || 1.5));
@@ -1689,7 +1698,7 @@ export function WordArenaGame({
           <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 max-w-[172px] sm:max-w-[380px] md:max-w-none">
             {rosterList.map((f) => {
               const active = f.id === selectedId;
-              const unlocked = !enforceUnlock || isFighterUnlocked(f, arenaUnlocked);
+              const unlocked = balancedArena || !enforceUnlock || isFighterUnlocked(f, arenaUnlocked);
               return (
                 <button
                   key={f.id}

@@ -33,7 +33,7 @@ export const HandwritingGame = ({
   onBack
 }) => {
   const { t } = useI18n();
-  const { currentStudent } = useStudent();
+  const { currentStudent, completeDailyAdventureTask } = useStudent();
   const { isDark } = useTheme();
 
   // 模式：'tracing' (描寫自學版 - 有螢光導引，不登排行榜) | 'challenge' (實戰默寫版 - 無導引，評分登榜)
@@ -735,6 +735,7 @@ export const HandwritingGame = ({
       setIsFinished(true);
       soundEngine.win();
       confetti({ particleCount: 80, spread: 80, origin: { y: 0.55 } });
+      completeDailyAdventureTask?.('adv_game_handwriting', { skipDurationCheck: true });
     }
   };
 

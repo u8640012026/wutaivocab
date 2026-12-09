@@ -13,6 +13,7 @@ import { SnakeGame } from './games/snake/SnakeGame';
 import { MemoryGameSingle } from './games/memory/MemoryGameSingle';
 import { BattleGame } from './games/battle/BattleGame';
 import { WordArenaGame } from './games/wordArena/WordArenaGame';
+import { DotsAndBoxesGame } from './games/dots/DotsAndBoxesGame';
 import { AlphabetMazeGame } from './games/maze/AlphabetMazeGame';
 import { SwipeCardGame } from './games/swipe/SwipeCardGame';
 import { VocabEscapeGame } from './games/escape/VocabEscapeGame';
@@ -137,7 +138,7 @@ export function App() {
         'phonics', 'teaching', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory',
         'mole', 'swipe', 'meteor', 'snake', 'sentence', 'spelling', 'handwriting',
-        'battle', 'word-arena', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
+        'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
       ];
       if (VALID_VIEWS.includes(target)) return target;
       if (target.startsWith('quiz-')) return target;
@@ -942,6 +943,14 @@ export function App() {
                 setAutoJoinCode(null);
                 handleNavigate('lobby');
               }}
+            />
+          )}
+
+          {currentView === 'dots' && (
+            <DotsAndBoxesGame
+              words={words}
+              settings={settings}
+              onBack={() => handleNavigate('lobby')}
             />
           )}
 

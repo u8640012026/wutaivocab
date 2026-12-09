@@ -13,7 +13,8 @@ import {
   ArrowLeft, Swords, Users, Heart, Zap,
   Trophy, Play, RefreshCw, Lock, CheckCircle2, AlertCircle,
   Eye, Maximize2, Minimize2, Sparkles, Flame, Skull, Crown,
-  UserX, Gamepad2, BookOpen, Check, Settings2, SlidersHorizontal, ChevronRight, X, ShieldCheck
+  UserX, Gamepad2, BookOpen, Check, Settings2, SlidersHorizontal, ChevronRight, X, ShieldCheck,
+  Bot, Wifi, Edit3, Layers
 } from 'lucide-react';
 import { MeteorCanvas3D } from '../meteor/MeteorCanvas3D';
 import { MeteorEasterEggs2D } from '../meteor/MeteorEasterEggs2D';
@@ -22,6 +23,7 @@ import { EmergencyRaidMeteor } from './EmergencyRaidMeteor';
 import { calculateMeteorDuration, calculateMeteorMotionProgress } from '../meteor/meteorPhysics';
 import { PowerUpCodexModal } from '../memory/PowerUpCodexModal';
 import { WordArenaGame } from '../wordArena/WordArenaGame';
+import { DotsAndBoxesGame } from '../dots/DotsAndBoxesGame';
 import { PLAYABLE_FIGHTERS } from '../wordArena/arenaRoster';
 
 const POSTER_BATTLE = '/assets/lobby/theme_battle.jpg';
@@ -102,6 +104,10 @@ export const BattleGame = ({
   const { t } = useI18n();
   const battleUnitsRef = useRef(settings?.selectedUnits || []);
   const [view, setView] = useState('menu'); // 'menu' | 'lobby' | 'playing' | 'result'
+  const [hubMode, setHubMode] = useState(() => (autoJoinCode ? 'multiplayer' : 'select')); // 'select' | 'local-setup' | 'multiplayer'
+  const [localPlayerMode, setLocalPlayerMode] = useState('1p'); // '1p' | '2p'
+  const [localActiveGame, setLocalActiveGame] = useState(null); // null | 'word-arena' | 'dots'
+  const [showNicknameModal, setShowNicknameModal] = useState(false);
   const [selectedArena, setSelectedArena] = useState(FIXED_ARENAS[0]);
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('wutai_player_name') || '');
   const [isHost, setIsHost] = useState(false);
@@ -116,6 +122,13 @@ export const BattleGame = ({
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const hasSelectedUnits = true;
   const { currentStudent, isLoggedIn, addCoins } = useStudent();
+
+  useEffect(() => {
+    if (!playerName && currentStudent?.name) {
+      setPlayerName(currentStudent.name);
+      localStorage.setItem('wutai_player_name', currentStudent.name);
+    }
+  }, [playerName, currentStudent?.name]);
   const [showCodex, setShowCodex] = useState(false);
   const [isScopeModalOpen, setIsScopeModalOpen] = useState(false);
   const [modalBookId, setModalBookId] = useState('1');
@@ -464,9 +477,9 @@ export const BattleGame = ({
     } catch (e) {}
   }, []);
 
-  // ── 大廳零長連線架構：1-Shot 快照探測 ──
+  // ── 大廳零長連線架構：1-Shot 快照探測（僅進入「多人連線」欄位時才觸發） ──
   useEffect(() => {
-    if (view !== 'menu') return;
+    if (view !== 'menu' || hubMode !== 'multiplayer') return;
 
     let isCancelled = false;
     setIsProbing(true);
@@ -540,7 +553,7 @@ export const BattleGame = ({
       cleanupProbes();
       setIsProbing(false);
     };
-  }, [view, probeCounter, syncEvictChannel]);
+  }, [view, hubMode, probeCounter, syncEvictChannel]);
 
   // 僅切斷目前對局的房間連線（讓玩家留在本地結算畫面同時立刻釋出房間、隔絕下一局廣播）
   const detachBattleChannelOnly = useCallback(() => {
@@ -1675,56 +1688,347 @@ export const BattleGame = ({
     };
   }, []);
 
-  // ── 畫面 1：全校三大限定擂台大廳 (Arena Selection) ──
+  // ── 畫面 1：連線對戰館 3 欄入口 + 單機/同機選遊戲 + 全校三大限定擂台大廳 ──
   if (view === 'menu') {
+    if (localActiveGame === 'word-arena') {
+      return (
+        <WordArenaGame
+          words={words}
+          settings={settings}
+          initialMode={localPlayerMode}
+          balancedArena={true}
+          onBack={() => setLocalActiveGame(null)}
+        />
+      );
+    }
+
+    if (localActiveGame === 'dots') {
+      return (
+        <DotsAndBoxesGame
+          words={words}
+          settings={settings}
+          initialMode={localPlayerMode}
+          initialPlayerName={playerName}
+          onBack={() => setLocalActiveGame(null)}
+        />
+      );
+    }
+
+    const LOCAL_BATTLE_GAMES = [
+      {
+        id: 'word-arena',
+        title: '單字快打擂台',
+        enTitle: 'WORD ARENA',
+        desc: localPlayerMode === '1p' ? '單人選角討伐 AI 頭目，連擊發動特殊技！' : '雙人同機快打對決，比拼手速與單字力！',
+        icon: Swords,
+        accent: 'from-rose-500 to-orange-500',
+        border: 'border-rose-400/50',
+        badge: localPlayerMode === '1p' ? '1P vs AI' : '2P 同機快打',
+      },
+      {
+        id: 'dots',
+        title: '石板圍地盤',
+        enTitle: 'SLATE DOTS & BOXES',
+        desc: localPlayerMode === '1p' ? '答對單字連兩點畫線，4×4 石板搶贏電腦！' : '共用平板輪流答題畫線，圍成最多石板獲勝！',
+        icon: Layers,
+        accent: 'from-amber-500 to-yellow-500',
+        border: 'border-amber-400/50',
+        badge: localPlayerMode === '1p' ? '1P vs AI' : '2P 同機棋盤',
+      },
+    ];
+
     return (
       <div className="relative min-h-[calc(100vh-64px)] w-full overflow-hidden text-white font-sans">
-        {/* 電影級多人連線競技場海報背景 */}
+        {/* 原館海報虛化背景 + 玻璃擬態遮罩 */}
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden select-none">
           <img
             src={POSTER_BATTLE}
             alt="Multiplayer Live Battle Arena"
-            className="w-full h-full object-cover object-center brightness-[0.45] contrast-[1.15]"
+            className="w-full h-full object-cover object-center brightness-[0.38] contrast-[1.1] scale-105 blur-[3px]"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-purple-950/35 to-slate-950/95 backdrop-blur-[1px]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/90 via-purple-950/45 to-slate-950/95 sm:backdrop-blur-sm" />
         </div>
 
         {/* 🏛️ 8 大希臘眾神 3D 輪轉圖鑑彈窗 */}
         <PowerUpCodexModal isOpen={showCodex} onClose={() => setShowCodex(false)} />
 
+        {/* 暱稱設定小彈跳視窗 */}
+        {showNicknameModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
+            <div className="w-full max-w-sm rounded-3xl bg-slate-900/95 border border-purple-400/50 p-5 shadow-2xl">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Edit3 className="w-4 h-4 text-amber-400" />
+                  設定對戰暱稱
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowNicknameModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-400 mb-3">
+                {currentStudent?.name ? '已自動帶入登入姓名，也可自由修改對戰暱稱：' : '請輸入你的對戰暱稱（例：501小明）：'}
+              </p>
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPlayerName(val);
+                  if (val.trim()) localStorage.setItem('wutai_player_name', val.trim());
+                }}
+                maxLength={14}
+                placeholder="輸入戰鬥暱稱"
+                className="w-full py-2.5 px-3 rounded-xl border border-purple-400/50 bg-slate-950 text-center font-black text-sm text-white outline-none focus:border-amber-400 mb-4"
+              />
+              <Button3D
+                variant="amber"
+                size="md"
+                onClick={() => {
+                  soundEngine.click();
+                  setShowNicknameModal(false);
+                }}
+                className="w-full"
+              >
+                確認暱稱
+              </Button3D>
+            </div>
+          </div>
+        )}
+
         <div className="relative z-10 w-full max-w-5xl mx-auto px-4 py-4 animate-fadeIn pb-14">
-          <div className="flex items-center justify-between mb-4">
-            <Button3D variant="slate" size="sm" onClick={onBack} icon={ArrowLeft}>
-              {t.backLobby}
-            </Button3D>
+          {/* 頂部導覽列 */}
+          <div className="flex items-center justify-between gap-2 mb-4">
+            {hubMode === 'select' ? (
+              <Button3D variant="slate" size="sm" onClick={onBack} icon={ArrowLeft}>
+                {t.backLobby}
+              </Button3D>
+            ) : (
+              <Button3D
+                variant="slate"
+                size="sm"
+                onClick={() => {
+                  soundEngine.click();
+                  setHubMode('select');
+                }}
+                icon={ArrowLeft}
+              >
+                更換模式
+              </Button3D>
+            )}
+
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
                   soundEngine.click();
-                  setShowCodex(true);
+                  setShowNicknameModal(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/25 via-yellow-500/30 to-amber-500/25 hover:from-amber-500/40 hover:to-yellow-500/40 border border-amber-400/60 text-amber-200 text-xs font-black transition-all cursor-pointer shadow-sm active:scale-95"
-                title="查看 8 大希臘眾神特異功能卡圖鑑 (3D 輪轉)"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-amber-400/50 text-amber-200 text-xs font-black transition cursor-pointer"
               >
-                <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-                <span>🏛️ 8 大希臘眾神圖鑑</span>
+                <Edit3 className="w-3.5 h-3.5 text-amber-400" />
+                <span>{playerName?.trim() || '設定暱稱'}</span>
               </button>
-              <button
-                onClick={() => setProbeCounter(c => c + 1)}
-                disabled={isProbing}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-purple-500/40 text-purple-200 text-xs font-black transition-all cursor-pointer shadow-sm active:scale-95"
-                title="重新檢查三大擂台即時狀態"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin text-purple-400' : 'text-purple-400'}`} />
-                <span>{isProbing ? '探測中...' : '探測擂台'}</span>
-              </button>
-              <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-purple-950/80 border border-purple-500/50 text-purple-200 text-xs font-black shadow-lg shadow-purple-500/20">
-                <Swords className="w-4 h-4 text-purple-400" />
-                <span>全校三大限定即時對戰擂台</span>
-              </div>
+
+              {hubMode === 'multiplayer' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.click();
+                      setShowCodex(true);
+                    }}
+                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/25 to-yellow-500/25 border border-amber-400/60 text-amber-200 text-xs font-black cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                    <span>圖鑑</span>
+                  </button>
+                  <button
+                    onClick={() => setProbeCounter(c => c + 1)}
+                    disabled={isProbing}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-purple-500/40 text-purple-200 text-xs font-black cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isProbing ? 'animate-spin text-purple-400' : 'text-purple-400'}`} />
+                    <span className="hidden sm:inline">{isProbing ? '探測中...' : '重新探測'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
+
+          {/* ── 層級 A：直立三選欄入口 (手機上中下極簡排列) ── */}
+          {hubMode === 'select' && (
+            <div className="animate-fadeIn">
+              <div className="text-center mb-5">
+                <h2 className="text-2xl sm:text-3xl font-black text-white font-heading drop-shadow-md">
+                  ⚔️ 對戰競技館
+                </h2>
+                <p className="text-xs sm:text-sm text-purple-200/80 mt-1 hidden sm:block">
+                  選擇 1P 單人練功、2P 同機切磋，或進入全校多人連線三房！
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
+                {/* 左欄：1P vs 電腦 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setLocalPlayerMode('1p');
+                    setHubMode('local-setup');
+                  }}
+                  className="group text-left p-5 sm:p-7 rounded-3xl bg-slate-900/85 sm:backdrop-blur-md border-2 border-amber-500/40 hover:border-amber-400 shadow-2xl transition-transform duration-200 sm:hover:scale-[1.02] active:scale-[0.98] flex sm:flex-col items-center sm:items-start justify-between gap-4 sm:min-h-[290px] cursor-pointer"
+                >
+                  <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-4">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 shrink-0">
+                      <Bot className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                    <div>
+                      <span className="hidden sm:inline-block text-[10px] font-mono font-bold text-amber-300 tracking-wider mb-1">
+                        SOLO VS AI
+                      </span>
+                      <h3 className="text-lg sm:text-2xl font-black text-white">1P vs 電腦</h3>
+                      <p className="text-xs text-slate-300 mt-1 hidden sm:block">
+                        免開房、不耗連線數，隨時單人挑戰電腦 AI！
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-amber-500 text-stone-950 font-black text-xs shrink-0 flex items-center gap-1">
+                    選擇遊戲 <ChevronRight className="w-4 h-4" />
+                  </span>
+                </button>
+
+                {/* 中欄：2P 同機 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setLocalPlayerMode('2p');
+                    setHubMode('local-setup');
+                  }}
+                  className="group text-left p-5 sm:p-7 rounded-3xl bg-slate-900/85 sm:backdrop-blur-md border-2 border-sky-500/40 hover:border-sky-400 shadow-2xl transition-transform duration-200 sm:hover:scale-[1.02] active:scale-[0.98] flex sm:flex-col items-center sm:items-start justify-between gap-4 sm:min-h-[290px] cursor-pointer"
+                >
+                  <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-4">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-center text-sky-300 shrink-0">
+                      <Users className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                    <div>
+                      <span className="hidden sm:inline-block text-[10px] font-mono font-bold text-sky-300 tracking-wider mb-1">
+                        2P SHARED DEVICE
+                      </span>
+                      <h3 className="text-lg sm:text-2xl font-black text-white">2P 同機對戰</h3>
+                      <p className="text-xs text-slate-300 mt-1 hidden sm:block">
+                        兩位同學共用同一台平板，免房號立即面對面 PK！
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-sky-500 text-stone-950 font-black text-xs shrink-0 flex items-center gap-1">
+                    選擇遊戲 <ChevronRight className="w-4 h-4" />
+                  </span>
+                </button>
+
+                {/* 右欄：多人連線三房 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setHubMode('multiplayer');
+                  }}
+                  className="group text-left p-5 sm:p-7 rounded-3xl bg-slate-900/85 sm:backdrop-blur-md border-2 border-purple-500/50 hover:border-purple-400 shadow-2xl transition-transform duration-200 sm:hover:scale-[1.02] active:scale-[0.98] flex sm:flex-col items-center sm:items-start justify-between gap-4 sm:min-h-[290px] cursor-pointer"
+                >
+                  <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-4">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-purple-500/20 border border-purple-400/50 flex items-center justify-center text-purple-300 shrink-0">
+                      <Wifi className="w-6 h-6 sm:w-7 sm:h-7" />
+                    </div>
+                    <div>
+                      <span className="hidden sm:inline-block text-[10px] font-mono font-bold text-purple-300 tracking-wider mb-1">
+                        ONLINE 3 ROOMS
+                      </span>
+                      <h3 className="text-lg sm:text-2xl font-black text-white">多人連線</h3>
+                      <p className="text-xs text-slate-300 mt-1 hidden sm:block">
+                        進入 1001～1003 三大即時連線擂台，最多 4 人同房競技！
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-purple-500 text-white font-black text-xs shrink-0 flex items-center gap-1">
+                    進入三房 <ChevronRight className="w-4 h-4" />
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ── 層級 B：1P / 2P 選遊戲與單字範圍（不碰連線房） ── */}
+          {hubMode === 'local-setup' && (
+            <div className="space-y-4 animate-fadeIn">
+              <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-900/85 sm:backdrop-blur-md border border-white/15">
+                <div>
+                  <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                    {localPlayerMode === '1p' ? '1P vs 電腦' : '2P 同機對戰'}
+                  </span>
+                  <h2 className="text-lg sm:text-xl font-black text-white mt-1">
+                    步驟 1：確認題庫範圍 → 步驟 2：點擊遊戲開打
+                  </h2>
+                </div>
+                <Button3D
+                  variant="amber"
+                  size="sm"
+                  onClick={() => {
+                    soundEngine.click();
+                    setModalBookId(currentScopeInfo.bookId || '1');
+                    setIsScopeModalOpen(true);
+                  }}
+                >
+                  ⚙️ {currentScopeInfo.title} ({currentScopeInfo.count}字)
+                </Button3D>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {LOCAL_BATTLE_GAMES.map((g) => {
+                  const IconComp = g.icon;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        setLocalActiveGame(g.id);
+                      }}
+                      className={`p-5 rounded-3xl bg-slate-900/90 sm:backdrop-blur-md border-2 ${g.border} hover:scale-[1.01] active:scale-[0.98] transition text-left shadow-xl flex flex-col justify-between gap-4 cursor-pointer`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${g.accent} flex items-center justify-center text-white shadow-lg shrink-0`}>
+                            <IconComp className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-mono text-slate-400">{g.enTitle}</span>
+                            <h3 className="text-xl font-black text-white">{g.title}</h3>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-white/10 text-amber-200 shrink-0">
+                          {g.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-slate-300">{g.desc}</p>
+                      <div className="flex justify-end">
+                        <span className="px-4 py-2 rounded-xl bg-amber-500 text-stone-950 font-black text-xs flex items-center gap-1">
+                          <Play className="w-3.5 h-3.5" /> 立即開戰
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ── 層級 C：多人連線三房大廳 ── */}
+          {hubMode === 'multiplayer' && (
+            <>
 
           <div className="p-4 sm:p-5 mb-3 rounded-2xl bg-slate-950/85 backdrop-blur-md border border-purple-500/40 shadow-[0_0_30px_rgba(168,85,247,0.2)] text-center relative overflow-hidden">
             <div className="absolute -top-20 -right-20 w-48 h-48 rounded-full bg-purple-600/20 blur-3xl pointer-events-none" />
@@ -2021,6 +2325,9 @@ export const BattleGame = ({
                 建議同學先前往【星空防衛戰】單人模式熱身，稍後點擊右上角「探測擂台」搶進！
               </p>
             </div>
+          )}
+
+            </>
           )}
 
           {/* 自訂單元範圍彈窗 */}

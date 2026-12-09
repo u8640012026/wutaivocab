@@ -1512,6 +1512,11 @@ async function run() {
   await waitForAppReady();
   const battleCheck = await client.evaluate(`
     (async () => {
+      const mpBtn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').includes('多人連線'));
+      if (mpBtn) {
+        mpBtn.click();
+        await new Promise(r => setTimeout(r, 300));
+      }
       const nameInput = document.querySelector('input[placeholder*="暱稱"]');
       if (nameInput) {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
