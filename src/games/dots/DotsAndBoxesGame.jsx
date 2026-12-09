@@ -72,11 +72,13 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
   }
 
   // Grades 3-6: Vocabulary 4-choice
+  const getEn = (w) => String(w?.en || w?.word || '').trim();
+  const getZh = (w) => String(w?.zh || w?.meaning || '').trim();
   const units = Array.isArray(selectedUnits) ? selectedUnits : [];
   let pool = words.filter(
-    (w) => units.length === 0 || units.includes(`${w.book}-${w.lesson}`) || units.includes(w.unit)
+    (w) => getEn(w) && getZh(w) && (units.length === 0 || units.includes(`${w.book}-${w.lesson}`) || units.includes(w.unit))
   );
-  if (pool.length < 4) pool = words;
+  if (pool.length < 4) pool = words.filter((w) => getEn(w) && getZh(w));
   if (pool.length < 4) {
     return {
       kind: 'g1-listen',
@@ -90,19 +92,21 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
   }
 
   const target = pool[Math.floor(Math.random() * pool.length)];
+  const targetEn = getEn(target);
+  const targetZh = getZh(target);
   const distractors = shuffle(
-    pool.filter((w) => w.word !== target.word && w.meaning?.trim() !== target.meaning?.trim())
+    pool.filter((w) => getEn(w) !== targetEn && getZh(w) !== targetZh)
   ).slice(0, 3);
-  const options = shuffle([target.meaning, ...distractors.map((d) => d.meaning)]);
+  const options = shuffle([targetZh, ...distractors.map((d) => getZh(d))]);
 
   return {
     kind: 'vocab-4',
     promptZh: '選中文意思',
     promptEn: 'Pick meaning',
-    audioText: target.word,
-    displayPrompt: target.word,
+    audioText: targetEn,
+    displayPrompt: targetEn,
     options,
-    answer: target.meaning,
+    answer: targetZh,
   };
 }
 
@@ -768,7 +772,7 @@ export function DotsAndBoxesGame({
                       >
                         {isLastAi && (
                           <>
-                            <animate attributeName="stroke-width" values="7;17;7" dur="1.1s" repeatCount="indefinite" />
+                            <animate attributeName="stroke-width" values="6;12;6" dur="1.1s" repeatCount="indefinite" />
                             <animate attributeName="opacity" values="0.25;0.95;0.25" dur="1.1s" repeatCount="indefinite" />
                           </>
                         )}
