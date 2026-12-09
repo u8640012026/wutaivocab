@@ -14,6 +14,8 @@ import {
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const TURN_MAX_SECONDS = 30;
+const BG_COURTYARD = '/assets/dots/dots_courtyard_bg.webp';
+const SLATE_SLAB_IMG = '/assets/dots/dots_slate_slab.webp';
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -38,8 +40,8 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
     const options = shuffle([displayTarget, ...distractors]);
     return {
       kind: 'g1-listen',
-      promptZh: '聽語音選出正確字母',
-      promptEn: 'Listen & pick the letter',
+      promptZh: '聽語音選字母',
+      promptEn: 'Listen & pick letter',
       audioText: target,
       displayPrompt: '',
       options,
@@ -59,8 +61,8 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
     const options = shuffle([correct, ...distractors]);
     return {
       kind: 'g2-case',
-      promptZh: showUpper ? '選出對應的小寫字母' : '選出對應的大寫字母',
-      promptEn: showUpper ? 'Pick the matching lowercase' : 'Pick the matching uppercase',
+      promptZh: showUpper ? '選對應小寫' : '選對應大寫',
+      promptEn: showUpper ? 'Pick lowercase' : 'Pick uppercase',
       audioText: target,
       displayPrompt: shown,
       options,
@@ -75,8 +77,8 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
   if (pool.length < 4) {
     return {
       kind: 'g1-listen',
-      promptZh: '聽語音選出正確字母',
-      promptEn: 'Listen & pick the letter',
+      promptZh: '聽語音選字母',
+      promptEn: 'Listen & pick letter',
       audioText: 'A',
       displayPrompt: '',
       options: ['A', 'B', 'C'],
@@ -92,8 +94,8 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
 
   return {
     kind: 'vocab-4',
-    promptZh: '選出正確的中文意思',
-    promptEn: 'Pick the correct meaning',
+    promptZh: '選中文意思',
+    promptEn: 'Pick meaning',
     audioText: target.word,
     displayPrompt: target.word,
     options,
@@ -101,7 +103,13 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
   };
 }
 
-export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = null, initialPlayerName = '' }) {
+export function DotsAndBoxesGame({
+  words = [],
+  settings,
+  onBack,
+  initialMode = null,
+  initialPlayerName = '',
+}) {
   const { currentStudent, addCoins, addQuestPoints } = useStudent();
   const { lang } = useI18n();
   const isEn = lang === 'en';
@@ -127,6 +135,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
   );
   const [statusMsg, setStatusMsg] = useState('');
   const [boardShake, setBoardShake] = useState(false);
+  const [lastAiEdge, setLastAiEdge] = useState(null); // Highlight AI's last drawn edge with breathing glow
 
   // Drag-to-connect state
   const [dragStartDot, setDragStartDot] = useState(null);
@@ -162,6 +171,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
       setPhase('answering');
       setTimeLeft(TURN_MAX_SECONDS);
       setStatusMsg('');
+      setLastAiEdge(null);
       nextQuestion();
     },
     [nextQuestion]
@@ -185,7 +195,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
     [mode, isEn, nextQuestion]
   );
 
-  // Countdown timer for answering & drawing phases
+  // Countdown timer
   useEffect(() => {
     if (!mode || (phase !== 'answering' && phase !== 'drawing')) return;
     const timer = setInterval(() => {
@@ -200,12 +210,11 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
     return () => clearInterval(timer);
   }, [mode, phase]);
 
-  // Handle timeout when timeLeft hits 0
   useEffect(() => {
     if (!mode || timeLeft > 0) return;
     if (phase === 'answering' || phase === 'drawing') {
       soundEngine.wrong?.();
-      setStatusMsg(isEn ? 'Time is up! Turn switched.' : '時間到！換對手回合');
+      setStatusMsg(isEn ? 'Time up! Turn switched.' : '時間到！換對手回合');
       switchTurn(turn === 'p1' ? 'p2' : 'p1');
     }
   }, [timeLeft, mode, phase, turn, isEn, switchTurn]);
@@ -221,6 +230,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
       }
       const { completedBoxes, nextBoard } = applyEdgeMove(board, edgeKey, 'p2');
       setBoard(nextBoard);
+      setLastAiEdge(edgeKey);
       const nextScores = getScores(nextBoard);
       if (nextScores.remaining === 0) {
         setPhase('gameover');
@@ -233,7 +243,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
         soundEngine.click?.();
         switchTurn('p1');
       }
-    }, 650);
+    }, 700);
     return () => clearTimeout(timer);
   }, [mode, phase, turn, board, isEn, switchTurn]);
 
@@ -257,15 +267,15 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
     }
   }, [phase, mode, scores.p1, scores.p2, addCoins, addQuestPoints]);
 
-  const handleAnswer = (choice) => {
-    if (phase !== 'answering' || !question) return;
+  const handleAnswer = (playerSide, choice) => {
+    if (phase !== 'answering' || turn !== playerSide || !question) return;
     if (choice === question.answer) {
       soundEngine.correct?.();
       setPhase('drawing');
-      setStatusMsg(isEn ? 'Correct! Connect 2 adjacent dots.' : '答對了！請連兩點畫線');
+      setStatusMsg(isEn ? 'Correct! Connect 2 adjacent dots.' : '答對了！請在石板上連兩點畫線');
     } else {
       soundEngine.wrong?.();
-      setStatusMsg(isEn ? 'Wrong answer! Turn switched.' : '答錯了！換對手回合');
+      setStatusMsg(isEn ? 'Wrong! Turn switched.' : '答錯了！換對手回合');
       switchTurn(turn === 'p1' ? 'p2' : 'p1');
     }
   };
@@ -289,6 +299,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
       return;
     }
 
+    if (turn === 'p2') setLastAiEdge(edgeKey);
     setBoard(nextBoard);
     const nextScores = getScores(nextBoard);
     if (nextScores.remaining === 0) {
@@ -303,7 +314,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
       setStatusMsg(
         isEn
           ? `Nice! +5s & draw another line!`
-          : `太棒了！圍成 ${completedBoxes.length} 格，+5 秒再畫一線！`
+          : `圍成 ${completedBoxes.length} 格！+5 秒再畫一線`
       );
     } else {
       soundEngine.click?.();
@@ -311,9 +322,9 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
     }
   };
 
-  // SVG coordinate helpers (5x5 dots in 320x320 viewBox)
+  // SVG coordinates aligned inside the carved Rukai border of dots_slate_slab.webp
   const SVG_SIZE = 320;
-  const PADDING = 36;
+  const PADDING = 62;
   const STEP = (SVG_SIZE - PADDING * 2) / GRID_SIZE;
 
   const getDotPos = (r, c) => ({
@@ -375,20 +386,25 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
     commitEdge(edgeKey);
   };
 
-  // Mode Selection Screen
+  // Mode Selection Screen (when opened directly from Lobby without initialMode)
   if (!mode) {
     return (
-      <div className="min-h-[calc(100vh-64px)] flex flex-col items-center justify-center p-4 bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-        <div className="w-full max-w-lg rounded-3xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 sm:p-8">
+      <div className="relative min-h-[calc(100vh-64px)] flex flex-col items-center justify-center p-4 text-white overflow-hidden">
+        <div className="fixed inset-0 pointer-events-none z-0">
+          <img src={BG_COURTYARD} alt="" className="w-full h-full object-cover brightness-[0.45]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/45 to-slate-950/85" />
+        </div>
+
+        <div className="relative z-10 w-full max-w-lg rounded-3xl bg-slate-900/90 backdrop-blur-md border border-amber-400/30 shadow-2xl p-6 sm:p-8">
           <div className="flex items-center justify-between mb-6">
             <button
               onClick={onBack}
-              className="flex items-center gap-1.5 text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-amber-500"
+              className="flex items-center gap-1.5 text-sm font-bold text-slate-300 hover:text-amber-400"
             >
               <ArrowLeft className="w-4 h-4" />
               {isEn ? 'Back' : '返回'}
             </button>
-            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
               4×4 {isEn ? 'Slate Edition' : '石板圍地盤'}
             </span>
           </div>
@@ -396,15 +412,15 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
           <h1 className="text-2xl sm:text-3xl font-black text-center mb-2">
             {isEn ? 'Slate Dots & Boxes' : '石板圍地盤'}
           </h1>
-          <p className="text-xs sm:text-sm text-center text-slate-500 dark:text-slate-400 mb-6">
+          <p className="text-xs sm:text-sm text-center text-slate-300 mb-6">
             {isEn
-              ? 'Answer English questions to draw lines on the Rukai slate!'
-              : '答對英語題目取得畫線權，圍出最多石板地盤獲勝！'}
+              ? 'Answer English questions to carve lines on the Rukai slate!'
+              : '答對英語題目取得畫線權，在霧臺石板上圍出最多地盤！'}
           </p>
 
           <div className="space-y-3 mb-6">
             <div>
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-bold text-slate-400 mb-1">
                 {isEn ? 'Player 1 Name' : '1P 玩家暱稱'}
               </label>
               <input
@@ -412,11 +428,11 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
                 value={p1Name}
                 onChange={(e) => setP1Name(e.target.value)}
                 maxLength={14}
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-bold text-slate-400 mb-1">
                 {isEn ? 'Player 2 Name (2P Mode)' : '2P 玩家暱稱（雙人同機用）'}
               </label>
               <input
@@ -424,7 +440,7 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
                 value={p2Name}
                 onChange={(e) => setP2Name(e.target.value)}
                 maxLength={14}
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950/80 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
           </div>
@@ -455,40 +471,132 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
 
   const p2Display = mode === '1p' ? (isEn ? 'Wutai AI' : '霧臺電腦') : p2Name;
 
+  const renderPlayerPanel = (side) => {
+    const isMyTurn = turn === side;
+    const isP1 = side === 'p1';
+    const label = isP1 ? p1Name : p2Display;
+    const accentBorder = isP1 ? 'border-amber-400/60' : 'border-sky-400/60';
+    const activeRing = isMyTurn ? (isP1 ? 'ring-2 ring-amber-400 shadow-amber-500/20' : 'ring-2 ring-sky-400 shadow-sky-500/20') : 'opacity-70';
+
+    if (mode === '1p' && !isP1) {
+      return (
+        <div className={`rounded-2xl bg-slate-900/85 backdrop-blur-md border ${accentBorder} ${activeRing} p-3 flex flex-col justify-center items-center text-center min-h-[118px] transition-all`}>
+          <Bot className={`w-7 h-7 mb-1 ${isMyTurn ? 'text-sky-400 animate-bounce' : 'text-slate-400'}`} />
+          <div className="text-xs font-black text-sky-300">{label}</div>
+          <div className="text-[11px] text-slate-300 mt-1">
+            {isMyTurn
+              ? (isEn ? 'Carving on the slate...' : '正在石板上思考連線...')
+              : (isEn ? 'Waiting for your move' : '等待你的回合')}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className={`rounded-2xl bg-slate-900/88 backdrop-blur-md border ${accentBorder} ${activeRing} p-2.5 sm:p-3 flex flex-col justify-between min-h-[118px] transition-all`}>
+        <div className="flex items-center justify-between gap-1 mb-1.5">
+          <span className={`text-[11px] font-black px-2 py-0.5 rounded-full ${isP1 ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}`}>
+            {label} {isMyTurn ? (isEn ? '• Active' : '• 回合中') : ''}
+          </span>
+          {isMyTurn && phase === 'answering' && question && (
+            <button
+              onClick={() => soundEngine.speak?.(question.audioText)}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 text-[11px] font-bold hover:bg-sky-500/30"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              {isEn ? 'Play' : '播音'}
+            </button>
+          )}
+        </div>
+
+        {!isMyTurn ? (
+          <div className="flex-1 flex items-center justify-center text-xs text-slate-400 font-bold">
+            {isEn ? 'Opponent turn...' : '等待對手作答中...'}
+          </div>
+        ) : phase === 'drawing' ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center">
+            <div className="text-xs font-bold text-amber-300 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+              {isEn ? 'Connect 2 dots on the slate!' : '請在中央石板連兩點畫線！'}
+            </div>
+            <button
+              onClick={() => switchTurn(turn === 'p1' ? 'p2' : 'p1')}
+              className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white flex items-center gap-1.5"
+            >
+              <Ban className="w-3.5 h-3.5" />
+              {isEn ? 'End Turn' : '結束回合'}
+            </button>
+          </div>
+        ) : (
+          question && (
+            <div>
+              <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                <span className="text-[11px] text-slate-400">
+                  {isEn ? question.promptEn : question.promptZh}
+                </span>
+                {question.displayPrompt && (
+                  <span className="text-base sm:text-lg font-black text-white truncate">
+                    {question.displayPrompt}
+                  </span>
+                )}
+              </div>
+              <div className={`grid gap-1.5 ${question.options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                {question.options.map((opt, idx) => (
+                  <button
+                    key={`${opt}-${idx}`}
+                    onClick={() => handleAnswer(side, opt)}
+                    className="py-2 px-2 rounded-xl bg-slate-800/90 hover:bg-amber-500 hover:text-stone-950 border border-slate-700 font-bold text-xs sm:text-sm text-white transition active:scale-95 truncate"
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2 sm:p-4">
-      {/* Top Bar */}
-      <div className="max-w-4xl w-full mx-auto flex items-center justify-between gap-2 mb-3">
+    <div className="relative min-h-[calc(100dvh-64px)] w-full flex flex-col justify-between text-white overflow-hidden p-2 sm:p-3">
+      {/* Dawn Dawu Mountain & Wutai Slate Courtyard Backdrop */}
+      <div className="fixed inset-0 pointer-events-none z-0 select-none">
+        <img src={BG_COURTYARD} alt="Wutai Slate Courtyard" className="w-full h-full object-cover brightness-[0.58]" />
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-transparent to-slate-950/90" />
+      </div>
+
+      {/* Top Scoreboard & Timer */}
+      <div className="relative z-10 max-w-5xl w-full mx-auto flex items-center justify-between gap-2">
         <button
           onClick={onBack}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900/85 border border-white/15 text-xs font-bold hover:border-amber-400"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="hidden sm:inline">{isEn ? 'Lobby' : '返回大廳'}</span>
+          <span className="hidden sm:inline">{isEn ? 'Back' : '返回'}</span>
         </button>
 
-        {/* Scoreboard */}
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div
-            className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-black transition ${
+            className={`px-3 py-1 rounded-xl border text-xs sm:text-sm font-black transition ${
               turn === 'p1'
-                ? 'bg-amber-500 text-white border-amber-400 shadow-md scale-105'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                ? 'bg-amber-500 text-stone-950 border-amber-300 shadow-lg scale-105'
+                : 'bg-slate-900/85 border-white/15 text-slate-200'
             }`}
           >
             {p1Name}: {scores.p1}
           </div>
 
-          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-amber-300 text-xs sm:text-sm font-black">
+          <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/90 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-black">
             <Clock className="w-3.5 h-3.5" />
             <span>{timeLeft}s</span>
           </div>
 
           <div
-            className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-black transition ${
+            className={`px-3 py-1 rounded-xl border text-xs sm:text-sm font-black transition ${
               turn === 'p2'
-                ? 'bg-sky-500 text-white border-sky-400 shadow-md scale-105'
-                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                ? 'bg-sky-500 text-stone-950 border-sky-300 shadow-lg scale-105'
+                : 'bg-slate-900/85 border-white/15 text-slate-200'
             }`}
           >
             {p2Display}: {scores.p2}
@@ -497,299 +605,285 @@ export function DotsAndBoxesGame({ words = [], settings, onBack, initialMode = n
 
         <button
           onClick={() => startGame(mode)}
-          className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:text-amber-500"
+          className="p-2 rounded-xl bg-slate-900/85 border border-white/15 hover:text-amber-400"
           title={isEn ? 'Restart' : '重新開局'}
         >
           <RotateCcw className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Main Arena: Slate Board + Answer Area */}
-      <div className="max-w-4xl w-full mx-auto flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-        {/* Left: Rukai Slate Board */}
-        <div className="flex flex-col items-center">
-          <div
-            className={`relative p-3 sm:p-4 rounded-3xl bg-gradient-to-br from-stone-700 via-stone-800 to-stone-900 border-4 border-stone-600 shadow-2xl ${
-              boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
-            }`}
+      {/* Center: Realistic Rukai Slate Slab */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center my-1">
+        <div
+          className={`relative w-[275px] h-[275px] sm:w-[340px] sm:h-[340px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
+            boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
+          }`}
+        >
+          <img
+            src={SLATE_SLAB_IMG}
+            alt="Rukai Slate Board"
+            className="absolute inset-0 w-full h-full object-cover rounded-2xl select-none pointer-events-none"
+          />
+
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${SVG_SIZE} ${SVG_SIZE}`}
+            className="relative z-10 w-full h-full touch-none select-none"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
           >
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${SVG_SIZE} ${SVG_SIZE}`}
-              className="w-[270px] h-[270px] sm:w-[320px] sm:h-[320px] touch-none select-none"
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-            >
-              {/* Boxes */}
-              {Array.from({ length: GRID_SIZE }).map((_, r) =>
-                Array.from({ length: GRID_SIZE }).map((__, c) => {
-                  const key = `${r}-${c}`;
-                  const owner = board.boxes[key];
-                  const pos = getDotPos(r, c);
-                  let fill = 'transparent';
-                  if (owner === 'disabled') fill = 'rgba(24,24,27,0.75)';
-                  else if (owner === 'p1') fill = 'rgba(245,158,11,0.35)';
-                  else if (owner === 'p2') fill = 'rgba(14,165,233,0.35)';
+            <defs>
+              <radialGradient id="stone-pit" cx="42%" cy="42%" r="58%">
+                <stop offset="0%" stopColor="#09090b" />
+                <stop offset="65%" stopColor="#1c1917" />
+                <stop offset="100%" stopColor="#44403c" />
+              </radialGradient>
+              <filter id="glow-amber" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="3.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="glow-sky" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
 
-                  return (
-                    <g key={key}>
-                      <rect
-                        x={pos.x + 3}
-                        y={pos.y + 3}
-                        width={STEP - 6}
-                        height={STEP - 6}
-                        rx={8}
-                        fill={fill}
-                      />
-                      {owner === 'disabled' && (
-                        <text
-                          x={pos.x + STEP / 2}
-                          y={pos.y + STEP / 2 + 6}
-                          textAnchor="middle"
-                          fontSize="20"
-                          fill="#71717a"
-                        >
-                          ✕
-                        </text>
-                      )}
-                      {(owner === 'p1' || owner === 'p2') && (
-                        <text
-                          x={pos.x + STEP / 2}
-                          y={pos.y + STEP / 2 + 6}
-                          textAnchor="middle"
-                          fontSize="16"
-                          fontWeight="900"
-                          fill={owner === 'p1' ? '#fcd34d' : '#7dd3fc'}
-                        >
-                          {owner === 'p1' ? '1P' : mode === '1p' ? 'AI' : '2P'}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })
-              )}
+            {/* Claimed & Disabled Boxes */}
+            {Array.from({ length: GRID_SIZE }).map((_, r) =>
+              Array.from({ length: GRID_SIZE }).map((__, c) => {
+                const key = `${r}-${c}`;
+                const owner = board.boxes[key];
+                const pos = getDotPos(r, c);
+                let fill = 'transparent';
+                if (owner === 'disabled') fill = 'rgba(12,10,9,0.72)';
+                else if (owner === 'p1') fill = 'rgba(245,158,11,0.28)';
+                else if (owner === 'p2') fill = 'rgba(56,189,248,0.28)';
 
-              {/* Horizontal Edges */}
-              {Array.from({ length: GRID_SIZE + 1 }).map((_, r) =>
-                Array.from({ length: GRID_SIZE }).map((__, c) => {
-                  const key = `h-${r}-${c}`;
-                  const owner = board.edges[key];
-                  const pA = getDotPos(r, c);
-                  const pB = getDotPos(r, c + 1);
-                  const stroke =
-                    owner === 'p1'
-                      ? '#f59e0b'
-                      : owner === 'p2'
-                        ? '#38bdf8'
-                        : owner
-                          ? '#a8a29e'
-                          : 'rgba(255,255,255,0.12)';
-                  return (
-                    <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
-                      <line
-                        x1={pA.x}
-                        y1={pA.y}
-                        x2={pB.x}
-                        y2={pB.y}
-                        stroke="transparent"
-                        strokeWidth={18}
-                      />
-                      <line
-                        x1={pA.x}
-                        y1={pA.y}
-                        x2={pB.x}
-                        y2={pB.y}
-                        stroke={stroke}
-                        strokeWidth={owner ? 6 : 3}
-                        strokeLinecap="round"
-                      />
-                    </g>
-                  );
-                })
-              )}
-
-              {/* Vertical Edges */}
-              {Array.from({ length: GRID_SIZE }).map((_, r) =>
-                Array.from({ length: GRID_SIZE + 1 }).map((__, c) => {
-                  const key = `v-${r}-${c}`;
-                  const owner = board.edges[key];
-                  const pA = getDotPos(r, c);
-                  const pB = getDotPos(r + 1, c);
-                  const stroke =
-                    owner === 'p1'
-                      ? '#f59e0b'
-                      : owner === 'p2'
-                        ? '#38bdf8'
-                        : owner
-                          ? '#a8a29e'
-                          : 'rgba(255,255,255,0.12)';
-                  return (
-                    <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
-                      <line
-                        x1={pA.x}
-                        y1={pA.y}
-                        x2={pB.x}
-                        y2={pB.y}
-                        stroke="transparent"
-                        strokeWidth={18}
-                      />
-                      <line
-                        x1={pA.x}
-                        y1={pA.y}
-                        x2={pB.x}
-                        y2={pB.y}
-                        stroke={stroke}
-                        strokeWidth={owner ? 6 : 3}
-                        strokeLinecap="round"
-                      />
-                    </g>
-                  );
-                })
-              )}
-
-              {/* Active Drag Preview Line */}
-              {dragStartDot && dragPointer && (
-                <line
-                  x1={getDotPos(dragStartDot.r, dragStartDot.c).x}
-                  y1={getDotPos(dragStartDot.r, dragStartDot.c).y}
-                  x2={dragPointer.x}
-                  y2={dragPointer.y}
-                  stroke={turn === 'p1' ? '#fbbf24' : '#38bdf8'}
-                  strokeWidth={5}
-                  strokeDasharray="6 4"
-                  strokeLinecap="round"
-                />
-              )}
-
-              {/* 5x5 Slate Dots */}
-              {Array.from({ length: GRID_SIZE + 1 }).map((_, r) =>
-                Array.from({ length: GRID_SIZE + 1 }).map((__, c) => {
-                  const pos = getDotPos(r, c);
-                  const isStart = dragStartDot?.r === r && dragStartDot?.c === c;
-                  return (
-                    <circle
-                      key={`dot-${r}-${c}`}
-                      cx={pos.x}
-                      cy={pos.y}
-                      r={isStart ? 9 : 6.5}
-                      fill={isStart ? '#fbbf24' : '#e7e5e4'}
-                      stroke="#44403c"
-                      strokeWidth={2}
+                return (
+                  <g key={key}>
+                    <rect
+                      x={pos.x + 3}
+                      y={pos.y + 3}
+                      width={STEP - 6}
+                      height={STEP - 6}
+                      rx={6}
+                      fill={fill}
                     />
-                  );
-                })
-              )}
-            </svg>
+                    {owner === 'disabled' && (
+                      <text
+                        x={pos.x + STEP / 2}
+                        y={pos.y + STEP / 2 + 6}
+                        textAnchor="middle"
+                        fontSize="18"
+                        fill="#78716c"
+                      >
+                        ✕
+                      </text>
+                    )}
+                    {(owner === 'p1' || owner === 'p2') && (
+                      <text
+                        x={pos.x + STEP / 2}
+                        y={pos.y + STEP / 2 + 5}
+                        textAnchor="middle"
+                        fontSize="13"
+                        fontWeight="900"
+                        fill={owner === 'p1' ? '#fde68a' : '#bae6fd'}
+                      >
+                        {owner === 'p1' ? '1P' : mode === '1p' ? 'AI' : '2P'}
+                      </text>
+                    )}
+                  </g>
+                );
+              })
+            )}
+
+            {/* Horizontal Edges */}
+            {Array.from({ length: GRID_SIZE + 1 }).map((_, r) =>
+              Array.from({ length: GRID_SIZE }).map((__, c) => {
+                const key = `h-${r}-${c}`;
+                const owner = board.edges[key];
+                const isLastAi = key === lastAiEdge;
+                const pA = getDotPos(r, c);
+                const pB = getDotPos(r, c + 1);
+                const stroke =
+                  owner === 'p1'
+                    ? '#f59e0b'
+                    : owner === 'p2'
+                      ? '#38bdf8'
+                      : '#78716c';
+                return (
+                  <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
+                    {!owner && (
+                      <>
+                        <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
+                        <line x1={pA.x} y1={pA.y + 1.2} x2={pB.x} y2={pB.y + 1.2} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
+                      </>
+                    )}
+                    {isLastAi && (
+                      <line
+                        x1={pA.x}
+                        y1={pA.y}
+                        x2={pB.x}
+                        y2={pB.y}
+                        stroke="#7dd3fc"
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        opacity="0.65"
+                        className="animate-pulse"
+                        filter="url(#glow-sky)"
+                      />
+                    )}
+                    {owner && (
+                      <line
+                        x1={pA.x}
+                        y1={pA.y}
+                        x2={pB.x}
+                        y2={pB.y}
+                        stroke={stroke}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                        filter={owner === 'p1' ? 'url(#glow-amber)' : owner === 'p2' ? 'url(#glow-sky)' : undefined}
+                      />
+                    )}
+                  </g>
+                );
+              })
+            )}
+
+            {/* Vertical Edges */}
+            {Array.from({ length: GRID_SIZE }).map((_, r) =>
+              Array.from({ length: GRID_SIZE + 1 }).map((__, c) => {
+                const key = `v-${r}-${c}`;
+                const owner = board.edges[key];
+                const isLastAi = key === lastAiEdge;
+                const pA = getDotPos(r, c);
+                const pB = getDotPos(r + 1, c);
+                const stroke =
+                  owner === 'p1'
+                    ? '#f59e0b'
+                    : owner === 'p2'
+                      ? '#38bdf8'
+                      : '#78716c';
+                return (
+                  <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
+                    {!owner && (
+                      <>
+                        <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
+                        <line x1={pA.x + 1.2} y1={pA.y} x2={pB.x + 1.2} y2={pB.y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
+                      </>
+                    )}
+                    {isLastAi && (
+                      <line
+                        x1={pA.x}
+                        y1={pA.y}
+                        x2={pB.x}
+                        y2={pB.y}
+                        stroke="#7dd3fc"
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        opacity="0.65"
+                        className="animate-pulse"
+                        filter="url(#glow-sky)"
+                      />
+                    )}
+                    {owner && (
+                      <line
+                        x1={pA.x}
+                        y1={pA.y}
+                        x2={pB.x}
+                        y2={pB.y}
+                        stroke={stroke}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                        filter={owner === 'p1' ? 'url(#glow-amber)' : owner === 'p2' ? 'url(#glow-sky)' : undefined}
+                      />
+                    )}
+                  </g>
+                );
+              })
+            )}
+
+            {/* Active Drag Line */}
+            {dragStartDot && dragPointer && (
+              <line
+                x1={getDotPos(dragStartDot.r, dragStartDot.c).x}
+                y1={getDotPos(dragStartDot.r, dragStartDot.c).y}
+                x2={dragPointer.x}
+                y2={dragPointer.y}
+                stroke={turn === 'p1' ? '#fbbf24' : '#38bdf8'}
+                strokeWidth={5}
+                strokeDasharray="6 4"
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* 5x5 Chiseled Stone-Notch Dots */}
+            {Array.from({ length: GRID_SIZE + 1 }).map((_, r) =>
+              Array.from({ length: GRID_SIZE + 1 }).map((__, c) => {
+                const pos = getDotPos(r, c);
+                const isStart = dragStartDot?.r === r && dragStartDot?.c === c;
+                return (
+                  <g key={`dot-${r}-${c}`}>
+                    <circle cx={pos.x + 0.8} cy={pos.y + 0.8} r={isStart ? 9.5 : 7} fill="rgba(255,255,255,0.12)" />
+                    <circle cx={pos.x} cy={pos.y} r={isStart ? 9 : 6.5} fill="url(#stone-pit)" stroke="#0c0a09" strokeWidth={1} />
+                    {isStart && <circle cx={pos.x} cy={pos.y} r={4.2} fill="#fbbf24" />}
+                  </g>
+                );
+              })
+            )}
+          </svg>
+        </div>
+
+        {statusMsg && (
+          <div className="mt-1 px-3 py-0.5 rounded-full bg-slate-950/80 border border-amber-400/30 text-[11px] sm:text-xs font-bold text-amber-300">
+            {statusMsg}
           </div>
-          {statusMsg && (
-            <p className="mt-2 text-xs sm:text-sm font-bold text-amber-600 dark:text-amber-300 text-center">
-              {statusMsg}
-            </p>
-          )}
-        </div>
-
-        {/* Right: Answer / Drawing Control Panel */}
-        <div className="rounded-3xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow-xl p-5 sm:p-6">
-          {phase === 'gameover' ? (
-            <div className="text-center space-y-4">
-              <Trophy className="w-12 h-12 text-amber-500 mx-auto" />
-              <h2 className="text-2xl font-black">
-                {scores.p1 > scores.p2
-                  ? `${p1Name} ${isEn ? 'Wins!' : '獲勝！'}`
-                  : `${p2Display} ${isEn ? 'Wins!' : '獲勝！'}`}
-              </h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                {p1Name}: {scores.p1} — {p2Display}: {scores.p2}
-              </p>
-              <div className="flex gap-3 justify-center pt-2">
-                <button
-                  onClick={() => startGame(mode)}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 text-white font-bold shadow hover:bg-amber-600"
-                >
-                  {isEn ? 'Play Again' : '再戰一局'}
-                </button>
-                <button
-                  onClick={onBack}
-                  className="px-5 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold"
-                >
-                  {isEn ? 'Lobby' : '回大廳'}
-                </button>
-              </div>
-            </div>
-          ) : phase === 'drawing' ? (
-            <div className="text-center space-y-4 py-4">
-              <Sparkles className="w-10 h-10 text-amber-500 mx-auto animate-bounce" />
-              <h2 className="text-lg sm:text-xl font-black">
-                {isEn ? 'Draw a line on the slate!' : '請在石板上連線畫一條邊！'}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                {isEn
-                  ? 'Drag between 2 adjacent dots. Completing a box gives +5s & another line!'
-                  : '用手指拖曳連接相鄰兩點；圍成一格可 +5 秒並再畫一線。'}
-              </p>
-              <button
-                onClick={() => switchTurn(turn === 'p1' ? 'p2' : 'p1')}
-                className="w-full py-3 rounded-2xl bg-slate-800 dark:bg-slate-700 text-white font-bold hover:bg-slate-700 flex items-center justify-center gap-2"
-              >
-                <Ban className="w-4 h-4" />
-                {isEn ? 'End Turn' : '結束回合'}
-              </button>
-            </div>
-          ) : phase === 'ai-thinking' ? (
-            <div className="text-center py-10 space-y-3">
-              <Bot className="w-12 h-12 text-sky-500 mx-auto animate-pulse" />
-              <p className="font-bold text-slate-500 dark:text-slate-400">
-                {isEn ? 'AI is choosing a line...' : '電腦正在思考要畫哪一條線...'}
-              </p>
-            </div>
-          ) : (
-            question && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">
-                    {turn === 'p1' ? p1Name : p2Display} {isEn ? 'Turn' : '回合'}
-                  </span>
-                  <button
-                    onClick={() => soundEngine.speak?.(question.audioText)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-300 text-xs font-bold hover:bg-sky-500/25"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                    {isEn ? 'Listen' : '播放語音'}
-                  </button>
-                </div>
-
-                <div className="text-center py-2">
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-                    {isEn ? question.promptEn : question.promptZh}
-                  </p>
-                  {question.displayPrompt && (
-                    <div className="text-3xl sm:text-4xl font-black tracking-wide text-slate-900 dark:text-white">
-                      {question.displayPrompt}
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className={`grid gap-2.5 ${
-                    question.options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
-                  }`}
-                >
-                  {question.options.map((opt, idx) => (
-                    <button
-                      key={`${opt}-${idx}`}
-                      onClick={() => handleAnswer(opt)}
-                      className="py-3.5 px-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-500 hover:text-white border border-slate-200 dark:border-slate-700 font-bold text-base sm:text-lg transition active:scale-95"
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )
-          )}
-        </div>
+        )}
       </div>
+
+      {/* Bottom Arena Panels: Bottom-Left 1P Answer Area & Bottom-Right 2P/AI Panel */}
+      {phase === 'gameover' ? (
+        <div className="relative z-10 max-w-xl w-full mx-auto rounded-3xl bg-slate-900/95 backdrop-blur-md border-2 border-amber-400/60 p-5 text-center shadow-2xl">
+          <Trophy className="w-10 h-10 text-amber-400 mx-auto mb-1" />
+          <h2 className="text-xl sm:text-2xl font-black">
+            {scores.p1 > scores.p2
+              ? `${p1Name} ${isEn ? 'Wins!' : '獲勝！'}`
+              : `${p2Display} ${isEn ? 'Wins!' : '獲勝！'}`}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-300 mt-1">
+            {p1Name}: {scores.p1} — {p2Display}: {scores.p2}
+            {mode === '2p' && (isEn ? ' (Local practice)' : '（2P 同機切磋不計獎勵）')}
+          </p>
+          <div className="flex gap-3 justify-center mt-3">
+            <button
+              onClick={() => startGame(mode)}
+              className="px-5 py-2 rounded-xl bg-amber-500 text-stone-950 font-black text-sm hover:bg-amber-400"
+            >
+              {isEn ? 'Play Again' : '再戰一局'}
+            </button>
+            <button
+              onClick={onBack}
+              className="px-5 py-2 rounded-xl bg-slate-800 text-white font-bold text-sm border border-slate-600"
+            >
+              {isEn ? 'Back' : '返回'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="relative z-10 max-w-5xl w-full mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {renderPlayerPanel('p1')}
+          {renderPlayerPanel('p2')}
+        </div>
+      )}
     </div>
   );
 }
