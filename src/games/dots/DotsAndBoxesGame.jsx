@@ -217,43 +217,58 @@ export function DotsAndBoxesGame({
     return () => clearInterval(timer);
   }, [mode, phase]);
 
-  useEffect(() => {
-    if (!mode || timeLeft > 0) return;
-    if (phase === 'answering') {
-      soundEngine.wrong?.();
-      setStatusMsg(isEn ? 'Time up! Turn switched.' : '時間到！換對手回合');
-      switchTurn(turn === 'p1' ? 'p2' : 'p1');
-    } else if (phase === 'drawing') {
-      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
-      if (available.length === 0) {
-        setPhase('gameover');
-        return;
+  const autoResolveDrawingTimeout = useCallback(
+    (startBoard, activeTurn) => {
+      let curBoard = startBoard;
+      let lastDrawn = null;
+      let loops = 0;
+      while (loops < 30) {
+        loops++;
+        const available = getAllEdgeKeys().filter((k) => !curBoard.edges[k]);
+        if (available.length === 0) break;
+        const randEdge = available[Math.floor(Math.random() * available.length)];
+        const { completedBoxes, nextBoard } = applyEdgeMove(curBoard, randEdge, activeTurn);
+        curBoard = nextBoard;
+        lastDrawn = randEdge;
+        if (getScores(curBoard).remaining === 0 || completedBoxes.length === 0) {
+          break;
+        }
       }
-      const randEdge = available[Math.floor(Math.random() * available.length)];
-      const { completedBoxes, nextBoard } = applyEdgeMove(board, randEdge, turn);
-      if (turn === 'p2') setLastAiEdge(randEdge);
-      setBoard(nextBoard);
-      const nextScores = getScores(nextBoard);
-      if (nextScores.remaining === 0) {
+      if (activeTurn === 'p2' && lastDrawn) setLastAiEdge(lastDrawn);
+      setBoard(curBoard);
+      if (getScores(curBoard).remaining === 0) {
         soundEngine.win?.();
         setPhase('gameover');
         return;
       }
-      if (completedBoxes.length > 0) {
-        soundEngine.powerUp?.();
-        setTimeLeft(5);
-        setStatusMsg(
-          isEn
-            ? 'Time up! Auto-drew & completed a box! +5s draw again!'
-            : '超時隨機補畫成格！+5 秒請繼續畫下一線'
-        );
-      } else {
-        soundEngine.click?.();
-        setStatusMsg(isEn ? 'Time up! Auto-drew a line.' : '超時自動隨機補畫一線，換對手回合');
-        switchTurn(turn === 'p1' ? 'p2' : 'p1');
+      soundEngine.click?.();
+      setStatusMsg(isEn ? 'Time up! Auto-completed turn.' : '時間到！系統已自動代畫並換手');
+      switchTurn(activeTurn === 'p1' ? 'p2' : 'p1');
+    },
+    [isEn, switchTurn]
+  );
+
+  useEffect(() => {
+    if (!mode || timeLeft > 0) return;
+    if (phase === 'answering') {
+      soundEngine.wrong?.();
+      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
+      if (available.length > 0) {
+        const randEdge = available[Math.floor(Math.random() * available.length)];
+        const { nextBoard } = applyEdgeMove(board, randEdge, turn);
+        if (turn === 'p2') setLastAiEdge(randEdge);
+        setBoard(nextBoard);
+        if (getScores(nextBoard).remaining === 0) {
+          setPhase('gameover');
+          return;
+        }
       }
+      setStatusMsg(isEn ? 'Time up! Random line drawn.' : '作答超時！強制隨機落子並換手');
+      switchTurn(turn === 'p1' ? 'p2' : 'p1');
+    } else if (phase === 'drawing') {
+      autoResolveDrawingTimeout(board, turn);
     }
-  }, [timeLeft, mode, phase, turn, board, isEn, switchTurn]);
+  }, [timeLeft, mode, phase, turn, board, isEn, switchTurn, autoResolveDrawingTimeout]);
 
   // AI turn execution
   useEffect(() => {
@@ -311,7 +326,18 @@ export function DotsAndBoxesGame({
       setStatusMsg(isEn ? 'Correct! Connect 2 adjacent dots.' : '答對了！請在石板上連兩點畫線');
     } else {
       soundEngine.wrong?.();
-      setStatusMsg(isEn ? 'Wrong! Turn switched.' : '答錯了！換對手回合');
+      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
+      if (available.length > 0) {
+        const randEdge = available[Math.floor(Math.random() * available.length)];
+        const { nextBoard } = applyEdgeMove(board, randEdge, turn);
+        if (turn === 'p2') setLastAiEdge(randEdge);
+        setBoard(nextBoard);
+        if (getScores(nextBoard).remaining === 0) {
+          setPhase('gameover');
+          return;
+        }
+      }
+      setStatusMsg(isEn ? 'Wrong! Random line drawn.' : '答錯了！強制隨機落子並換手');
       switchTurn(turn === 'p1' ? 'p2' : 'p1');
     }
   };
@@ -377,7 +403,7 @@ export function DotsAndBoxesGame({
     };
   };
 
-  const findNearestDot = (pt, maxDist = 26) => {
+  const findNearestDot = (pt, maxDist = 30) => {
     if (!pt) return null;
     let best = null;
     let bestD = maxDist;
@@ -754,7 +780,7 @@ export function DotsAndBoxesGame({
                   owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
                   <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
-                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={24} />
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
                     <line x1={pA.x} y1={pA.y + 1.2} x2={pB.x} y2={pB.y + 1.2} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
@@ -813,7 +839,7 @@ export function DotsAndBoxesGame({
                   owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
                   <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
-                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={24} />
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
                     <line x1={pA.x + 1.2} y1={pA.y} x2={pB.x + 1.2} y2={pB.y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
