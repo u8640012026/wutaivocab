@@ -714,33 +714,33 @@ export function DotsAndBoxesGame({
                 const pB = getDotPos(r, c + 1);
                 const stroke =
                   owner === 'p1'
-                    ? '#f59e0b'
+                    ? '#fbbf24'
                     : owner === 'p2'
                       ? '#38bdf8'
-                      : '#78716c';
+                      : '#a8a29e';
+                const glowStroke =
+                  owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
                   <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
-                    {!owner && (
-                      <>
-                        <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
-                        <line x1={pA.x} y1={pA.y + 1.2} x2={pB.x} y2={pB.y + 1.2} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
-                      </>
-                    )}
-                    {isLastAi && (
+                    {/* Recessed stone groove */}
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
+                    <line x1={pA.x} y1={pA.y + 1.2} x2={pB.x} y2={pB.y + 1.2} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
+                    {/* Drawn line outer glow (breathing pulse for AI last edge) */}
+                    {owner && (owner === 'p1' || owner === 'p2') && (
                       <line
                         x1={pA.x}
                         y1={pA.y}
                         x2={pB.x}
                         y2={pB.y}
-                        stroke="#7dd3fc"
-                        strokeWidth={11}
+                        stroke={glowStroke}
+                        strokeWidth={isLastAi ? 12 : 9}
                         strokeLinecap="round"
-                        opacity="0.65"
-                        className="animate-pulse"
-                        filter="url(#glow-sky)"
+                        opacity={isLastAi ? 0.65 : 0.32}
+                        className={isLastAi ? 'animate-pulse' : undefined}
                       />
                     )}
+                    {/* Drawn line core */}
                     {owner && (
                       <line
                         x1={pA.x}
@@ -748,9 +748,8 @@ export function DotsAndBoxesGame({
                         x2={pB.x}
                         y2={pB.y}
                         stroke={stroke}
-                        strokeWidth={5.5}
+                        strokeWidth={5}
                         strokeLinecap="round"
-                        filter={owner === 'p1' ? 'url(#glow-amber)' : owner === 'p2' ? 'url(#glow-sky)' : undefined}
                       />
                     )}
                   </g>
@@ -768,33 +767,33 @@ export function DotsAndBoxesGame({
                 const pB = getDotPos(r + 1, c);
                 const stroke =
                   owner === 'p1'
-                    ? '#f59e0b'
+                    ? '#fbbf24'
                     : owner === 'p2'
                       ? '#38bdf8'
-                      : '#78716c';
+                      : '#a8a29e';
+                const glowStroke =
+                  owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
                   <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={18} />
-                    {!owner && (
-                      <>
-                        <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
-                        <line x1={pA.x + 1.2} y1={pA.y} x2={pB.x + 1.2} y2={pB.y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
-                      </>
-                    )}
-                    {isLastAi && (
+                    {/* Recessed stone groove */}
+                    <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
+                    <line x1={pA.x + 1.2} y1={pA.y} x2={pB.x + 1.2} y2={pB.y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} strokeLinecap="round" />
+                    {/* Drawn line outer glow (breathing pulse for AI last edge) */}
+                    {owner && (owner === 'p1' || owner === 'p2') && (
                       <line
                         x1={pA.x}
                         y1={pA.y}
                         x2={pB.x}
                         y2={pB.y}
-                        stroke="#7dd3fc"
-                        strokeWidth={11}
+                        stroke={glowStroke}
+                        strokeWidth={isLastAi ? 12 : 9}
                         strokeLinecap="round"
-                        opacity="0.65"
-                        className="animate-pulse"
-                        filter="url(#glow-sky)"
+                        opacity={isLastAi ? 0.65 : 0.32}
+                        className={isLastAi ? 'animate-pulse' : undefined}
                       />
                     )}
+                    {/* Drawn line core */}
                     {owner && (
                       <line
                         x1={pA.x}
@@ -802,9 +801,8 @@ export function DotsAndBoxesGame({
                         x2={pB.x}
                         y2={pB.y}
                         stroke={stroke}
-                        strokeWidth={5.5}
+                        strokeWidth={5}
                         strokeLinecap="round"
-                        filter={owner === 'p1' ? 'url(#glow-amber)' : owner === 'p2' ? 'url(#glow-sky)' : undefined}
                       />
                     )}
                   </g>
