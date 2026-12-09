@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { soundEngine } from '../../services/audio';
 import {
   GRID_SIZE,
+  getAllEdgeKeys,
   createInitialBoard,
   applyEdgeMove,
   getScores,
@@ -214,12 +215,41 @@ export function DotsAndBoxesGame({
 
   useEffect(() => {
     if (!mode || timeLeft > 0) return;
-    if (phase === 'answering' || phase === 'drawing') {
+    if (phase === 'answering') {
       soundEngine.wrong?.();
       setStatusMsg(isEn ? 'Time up! Turn switched.' : '時間到！換對手回合');
       switchTurn(turn === 'p1' ? 'p2' : 'p1');
+    } else if (phase === 'drawing') {
+      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
+      if (available.length === 0) {
+        setPhase('gameover');
+        return;
+      }
+      const randEdge = available[Math.floor(Math.random() * available.length)];
+      const { completedBoxes, nextBoard } = applyEdgeMove(board, randEdge, turn);
+      if (turn === 'p2') setLastAiEdge(randEdge);
+      setBoard(nextBoard);
+      const nextScores = getScores(nextBoard);
+      if (nextScores.remaining === 0) {
+        soundEngine.win?.();
+        setPhase('gameover');
+        return;
+      }
+      if (completedBoxes.length > 0) {
+        soundEngine.powerUp?.();
+        setTimeLeft(5);
+        setStatusMsg(
+          isEn
+            ? 'Time up! Auto-drew & completed a box! +5s draw again!'
+            : '超時隨機補畫成格！+5 秒請繼續畫下一線'
+        );
+      } else {
+        soundEngine.click?.();
+        setStatusMsg(isEn ? 'Time up! Auto-drew a line.' : '超時自動隨機補畫一線，換對手回合');
+        switchTurn(turn === 'p1' ? 'p2' : 'p1');
+      }
     }
-  }, [timeLeft, mode, phase, turn, isEn, switchTurn]);
+  }, [timeLeft, mode, phase, turn, board, isEn, switchTurn]);
 
   // AI turn execution
   useEffect(() => {
@@ -613,7 +643,7 @@ export function DotsAndBoxesGame({
       {/* Center: Realistic Rukai Slate Slab */}
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center my-1">
         <div
-          className={`relative w-[275px] h-[275px] sm:w-[340px] sm:h-[340px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
+          className={`relative w-[250px] h-[250px] sm:w-[340px] sm:h-[340px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
             boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
           }`}
         >
