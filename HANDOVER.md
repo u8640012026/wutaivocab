@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-08（3D 山豬影城室內場景 ＋ Word Arena 8 角討伐解鎖／特殊技／PvP 平衡 ＋ 2D／3D 霧臺小鎮 10 位 NPC 雙語 AI 聊天系統上線）  
+> **最後整理**：2026-12-10（《石板圍地盤》1P/2P 上線 ＋ 3 欄式對戰競技館重構 ＋ Word Arena 五五波競技平衡 ＋ 3D 鬼抓人室外限制與傳送清按鈕 ＋ 神筆順每日任務結算修復，三輪正式站黑箱覆核通過）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,21 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-10 《石板圍地盤》1P/2P ＋ 3 欄式對戰競技館 ＋ Word Arena 五五波平衡 ＋ 3D 小鎮覆核修復上線（三輪正式站黑箱覆核通過，`05d7bbe`）**：
+  1. **《石板圍地盤 / Slate Dots & Boxes》（`src/games/dots/dotsEngine.js` / `DotsAndBoxesGame.jsx` / `public/assets/dots/{dots_courtyard_bg,dots_slate_slab}.webp`）**：
+     - `4×4` 魯凱頁岩棋盤隨機註銷 1 格（剩 15 格奇數防平手）＋ 隨機 3 條不重疊且不成「ㄩ」字預設線；搭配朝陽大武山庭院背景、立體石鑿深坑錨點、凹槽石縫與 AI 最後一手 SVG `<animate>` 呼吸脈衝光暈。
+     - **操作與版面**：全頁無干擾頂欄（隱藏全域 `<Header />`）；支援「單點石槽中央」、「拖曳連線」與「點 A 錨點 → 點 B 錨點」三種畫線方式；桌機維持 `320×320` 大石板、手機直向單欄作答、手機橫向（`max-md:landscape`）自動切換左 `215×215` 石板＋右作答區；進行中重開須二次確認。
+     - **年級分流與防漏洞規則**：依 `book === 'abc'` 或 `selectedUnits.includes('abc')` 出字母題（一年級自動播音 3 選 1、二年級大小寫 3 選 1、三～六年級 `w.en`/`w.zh` 四選一）；答對成格必畫下一線（無放棄鈕，+5 秒上限 30 秒）；**禁止免費 Pass**（答錯／作答超時／畫線超時呼叫 `applyPenaltyEdge` 強制補畫 1 條線並換手，優先抽不成格邊，若必成格則分數歸對手）；**2P 同機零金幣／零積分／不計連線勝場榜**（僅 1P 對 AI 獲勝發獎）。
+  2. **連線對戰館 3 欄式架構與單分頁席位辨識（`BattleGame.jsx`）**：
+     - 原館海報虛化＋玻璃擬態入口（手機上／中／下極簡排列），自動帶入登入姓名＋暱稱修改彈窗；左欄（`1P vs 電腦`）與中欄（`2P 同機`）免開房且**不觸發 Supabase Realtime 探測**；右欄（`多人連線`）進入後才 1-Shot 探測 `1001～1003` 三房；修正 `myDeviceIdRef` 加上分頁隨機碼避免同瀏覽器雙分頁兩席皆標為「你」。
+  3. **Word Arena 對戰館五五波平衡模式（`WordArenaGame.jsx` `balancedArena={true}`）**：
+     - 由對戰館進入時 8 位角色全數解鎖（極速館仍維持漸進討伐解鎖），右側不顯示可挑魔王轉盤而改為「開戰時隨機盲抽對手」，雙方套用 `pvp` 平衡體質（預覽與實戰一致）且 AI 統一為 `2,350 ms` 競技標準速度。
+  4. **神筆順每日任務結算修復（`HandwritingGame.jsx`）**：
+     - 全數挑戰完成時呼叫 `completeDailyAdventureTask('adv_game_handwriting', { skipDurationCheck: true })`；全數任務達成後右下角懸浮膠囊自動隱藏。
+  5. **3D 霧臺小鎮鬼抓人室外限制與傳送清按鈕（`World3DCanvas.jsx` / `WutaiTown3DGame.jsx`）**：
+     - 快速傳送（`teleportRequest`）時立即清除 `nearestId`／`nearestSeat`／`nearestAction`，消除退出診所傳送到影城後右下仍殘留「走進貓頭鷹診所」按鈕；「我要玩鬼抓人」與「離開鬼抓人」按鈕僅於室外顯示（所有室內與雪梨隱藏），離開 3D 小鎮時同步呼叫 `leaveTagGame()` 觸發 Worker 計次。
+  6. **Pre-A1 蘇格拉底 60 題批次生成腳本就緒（`scripts/generate_socratic_hints.mjs`）**：支援以 `gemini-4-hydrogen`（`thinkingLevel: 'low'`，15 題/批）生成閱讀與克漏字 60 題防劇透引導提示，待後續接線至檢定館易錯複習 💡 燈泡功能。
 
 - **2026-12-08 全站「今日冒險任務 (`Daily Adventure`)」雙軌上線（與校長室小鎮探索委託徹底分流）**：
   1. **核心抽選引擎與雲端保護 (`src/utils/dailyAdventureHelper.js` / `accountTransferHelper.js` / `StudentContext.jsx`)**：
