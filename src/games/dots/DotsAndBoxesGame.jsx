@@ -6,6 +6,8 @@ import { soundEngine } from '../../services/audio';
 import {
   GRID_SIZE,
   getAllEdgeKeys,
+  getAdjacentBoxes,
+  countBoxEdges,
   createInitialBoard,
   applyEdgeMove,
   getScores,
@@ -28,8 +30,9 @@ function shuffle(arr) {
 }
 
 function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
-  const isAbc = book === 'abc' || grade === 1 || grade === 2;
+  const units = Array.isArray(selectedUnits) ? selectedUnits : [];
   const g = Number(grade || 0);
+  const isAbc = book === 'abc' || units.includes('abc') || (units.length === 0 && (g === 1 || g === 2));
 
   // Grade 1: Listen & pick letter (3 choices, auto-play audio)
   if (isAbc && (g === 1 || (g !== 2 && alphaMode !== 'mixed'))) {
@@ -74,7 +77,6 @@ function buildQuestion({ book, selectedUnits, grade, alphaMode, words = [] }) {
   // Grades 3-6: Vocabulary 4-choice
   const getEn = (w) => String(w?.en || w?.word || '').trim();
   const getZh = (w) => String(w?.zh || w?.meaning || '').trim();
-  const units = Array.isArray(selectedUnits) ? selectedUnits : [];
   let pool = words.filter(
     (w) => getEn(w) && getZh(w) && (units.length === 0 || units.includes(`${w.book}-${w.lesson}`) || units.includes(w.unit))
   );
@@ -143,6 +145,8 @@ export function DotsAndBoxesGame({
   const [statusMsg, setStatusMsg] = useState('');
   const [boardShake, setBoardShake] = useState(false);
   const [lastAiEdge, setLastAiEdge] = useState(null); // Highlight AI's last drawn edge with breathing glow
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [tapStartDot, setTapStartDot] = useState(null);
 
   // Drag-to-connect state
   const [dragStartDot, setDragStartDot] = useState(null);
@@ -217,33 +221,37 @@ export function DotsAndBoxesGame({
     return () => clearInterval(timer);
   }, [mode, phase]);
 
-  const autoResolveDrawingTimeout = useCallback(
-    (startBoard, activeTurn) => {
-      let curBoard = startBoard;
-      let lastDrawn = null;
-      let loops = 0;
-      while (loops < 30) {
-        loops++;
-        const available = getAllEdgeKeys().filter((k) => !curBoard.edges[k]);
-        if (available.length === 0) break;
-        const randEdge = available[Math.floor(Math.random() * available.length)];
-        const { completedBoxes, nextBoard } = applyEdgeMove(curBoard, randEdge, activeTurn);
-        curBoard = nextBoard;
-        lastDrawn = randEdge;
-        if (getScores(curBoard).remaining === 0 || completedBoxes.length === 0) {
-          break;
-        }
+  const applyPenaltyEdge = useCallback(
+    (curBoard, activeTurn, reasonZh, reasonEn) => {
+      const available = getAllEdgeKeys().filter((k) => !curBoard.edges[k]);
+      if (available.length === 0) {
+        setPhase('gameover');
+        return;
       }
-      if (activeTurn === 'p2' && lastDrawn) setLastAiEdge(lastDrawn);
-      setBoard(curBoard);
-      if (getScores(curBoard).remaining === 0) {
+      // Prefer edges that do NOT complete a box so penalized player never gains points
+      const nonScoring = available.filter((k) =>
+        getAdjacentBoxes(k).every(({ r, c }) => countBoxEdges(curBoard.edges, r, c) < 3)
+      );
+      const pool = nonScoring.length > 0 ? nonScoring : available;
+      const chosenEdge = pool[Math.floor(Math.random() * pool.length)];
+      const opponent = activeTurn === 'p1' ? 'p2' : 'p1';
+      // If forced to complete a box on a penalty move, credit the box to the opponent
+      const { nextBoard } = applyEdgeMove(curBoard, chosenEdge, opponent);
+      // Keep the edge visually attributed to activeTurn's turn while crediting any forced box to opponent
+      const fixedBoard = {
+        ...nextBoard,
+        edges: { ...nextBoard.edges, [chosenEdge]: activeTurn },
+      };
+      if (activeTurn === 'p2') setLastAiEdge(chosenEdge);
+      setBoard(fixedBoard);
+      if (getScores(fixedBoard).remaining === 0) {
         soundEngine.win?.();
         setPhase('gameover');
         return;
       }
       soundEngine.click?.();
-      setStatusMsg(isEn ? 'Time up! Auto-completed turn.' : '時間到！系統已自動代畫並換手');
-      switchTurn(activeTurn === 'p1' ? 'p2' : 'p1');
+      setStatusMsg(isEn ? reasonEn : reasonZh);
+      switchTurn(opponent);
     },
     [isEn, switchTurn]
   );
@@ -252,23 +260,12 @@ export function DotsAndBoxesGame({
     if (!mode || timeLeft > 0) return;
     if (phase === 'answering') {
       soundEngine.wrong?.();
-      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
-      if (available.length > 0) {
-        const randEdge = available[Math.floor(Math.random() * available.length)];
-        const { nextBoard } = applyEdgeMove(board, randEdge, turn);
-        if (turn === 'p2') setLastAiEdge(randEdge);
-        setBoard(nextBoard);
-        if (getScores(nextBoard).remaining === 0) {
-          setPhase('gameover');
-          return;
-        }
-      }
-      setStatusMsg(isEn ? 'Time up! Random line drawn.' : '作答超時！強制隨機落子並換手');
-      switchTurn(turn === 'p1' ? 'p2' : 'p1');
+      applyPenaltyEdge(board, turn, '作答超時！強制補畫一線並換手', 'Time up! Penalty line drawn.');
     } else if (phase === 'drawing') {
-      autoResolveDrawingTimeout(board, turn);
+      soundEngine.wrong?.();
+      applyPenaltyEdge(board, turn, '畫線超時！系統代畫一線並換手', 'Drawing time up! Auto-drawn 1 line.');
     }
-  }, [timeLeft, mode, phase, turn, board, isEn, switchTurn, autoResolveDrawingTimeout]);
+  }, [timeLeft, mode, phase, turn, board, applyPenaltyEdge]);
 
   // AI turn execution
   useEffect(() => {
@@ -323,22 +320,11 @@ export function DotsAndBoxesGame({
     if (choice === question.answer) {
       soundEngine.correct?.();
       setPhase('drawing');
-      setStatusMsg(isEn ? 'Correct! Connect 2 adjacent dots.' : '答對了！請在石板上連兩點畫線');
+      setTapStartDot(null);
+      setStatusMsg(isEn ? 'Correct! Connect 2 adjacent dots.' : '答對了！請連兩點或點擊石槽畫線');
     } else {
       soundEngine.wrong?.();
-      const available = getAllEdgeKeys().filter((k) => !board.edges[k]);
-      if (available.length > 0) {
-        const randEdge = available[Math.floor(Math.random() * available.length)];
-        const { nextBoard } = applyEdgeMove(board, randEdge, turn);
-        if (turn === 'p2') setLastAiEdge(randEdge);
-        setBoard(nextBoard);
-        if (getScores(nextBoard).remaining === 0) {
-          setPhase('gameover');
-          return;
-        }
-      }
-      setStatusMsg(isEn ? 'Wrong! Random line drawn.' : '答錯了！強制隨機落子並換手');
-      switchTurn(turn === 'p1' ? 'p2' : 'p1');
+      applyPenaltyEdge(board, turn, '答錯了！強制補畫一線並換手', 'Wrong! Penalty line drawn.');
     }
   };
 
@@ -443,7 +429,22 @@ export function DotsAndBoxesGame({
     setDragStartDot(null);
     setDragPointer(null);
 
-    if (!endDot || (endDot.r === start.r && endDot.c === start.c)) return;
+    if (!endDot) return;
+    if (endDot.r === start.r && endDot.c === start.c) {
+      if (tapStartDot) {
+        if (tapStartDot.r === endDot.r && tapStartDot.c === endDot.c) {
+          setTapStartDot(null);
+        } else {
+          const edgeKey = dotsToEdgeKey(tapStartDot, endDot);
+          setTapStartDot(null);
+          commitEdge(edgeKey);
+        }
+      } else {
+        setTapStartDot(endDot);
+      }
+      return;
+    }
+    setTapStartDot(null);
     const edgeKey = dotsToEdgeKey(start, endDot);
     commitEdge(edgeKey);
   };
@@ -662,7 +663,10 @@ export function DotsAndBoxesGame({
         </div>
 
         <button
-          onClick={() => startGame(mode)}
+          onClick={() => {
+            if (phase === 'gameover') startGame(mode);
+            else setConfirmRestart(true);
+          }}
           className="p-2 rounded-xl bg-slate-900/85 border border-white/15 hover:text-amber-400"
           title={isEn ? 'Restart' : '重新開局'}
         >
@@ -670,13 +674,45 @@ export function DotsAndBoxesGame({
         </button>
       </div>
 
-      {/* Center: Realistic Rukai Slate Slab */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center my-1">
-        <div
-          className={`relative w-[250px] h-[250px] sm:w-[340px] sm:h-[340px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
-            boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
-          }`}
-        >
+      {confirmRestart && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-xs rounded-2xl bg-slate-900 border border-amber-400/50 p-5 text-center shadow-2xl">
+            <h3 className="text-base font-black text-white mb-1">
+              {isEn ? 'Restart Match?' : '確定要重新開局嗎？'}
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              {isEn ? 'Current board progress will be cleared.' : '目前的石板進度與分數將會清除。'}
+            </p>
+            <div className="flex gap-2 justify-center">
+              <button
+                onClick={() => setConfirmRestart(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-xs font-bold text-slate-200 border border-slate-600"
+              >
+                {isEn ? 'Cancel' : '取消'}
+              </button>
+              <button
+                onClick={() => {
+                  setConfirmRestart(false);
+                  startGame(mode);
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500 text-xs font-black text-stone-950"
+              >
+                {isEn ? 'Restart' : '確定重開'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Arena: Portrait/Desktop = Top Slate + Bottom Panels; Landscape Mobile = Left Slate + Right Panel */}
+      <div className="relative z-10 flex-1 max-w-5xl w-full mx-auto flex flex-col landscape:flex-row lg:flex-col items-center justify-center gap-2 sm:gap-3 my-1">
+        {/* Center / Left: Realistic Rukai Slate Slab */}
+        <div className="flex flex-col items-center justify-center shrink-0">
+          <div
+            className={`relative w-[245px] h-[245px] landscape:w-[215px] landscape:h-[215px] sm:w-[320px] sm:h-[320px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
+              boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
+            }`}
+          >
           <img
             src={SLATE_SLAB_IMG}
             alt="Rukai Slate Board"
@@ -898,7 +934,9 @@ export function DotsAndBoxesGame({
             {Array.from({ length: GRID_SIZE + 1 }).map((_, r) =>
               Array.from({ length: GRID_SIZE + 1 }).map((__, c) => {
                 const pos = getDotPos(r, c);
-                const isStart = dragStartDot?.r === r && dragStartDot?.c === c;
+                const isStart =
+                  (dragStartDot?.r === r && dragStartDot?.c === c) ||
+                  (tapStartDot?.r === r && tapStartDot?.c === c);
                 return (
                   <g key={`dot-${r}-${c}`}>
                     <circle cx={pos.x + 0.8} cy={pos.y + 0.8} r={isStart ? 9.5 : 7} fill="rgba(255,255,255,0.12)" />
@@ -912,15 +950,15 @@ export function DotsAndBoxesGame({
         </div>
 
         {statusMsg && (
-          <div className="mt-1 px-3 py-0.5 rounded-full bg-slate-950/80 border border-amber-400/30 text-[11px] sm:text-xs font-bold text-amber-300">
+          <div className="mt-1 px-3 py-0.5 rounded-full bg-slate-950/80 border border-amber-400/30 text-[11px] sm:text-xs font-bold text-amber-300 text-center">
             {statusMsg}
           </div>
         )}
       </div>
 
-      {/* Bottom Arena Panels: Bottom-Left 1P Answer Area & Bottom-Right 2P/AI Panel */}
+      {/* Bottom / Right Arena Panels */}
       {phase === 'gameover' ? (
-        <div className="relative z-10 max-w-xl w-full mx-auto rounded-3xl bg-slate-900/95 backdrop-blur-md border-2 border-amber-400/60 p-5 text-center shadow-2xl">
+        <div className="w-full max-w-xl mx-auto rounded-3xl bg-slate-900/95 backdrop-blur-md border-2 border-amber-400/60 p-4 sm:p-5 text-center shadow-2xl">
           <Trophy className="w-10 h-10 text-amber-400 mx-auto mb-1" />
           <h2 className="text-xl sm:text-2xl font-black">
             {scores.p1 > scores.p2
@@ -947,15 +985,16 @@ export function DotsAndBoxesGame({
           </div>
         </div>
       ) : (
-        <div className="relative z-10 max-w-5xl w-full mx-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className={mode === '2p' && turn !== 'p1' ? 'hidden sm:block' : ''}>
+        <div className="w-full landscape:flex-1 lg:w-full grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+          <div className={mode === '2p' && turn !== 'p1' ? 'hidden lg:block' : ''}>
             {renderPlayerPanel('p1')}
           </div>
-          <div className={mode === '1p' || turn !== 'p2' ? 'hidden sm:block' : ''}>
+          <div className={mode === '1p' || turn !== 'p2' ? 'hidden lg:block' : ''}>
             {renderPlayerPanel('p2')}
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

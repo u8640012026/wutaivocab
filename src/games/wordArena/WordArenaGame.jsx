@@ -838,7 +838,7 @@ export function WordArenaGame({
         let nextTrailHp = cur.trailHp;
         let healOnHit = 0;
         if (fighter.special?.id === 'lily_blessing' && cur.hp > 0 && cur.hp < cur.maxHp) {
-          healOnHit = getCombatStats(fighter, isOnline || matchMode === '2p').healOnHit || 35;
+          healOnHit = getCombatStats(fighter, balancedArena || isOnline || matchMode === '2p').healOnHit || 35;
           nextHp = Math.min(cur.maxHp, cur.hp + healOnHit);
           nextTrailHp = Math.max(cur.trailHp, nextHp);
         }
@@ -861,7 +861,7 @@ export function WordArenaGame({
         let thrustDmg = 0;
         let thrustDodged = false;
         if (hitTier === 'charge' && fighter.special?.id === 'quick_thrust') {
-          let rawThrust = getCombatStats(fighter, isOnline || matchMode === '2p').thrustDamage || fighter.special.thrustDamage || 50;
+          let rawThrust = getCombatStats(fighter, balancedArena || isOnline || matchMode === '2p').thrustDamage || fighter.special.thrustDamage || 50;
           if (otherFighter.special?.id === 'airborne_glide' && otherCur.airborne) {
             if (Math.random() < (otherFighter.special.dodgeChance || 0.2)) {
               thrustDodged = true;
@@ -1257,7 +1257,7 @@ export function WordArenaGame({
           let delta = 0;
           let nextPoison = curS.poisonTicks || 0;
           if (fObj.special?.id === 'lily_blessing' && nowMs >= (curS.stunUntil || 0)) {
-            delta += getCombatStats(fObj, isOnline || matchMode === '2p').regenPerSec || 10;
+            delta += getCombatStats(fObj, balancedArena || isOnline || matchMode === '2p').regenPerSec || 10;
           }
           if (nextPoison > 0) {
             delta -= 100;
@@ -1577,7 +1577,7 @@ export function WordArenaGame({
     enforceUnlock = false,
   }) => {
     const isLeft = side === 'left';
-    const fighterHp = getCombatStats(fighter, matchMode === '2p').maxHp;
+    const fighterHp = getCombatStats(fighter, balancedArena || matchMode === '2p').maxHp;
     return (
       <div className="relative flex flex-col items-center justify-between h-full min-h-0 px-1 sm:px-3 pt-1 pb-1">
         {/* Top Floating Nameplate */}
@@ -2026,19 +2026,38 @@ export function WordArenaGame({
             onSelectId: setLeftFighterId,
             badgeText: 'P1',
             keyHint: isZh ? '鍵盤 A / D 切換角色' : 'A / D to rotate',
-            enforceUnlock: true,
+            enforceUnlock: !balancedArena,
           })}
 
-          {renderTurntablePedestal({
-            side: 'right',
-            fighter: rightFighter,
-            rosterList: rightRosterList,
-            selectedId: rightFighterId,
-            onSelectId: setRightFighterId,
-            badgeText: matchMode === '1p' ? 'BOSS' : 'P2',
-            keyHint: isZh ? '鍵盤 J / L 切換對手' : 'J / L to rotate',
-            enforceUnlock: matchMode === '2p',
-          })}
+          {balancedArena && matchMode === '1p' ? (
+            <div className="flex flex-col items-center justify-center rounded-3xl bg-slate-900/80 backdrop-blur-md border-2 border-purple-400/40 p-5 text-center shadow-2xl min-h-[220px]">
+              <div className="w-16 h-16 rounded-2xl bg-purple-500/20 border border-purple-400/50 flex items-center justify-center text-3xl mb-3">
+                🎲
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-purple-500/25 text-purple-200 border border-purple-400/40 mb-2">
+                {isZh ? '隨機盲抽對手' : 'RANDOM OPPONENT'}
+              </span>
+              <h3 className="text-lg font-black text-white mb-1">
+                {isZh ? '開戰時隨機配對' : 'Matched on Start'}
+              </h3>
+              <p className="text-xs text-slate-300 max-w-[220px]">
+                {isZh
+                  ? '全 8 角套用五五波競技數值，開打後才會揭曉本場對手！'
+                  : 'All 8 fighters use balanced PvP stats. Opponent revealed at match start!'}
+              </p>
+            </div>
+          ) : (
+            renderTurntablePedestal({
+              side: 'right',
+              fighter: rightFighter,
+              rosterList: rightRosterList,
+              selectedId: rightFighterId,
+              onSelectId: setRightFighterId,
+              badgeText: matchMode === '1p' ? 'BOSS' : 'P2',
+              keyHint: isZh ? '鍵盤 J / L 切換對手' : 'J / L to rotate',
+              enforceUnlock: matchMode === '2p' && !balancedArena,
+            })
+          )}
         </div>
 
         {/* Bottom Fight Launch Bar */}

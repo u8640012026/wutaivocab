@@ -307,7 +307,7 @@ export const BattleGame = ({
 
   // 內部同步 Ref (防止非同步閉包取得過期資料)
   const channelRef = useRef(null);
-  const myDeviceIdRef = useRef(getDeviceId());
+  const myDeviceIdRef = useRef(`${getDeviceId()}_${Math.random().toString(36).slice(2, 7)}`);
   const myJoinTimestampRef = useRef(Date.now());
   const gameStartTimeRef = useRef(0);
 
