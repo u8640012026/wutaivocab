@@ -1277,6 +1277,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         jumpSignal={jumpSignal}
         remoteJumpEvent={remoteJumpEvent}
         onJump={handleLocalJump}
+        hasJumpButton={!seatedInfo}
         joystickRef={joystickRef}
         remotePlayers={isSydneyLandmark ? [] : remotePlayers}
         myQuestStatus={myQuestStatus}

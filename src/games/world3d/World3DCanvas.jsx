@@ -8,6 +8,7 @@ import {
   buildLandmarkBuilding,
   buildNpcAndTrigger,
   buildRoamingAmbientNpcs,
+  createStylizedCharacter,
   disposeObject3D
 } from './townBuilders3D';
 import { createPaperDollAvatar, animatePaperDollLimbs } from './avatarBuilder3D';
@@ -109,7 +110,8 @@ export const World3DCanvas = ({
   onTicketRequiredBounce,
   jumpSignal = 0,
   remoteJumpEvent = null,
-  onJump
+  onJump,
+  hasJumpButton = false
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
@@ -135,6 +137,7 @@ export const World3DCanvas = ({
     cameraMode,
     isDialogueOpen,
     activeLocationId,
+    hasMetTeacherToday,
     teacherBuildProp,
     myQuestStatus,
     avatarOutfit,
@@ -534,6 +537,31 @@ export const World3DCanvas = ({
             showVisitingTeacher: Boolean(hasMetTeacherToday),
             visitingTeacherId
           });
+      if (
+        !hasMetTeacherToday &&
+        visitingTeacherLocationId &&
+        indoorCtx?.principal?.cfg?.locationId === visitingTeacherLocationId
+      ) {
+        const pPos = indoorCtx.principal.group.position;
+        const dailyTeacherMesh = createStylizedCharacter({
+          bodyColor: 0xf59e0b,
+          headColor: 0xfef3c7,
+          accentColor: 0xfef08a,
+          hasHat: true,
+          locationId: visitingTeacherLocationId
+        });
+        dailyTeacherMesh.position.set(pPos.x + 1.35, 0, pPos.z + 0.25);
+        dailyTeacherMesh.rotation.y = indoorCtx.principal.group.rotation.y;
+        indoorCtx.group.add(dailyTeacherMesh);
+        dailyTeacherMesh.traverse((obj) => {
+          if (obj.isMesh) indoorCtx.interactiveMeshes.push(obj);
+        });
+        indoorCtx.dailyTeacher = {
+          group: dailyTeacherMesh,
+          locationId: visitingTeacherLocationId,
+          triggerRadius: Math.max(3.2, Number(indoorCtx.principal.cfg.triggerRadius) || 3.2)
+        };
+      }
       scene.add(indoorCtx.group);
       clickableMeshes = [...indoorCtx.groundTargets, ...indoorCtx.interactiveMeshes];
       boxColliders.push(...indoorCtx.boxColliders);
@@ -1421,6 +1449,23 @@ export const World3DCanvas = ({
           });
         }
 
+        // Daily Visiting Teacher inside matching indoor building (before daily quest completed)
+        let insideDailyTeacher = false;
+        const dtNpc = indoorCtx.dailyTeacher;
+        if (dtNpc?.group) {
+          dtNpc.group.visible = !isTagActive && !propsRef.current.hasMetTeacherToday;
+          if (dtNpc.group.visible) {
+            dtNpc.group.position.y = Math.sin(tSec * 3.1) * 0.06;
+            const dPos = dtNpc.group.position;
+            const distToDt = Math.hypot(st.x - dPos.x, st.z - dPos.z);
+            dtNpc.group.rotation.y = Math.atan2(st.x - dPos.x, st.z - dPos.z);
+            insideDailyTeacher = distToDt <= dtNpc.triggerRadius;
+            if (insideDailyTeacher && !insidePrincipal) {
+              nearestId = dtNpc.locationId;
+            }
+          }
+        }
+
         // Classroom Visiting Teacher patrolling (visible when not in Tag mode)
         let insideVisitingTeacher = false;
         let vt = null;
@@ -1525,6 +1570,11 @@ export const World3DCanvas = ({
         } else if (!isTagActive && insideVisitingTeacher && vt) {
           const vtLabel = visitingTeacherId === 'ibu' ? (zhUi ? '和外師 Ibu 買道具' : 'Talk to Teacher Ibu') : (zhUi ? '和外師 Mario 買道具' : 'Talk to Teacher Mario');
           nextNearestAction = { type: 'visiting_teacher', label: vtLabel };
+        } else if (!isTagActive && insideDailyTeacher && dtNpc) {
+          const dtLabel = visitingTeacherId === 'ibu'
+            ? (zhUi ? '👨‍🏫 找外師 Ibu 對話' : '👩‍🏫 Talk to Teacher Ibu')
+            : (zhUi ? '👨‍🏫 找外師 Mario 對話' : '👨‍🏫 Talk to Teacher Mario');
+          nextNearestAction = { type: 'npc', id: dtNpc.locationId, label: dtLabel };
         } else if (!isTagActive && insidePrincipal && p) {
           if (p.cfg.isTicketCounter) {
             nextNearestAction = {
@@ -1794,6 +1844,20 @@ export const World3DCanvas = ({
               avatar: pCfg.avatar || '🏫',
               isNearby: pDist <= pCfg.triggerRadius,
               actionHint: zhUi ? 'E 對話' : 'E Talk'
+            });
+          }
+
+          if (!isTagActive && indoorCtx.dailyTeacher?.group?.visible) {
+            const dtPos = indoorCtx.dailyTeacher.group.position;
+            const dtDist = Math.hypot(st.x - dtPos.x, st.z - dtPos.z);
+            pushLabel(dtPos.x, 2.55, dtPos.z, {
+              id: indoorCtx.dailyTeacher.locationId,
+              actionType: 'principal_indoor',
+              nameZh: visitingTeacherId === 'ibu' ? (zhUi ? '外師 Ibu' : 'Teacher Ibu') : (zhUi ? '外師 Mario' : 'Teacher Mario'),
+              avatar: visitingTeacherId === 'ibu' ? '👩‍🏫' : '👨‍🏫',
+              isNearby: dtDist <= indoorCtx.dailyTeacher.triggerRadius,
+              isTeacherHere: true,
+              actionHint: zhUi ? '👨‍🏫 外師在這！' : '👨‍🏫 Teacher Here!'
             });
           }
 
@@ -2134,10 +2198,12 @@ export const World3DCanvas = ({
       {!isDialogueOpen && nearestAction && (
         <button
           onClick={handleActionButtonClick}
-          className="absolute bottom-6 right-5 sm:right-8 z-30 px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-sm shadow-2xl border-2 border-white/60 flex items-center gap-2 animate-bounce cursor-pointer active:scale-95"
+          className={`absolute bottom-5 sm:bottom-6 z-30 px-3 py-2 sm:px-4 sm:py-2.5 max-w-[140px] max-[359px]:max-w-[116px] sm:max-w-[240px] rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-xs sm:text-sm shadow-2xl border-2 border-white/60 flex items-center gap-1.5 animate-bounce cursor-pointer active:scale-95 ${
+            hasJumpButton ? 'right-[5.5rem] sm:right-28' : 'right-4 sm:right-8'
+          }`}
         >
-          <span>{nearestAction.type === 'seat' ? '💺' : nearestAction.type === 'exit' || nearestAction.type === 'enter' ? '🚪' : '💬'}</span>
-          <span>{nearestAction.label}</span>
+          <span className="shrink-0">{nearestAction.type === 'seat' ? '💺' : nearestAction.type === 'exit' || nearestAction.type === 'enter' ? '🚪' : '💬'}</span>
+          <span className="truncate">{nearestAction.label}</span>
         </button>
       )}
     </div>
