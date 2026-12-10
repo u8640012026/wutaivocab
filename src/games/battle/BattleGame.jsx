@@ -123,6 +123,7 @@ export const BattleGame = ({
   const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'word-arena' | 'memory'
   const [myArenaFighterId, setMyArenaFighterId] = useState('rukai_warrior');
   const [opponentArenaFighterId, setOpponentArenaFighterId] = useState('rukai_warrior');
+  const arenaFighterTsRef = useRef({});
   const arenaIncomingRef = useRef(null);
   const gameModeRef = useRef('meteor');
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
@@ -763,7 +764,9 @@ export const BattleGame = ({
 
   const handleSelectArenaFighter = (fighterId) => {
     soundEngine.click();
+    const ts = Date.now();
     setMyArenaFighterId(fighterId);
+    arenaFighterTsRef.current[myDeviceIdRef.current] = ts;
     arenaFightersMapRef.current[myDeviceIdRef.current] = fighterId;
     if (channelRef.current) {
       const me = players.find(p => p.deviceId === myDeviceIdRef.current);
@@ -777,12 +780,13 @@ export const BattleGame = ({
         score: me?.score ?? 0,
         joinedAt: myJoinTimestampRef.current,
         fighterId,
+        fighterUpdatedAt: ts,
         ...(isHost ? { gameMode: gameModeRef.current } : {})
       }).catch(() => {});
       channelRef.current.send({
         type: 'broadcast',
         event: 'arena-fighter',
-        payload: { senderId: myDeviceIdRef.current, fighterId }
+        payload: { senderId: myDeviceIdRef.current, fighterId, ts }
       });
     }
   };
@@ -1050,12 +1054,17 @@ export const BattleGame = ({
           const activeList = Object.values(state).flat();
           activeList.forEach(item => {
             if (item?.deviceId && item?.fighterId) {
-              arenaFightersMapRef.current[item.deviceId] = item.fighterId;
+              const itemTs = Number(item.fighterUpdatedAt) || 0;
+              const prevTs = arenaFighterTsRef.current[item.deviceId] || 0;
+              if (itemTs >= prevTs) {
+                arenaFighterTsRef.current[item.deviceId] = itemTs;
+                arenaFightersMapRef.current[item.deviceId] = item.fighterId;
+              }
             }
           });
-          const otherWithFighter = activeList.find(item => item?.deviceId !== myDeviceIdRef.current && item?.fighterId);
-          if (otherWithFighter?.fighterId) {
-            setOpponentArenaFighterId(otherWithFighter.fighterId);
+          const otherItem = activeList.find(item => item?.deviceId !== myDeviceIdRef.current);
+          if (otherItem?.deviceId && arenaFightersMapRef.current[otherItem.deviceId]) {
+            setOpponentArenaFighterId(arenaFightersMapRef.current[otherItem.deviceId]);
           }
           setPlayers(prev => {
             // 合併既有戰鬥數據，保留實時分數與血量
@@ -1192,9 +1201,14 @@ export const BattleGame = ({
         })
         .on('broadcast', { event: 'arena-fighter' }, ({ payload }) => {
           if (payload?.senderId && payload?.fighterId) {
-            arenaFightersMapRef.current[payload.senderId] = payload.fighterId;
-            if (payload.senderId !== myDeviceIdRef.current) {
-              setOpponentArenaFighterId(payload.fighterId);
+            const incomingTs = Number(payload.ts) || Date.now();
+            const prevTs = arenaFighterTsRef.current[payload.senderId] || 0;
+            if (incomingTs >= prevTs) {
+              arenaFighterTsRef.current[payload.senderId] = incomingTs;
+              arenaFightersMapRef.current[payload.senderId] = payload.fighterId;
+              if (payload.senderId !== myDeviceIdRef.current) {
+                setOpponentArenaFighterId(payload.fighterId);
+              }
             }
           }
         })

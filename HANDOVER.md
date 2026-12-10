@@ -123,7 +123,7 @@
 
 - **2026-12-10 正式站六項實測問題修復（2v2 開戰／1v1 角色血量同步／訪客 `[教師]` 標籤／3D 訪客 5 分鐘保底）**：
   1. **Word Arena 2v2 開戰崩潰修復 (`WordArena2v2View.jsx`)**：修正 `ARENA_STAGES` 為物件而非陣列導致 `ARENA_STAGES[2]` 回傳 `undefined`、進而存取 `stage.bg` 拋出 `TypeError` 之錯誤，改為 `ARENA_STAGES.altar` 並支援日夜版 `bgDay`/`bgNight` 切換。
-  2. **Word Arena 1v1 角色與最大血量同步 (`BattleGame.jsx`)**：將對手預設角色由 `leopard_god` 改為與本機一致的 `rukai_warrior`，並於房間 `presence` (`track` / `sync`) 與 `game-start` 廣播夾帶 `fighterId` 與 `fightersMap`，確保雙方開局角色與 `maxHp` 完全一致。
+  2. **Word Arena 1v1 角色與最大血量同步 (`BattleGame.jsx`)**：將對手預設角色由 `leopard_god` 改為與本機一致的 `rukai_warrior`，並於房間 `presence` (`track` / `sync`) 與 `game-start` 廣播夾帶 `fighterId`、`fightersMap` 與單調遞增時間戳 (`arenaFighterTsRef` / `fighterUpdatedAt`)，確保快速選角時舊版 `presence sync` 不會覆蓋較新的 `arena-fighter` 廣播，雙端預覽與開局角色 `maxHp` 完全一致。
   3. **訪客 `999999` 誤標 `[教師]` 標籤修復 (`StudentContext.jsx`)**：修正 `isIsolatedLocalAccount` 分支硬編碼 `grade: '98'`、`seat: '01'` 之錯誤，改依 `getLocalTeacherProfileConfig(studentId)` 寫入 `grade: '99'`、`seat: '99'`，並於 `loadLocalTeacherProfile` 讀取舊快取時同步校正，徹底消除訪客右上角與通行證姓名顯示 `[教師]`。
   4. **3D 小鎮訪客 5 分鐘限時客戶端保底 (`WutaiTown3DGame.jsx`)**：當遠端 Worker 尚未回傳 `guestExpiresAt` 時，由客戶端為 `isGuestStudent` 啟用 5 分鐘倒數 (`⏱ 4:59`) 與到點強制退場 (`handleKickedOut`)，確保 HUD 倒數與體驗上限穩定生效。（註：伺服器端 10 席上限、強制踢出與 AI 分流須同步部署 `workers/wutai-town-do` Worker）。
 
