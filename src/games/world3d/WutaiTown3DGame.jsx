@@ -1086,6 +1086,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
 
   const handleJoinTagClick = () => {
     soundEngine.click();
+    if (isIndoor || isSydneyLandmark) return;
     if (isExecutingClassQuest) {
       handleActionRejected('quest_in_progress');
       return;
@@ -1193,7 +1194,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             <span>{isZh ? '回霧臺小鎮' : 'Back to Wutai'}</span>
           </button>
           <button
-            onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onBack?.(); }}
+            onClick={() => {
+              if (inTagMode) leaveTagGame();
+              stopSpeech();
+              soundEngine.stopSceneBgm();
+              onBack?.();
+            }}
             className="px-2.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-xl cursor-pointer active:scale-95"
             title={isZh ? '回學習宇宙' : 'Home'}
           >
@@ -1283,14 +1289,16 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             {/* Row 1: Tag Top Bar (Left Status + Right Props Dropdown & View/Lang/Sound) */}
             <div className="w-full flex items-start justify-between gap-2">
               <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap min-w-0">
-                <button
-                  onClick={handleRequestLeaveTag}
-                  className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-black border border-rose-300/50 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">{isZh ? '離開鬼抓人' : 'Leave Tag'}</span>
-                  <span className="sm:hidden">{isZh ? '離開' : 'Exit'}</span>
-                </button>
+                {!isIndoor && (
+                  <button
+                    onClick={handleRequestLeaveTag}
+                    className="px-2 sm:px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-black border border-rose-300/50 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span className="hidden sm:inline">{isZh ? '離開鬼抓人' : 'Leave Tag'}</span>
+                    <span className="sm:hidden">{isZh ? '離開' : 'Exit'}</span>
+                  </button>
+                )}
 
                 <div className={`px-2 sm:px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 shadow-lg ${
                   isLocalGhost
@@ -1538,7 +1546,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           <>
             <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
               <button
-                onClick={() => { stopSpeech(); soundEngine.stopSceneBgm(); onBack?.(); }}
+                onClick={() => {
+                  if (inTagMode) leaveTagGame();
+                  stopSpeech();
+                  soundEngine.stopSceneBgm();
+                  onBack?.();
+                }}
                 className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-white text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow-lg cursor-pointer active:scale-95"
                 title={isZh ? '回學習宇宙' : 'Home'}
               >
@@ -1584,7 +1597,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                 </div>
               )}
 
-              {!isExecutingClassQuest && !isSydneyLandmark && (
+              {!isExecutingClassQuest && !isIndoor && !isSydneyLandmark && (
                 <button
                   onClick={handleJoinTagClick}
                   className={`px-2.5 py-1.5 rounded-xl text-xs font-black border flex items-center gap-1 shadow-lg cursor-pointer active:scale-95 ${

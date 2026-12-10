@@ -326,6 +326,10 @@ export const World3DCanvas = ({
       if (!rm) return;
       const st = playerStateRef.current;
       st.seatedSeat = null;
+      st.nearestId = null;
+      st.nearestSeat = null;
+      lastNearestSigRef.current = '';
+      setNearestAction(null);
       st.x = rm.center[0];
       st.z = rm.center[1];
       st.targetPoint = null;
@@ -342,6 +346,10 @@ export const World3DCanvas = ({
 
     const st = playerStateRef.current;
     st.seatedSeat = null;
+    st.nearestId = null;
+    st.nearestSeat = null;
+    lastNearestSigRef.current = '';
+    setNearestAction(null);
     st.x = px;
     st.z = pz;
     st.yaw = faceYaw;
