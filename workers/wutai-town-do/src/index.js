@@ -28,7 +28,7 @@ const TAG_GHOST_QUIZ_MAX_MS = 10000;
 const TAG_JOIN_PROTECT_MS = 3000;
 const TAG_OLD_GHOST_PROTECT_MS = 2000;
 const TAG_RECONNECT_GRACE_MS = 15000;
-const TAG_CATCH_RADIUS = 1.85;
+const TAG_CATCH_RADIUS = 2.25;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
 const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor', 'wutai_cinema_indoor', 'wutai_station_indoor', 'wutai_park_indoor']);
@@ -2615,6 +2615,9 @@ export class WutaiTownRoom extends DurableObject {
       att.x = Math.max(-46, Math.min(46, x));
       att.z = Math.max(-46, Math.min(46, z));
       att.yaw = yaw;
+      if (typeof msg.sceneId === 'string') {
+        att.sceneId = VALID_INDOOR_SCENES.has(msg.sceneId) ? msg.sceneId : 'wutai';
+      }
       if (att.seatId) att.seatId = null;
       const disguiseCleared = Boolean(att.tagDisguise);
       if (disguiseCleared) att.tagDisguise = null;
@@ -2884,8 +2887,9 @@ export class WutaiTownRoom extends DurableObject {
 
     if (msg.type === 'tag_ping') {
       const now = Date.now();
-      this._advanceTagTimers(now);
+      const advanced = this._advanceTagTimers(now);
       ws.serializeAttachment(att);
+      await this._checkTagCatch(advanced, now);
       await this._scheduleNextAlarm();
       return;
     }
@@ -2904,6 +2908,7 @@ export class WutaiTownRoom extends DurableObject {
           ...(state.npcOwnerId ? { npcs } : {})
         });
         this._broadcast({ type: 'tag_state', tagState: nextState }, { tagFilter: 'tag' });
+        await this._checkTagCatch(nextState, now);
         await this._scheduleNextAlarm();
       }
       ws.serializeAttachment(att);

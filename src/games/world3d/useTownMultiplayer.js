@@ -703,16 +703,22 @@ export function useTownMultiplayer({
     return false;
   }, []);
 
-  const sendMove = useCallback((x, z, yaw, sceneId) => {
+  const sendMove = useCallback((x, z, yaw, sceneId, forceFlush = false) => {
     const now = performance.now();
     const prev = lastMoveSentRef.current;
-    const minIntervalMs = inTagModeRef.current ? 200 : 330;
+    const minIntervalMs = forceFlush ? 60 : (inTagModeRef.current ? 110 : 330);
     if (now - prev.ts < minIntervalMs) return;
-    if (prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.08) {
+    if (!forceFlush && prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.08) {
       return;
     }
     lastMoveSentRef.current = { ts: now, x, z, sceneId };
-    sendPacket({ type: 'move', x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), yaw: Number(yaw.toFixed(2)) });
+    sendPacket({
+      type: 'move',
+      x: Number(x.toFixed(2)),
+      z: Number(z.toFixed(2)),
+      yaw: Number(yaw.toFixed(2)),
+      ...(sceneId ? { sceneId } : {})
+    });
   }, [sendPacket]);
 
   const sendJump = useCallback(() => {

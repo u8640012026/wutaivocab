@@ -800,9 +800,30 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       radarDotRef.current.style.top = `${py}%`;
     }
     if (activeSceneId !== 'sydney_opera') {
-      sendMove(pos.x, pos.z, pos.yaw, activeSceneId);
+      let forceFlush = false;
+      const liveTag = npcLoopDataRef.current?.tagState;
+      const isActiveGhostNow = Boolean(
+        inTagMode &&
+        liveTag?.phase === 'playing' &&
+        liveTag?.ghostId === selfPlayerId &&
+        liveTag?.ghostActiveSince > 0
+      );
+      if (isActiveGhostNow) {
+        const nowTs = Date.now();
+        const cands = [
+          ...(npcLoopDataRef.current?.remoteRealPlayers || []).filter((p) => p?.inTag),
+          ...(npcLoopDataRef.current?.tagServerNpcs || [])
+        ];
+        forceFlush = cands.some((c) => {
+          if (!c || c.id === selfPlayerId) return false;
+          if ((c.sceneId || 'wutai') !== activeSceneId) return false;
+          if ((Number(c.tagProtectedUntil) || 0) > nowTs) return false;
+          return Math.hypot((Number(c.x) || 0) - pos.x, (Number(c.z) || 0) - pos.z) <= 2.35;
+        });
+      }
+      sendMove(pos.x, pos.z, pos.yaw, activeSceneId, forceFlush);
     }
-  }, [sendMove, activeSceneId]);
+  }, [sendMove, activeSceneId, inTagMode, selfPlayerId]);
 
   useEffect(() => {
     localPosRef.current.sceneId = activeSceneId;
