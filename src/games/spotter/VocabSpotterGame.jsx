@@ -179,9 +179,9 @@ export const VocabSpotterGame = ({
   const timerRef = useRef(null);
   const startTimeRef = useRef(Date.now());
 
-  // 計時器運作
+  // 計時器運作（必須等預載圖片完成才開始計時）
   useEffect(() => {
-    if (gameState === 'playing') {
+    if (gameState === 'playing' && !isPreloading) {
       startTimeRef.current = Date.now() - elapsedMs;
       timerRef.current = setInterval(() => {
         setElapsedMs(Date.now() - startTimeRef.current);
@@ -192,7 +192,7 @@ export const VocabSpotterGame = ({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [gameState]);
+  }, [gameState, isPreloading]);
 
   // 重置/開啟全新題目挑戰（多場景冊次自動切換下一個場景）
   const handleRestart = () => {

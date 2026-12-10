@@ -19,8 +19,8 @@ export const WUTAI_BOOKSTORE_INDOOR = {
   titleZh: '雲豹書局',
   titleEn: 'Cloud Leopard Bookstore',
   roomSize: { width: 16, depth: 14, height: 4.8 },
-  spawnPoint: [0, 5.1],
-  spawnYaw: Math.PI,
+  spawnPoint: [0, 4.2],
+  spawnYaw: 0,
   exitDoor: {
     position: [0, 6.45],
     triggerRadius: 1.7,

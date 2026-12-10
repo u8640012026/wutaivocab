@@ -36,7 +36,35 @@ export const DailyAdventureFloatingPill = ({ currentView, onLaunchTask }) => {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none">
+    <div className="fixed top-[68px] right-3 sm:top-[74px] sm:right-4 z-[70] flex flex-col items-end gap-2 pointer-events-none">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 p-1 shadow-lg shadow-amber-500/30 border border-amber-300/80 animate-pulse">
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.click();
+            setIsExpanded((v) => !v);
+          }}
+          className="flex items-center gap-1.5 pl-2.5 pr-2 py-1 text-white text-xs font-black cursor-pointer"
+        >
+          <Compass className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">{t.dailyAdvPillLabel}</span>
+          <span className="px-1.5 py-0.2 rounded-full bg-white/25 text-[11px] font-mono">
+            {completedCount}/{DAILY_ADVENTURE_TASK_COUNT}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.click();
+            setIsTemporarilyHidden(true);
+          }}
+          className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/20 cursor-pointer"
+          title={t.dailyAdvCloseTip}
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </div>
+
       {isExpanded && (
         <div className="pointer-events-auto w-72 sm:w-80 rounded-2xl border-2 border-amber-400/80 dark:border-amber-600/70 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl p-3 space-y-2 animate-fadeIn">
           <div className="flex items-center justify-between gap-2">
@@ -97,34 +125,6 @@ export const DailyAdventureFloatingPill = ({ currentView, onLaunchTask }) => {
           </div>
         </div>
       )}
-
-      <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 p-1 shadow-lg shadow-amber-500/30 border border-amber-300/80 animate-pulse">
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.click();
-            setIsExpanded((v) => !v);
-          }}
-          className="flex items-center gap-1.5 pl-2.5 pr-2 py-1 text-white text-xs font-black cursor-pointer"
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">{t.dailyAdvPillLabel}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-white/25 text-[11px] font-mono">
-            {completedCount}/{DAILY_ADVENTURE_TASK_COUNT}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.click();
-            setIsTemporarilyHidden(true);
-          }}
-          title={t.dailyAdvCloseTip}
-          className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/20 cursor-pointer"
-        >
-          <X className="w-3 h-3" />
-        </button>
-      </div>
     </div>
   );
 };

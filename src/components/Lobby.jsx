@@ -1189,7 +1189,7 @@ export const Lobby = ({
                                     : 'bg-white/90 hover:bg-white text-slate-800 border-slate-200/90 hover:border-amber-400/70 hover:scale-101 shadow-md'
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
                                   <div className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
                                     isGameActive ? 'bg-stone-950/20' : 'bg-amber-400/20 border border-amber-400/40'
                                   }`}>
@@ -1197,13 +1197,13 @@ export const Lobby = ({
                                       isGameActive ? 'text-stone-950' : isDark ? 'text-amber-300' : 'text-amber-600'
                                     }`} />
                                   </div>
-                                  <h4 className="text-xs sm:text-sm font-black tracking-wide truncate">
+                                  <h4 className="text-xs sm:text-sm font-black tracking-wide leading-tight text-left">
                                     {g.name}
                                   </h4>
                                 </div>
 
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${
                                     isGameActive
                                       ? 'bg-stone-950/25 text-stone-950'
                                       : isDark
