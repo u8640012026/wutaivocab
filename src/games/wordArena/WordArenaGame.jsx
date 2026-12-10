@@ -180,16 +180,16 @@ export function WordArenaGame({
   const [stunNow, setStunNow] = useState(Date.now());
   const [matchRoundKey, setMatchRoundKey] = useState(0);
 
-  // Enforce unlock progress for P1 (1P/2P) and P2 (2P) in setup phase
+  // Enforce unlock progress for P1 (1P/2P) and P2 (2P) in setup phase (skipped in balancedArena)
   useEffect(() => {
-    if (isOnline || phase !== 'setup') return;
+    if (balancedArena || isOnline || phase !== 'setup') return;
     if (!isFighterUnlocked(leftFighterId, arenaUnlocked)) {
       setLeftFighterId('rukai_warrior');
     }
     if (matchMode === '2p' && !isFighterUnlocked(rightFighterId, arenaUnlocked)) {
       setRightFighterId('rukai_maiden');
     }
-  }, [arenaUnlocked, isOnline, leftFighterId, matchMode, phase, rightFighterId]);
+  }, [arenaUnlocked, balancedArena, isOnline, leftFighterId, matchMode, phase, rightFighterId]);
 
   const fxRef = useRef(null);
   const aiProgressBarRef = useRef(null);
@@ -1459,16 +1459,16 @@ export function WordArenaGame({
       const k = e.key.toLowerCase();
       if (k === 'a' || k === 'arrowleft') {
         e.preventDefault();
-        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, -1, setLeftFighterId, true);
+        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, -1, setLeftFighterId, !balancedArena);
       } else if (k === 'd' || k === 'arrowright') {
         e.preventDefault();
-        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, 1, setLeftFighterId, true);
+        cycleFighter(PLAYABLE_FIGHTERS, leftFighterId, 1, setLeftFighterId, !balancedArena);
       } else if (k === 'j') {
         e.preventDefault();
-        cycleFighter(rightRoster, rightFighterId, -1, setRightFighterId, matchMode === '2p');
+        cycleFighter(rightRoster, rightFighterId, -1, setRightFighterId, matchMode === '2p' && !balancedArena);
       } else if (k === 'l') {
         e.preventDefault();
-        cycleFighter(rightRoster, rightFighterId, 1, setRightFighterId, matchMode === '2p');
+        cycleFighter(rightRoster, rightFighterId, 1, setRightFighterId, matchMode === '2p' && !balancedArena);
       } else if (k === 'enter' && e.target?.tagName !== 'BUTTON') {
         e.preventDefault();
         startMatch();

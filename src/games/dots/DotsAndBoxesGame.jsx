@@ -194,6 +194,8 @@ export function DotsAndBoxesGame({
       setTimeLeft(TURN_MAX_SECONDS);
       setDragStartDot(null);
       setDragPointer(null);
+      setTapStartDot(null);
+      setConfirmRestart(false);
       if (mode === '1p' && nextPlayer === 'p2') {
         setPhase('ai-thinking');
         setStatusMsg(isEn ? 'AI is thinking...' : '電腦思考中...');
@@ -409,7 +411,7 @@ export function DotsAndBoxesGame({
   const handlePointerDown = (e) => {
     if (phase !== 'drawing') return;
     const pt = getSvgCoords(e.clientX, e.clientY);
-    const dot = findNearestDot(pt);
+    const dot = findNearestDot(pt, 16);
     if (dot) {
       setDragStartDot(dot);
       setDragPointer(pt);
@@ -704,12 +706,12 @@ export function DotsAndBoxesGame({
         </div>
       )}
 
-      {/* Main Arena: Portrait/Desktop = Top Slate + Bottom Panels; Landscape Mobile = Left Slate + Right Panel */}
-      <div className="relative z-10 flex-1 max-w-5xl w-full mx-auto flex flex-col landscape:flex-row lg:flex-col items-center justify-center gap-2 sm:gap-3 my-1">
+      {/* Main Arena: Portrait/Desktop = Top Slate + Bottom Panels; Mobile Landscape = Left Slate + Right Panel */}
+      <div className="relative z-10 flex-1 max-w-5xl w-full mx-auto flex flex-col max-md:landscape:flex-row items-center justify-center gap-2 sm:gap-3 my-1">
         {/* Center / Left: Realistic Rukai Slate Slab */}
         <div className="flex flex-col items-center justify-center shrink-0">
           <div
-            className={`relative w-[245px] h-[245px] landscape:w-[215px] landscape:h-[215px] sm:w-[320px] sm:h-[320px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
+            className={`relative w-[245px] h-[245px] max-md:landscape:w-[215px] max-md:landscape:h-[215px] sm:w-[320px] sm:h-[320px] rounded-2xl shadow-[0_18px_45px_rgba(0,0,0,0.75)] ${
               boardShake ? 'animate-pulse ring-2 ring-rose-500' : ''
             }`}
           >
@@ -815,7 +817,17 @@ export function DotsAndBoxesGame({
                 const glowStroke =
                   owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
-                  <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
+                  <g
+                    key={key}
+                    onPointerDown={(e) => {
+                      if (phase === 'drawing' && !owner) e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      commitEdge(key);
+                    }}
+                    className="cursor-pointer"
+                  >
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={24} />
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
@@ -874,7 +886,17 @@ export function DotsAndBoxesGame({
                 const glowStroke =
                   owner === 'p1' ? '#f59e0b' : owner === 'p2' ? '#0ea5e9' : '#78716c';
                 return (
-                  <g key={key} onClick={() => commitEdge(key)} className="cursor-pointer">
+                  <g
+                    key={key}
+                    onPointerDown={(e) => {
+                      if (phase === 'drawing' && !owner) e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      commitEdge(key);
+                    }}
+                    className="cursor-pointer"
+                  >
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="transparent" strokeWidth={24} />
                     {/* Recessed stone groove */}
                     <line x1={pA.x} y1={pA.y} x2={pB.x} y2={pB.y} stroke="rgba(9,9,11,0.52)" strokeWidth={2.5} strokeLinecap="round" />
@@ -985,7 +1007,7 @@ export function DotsAndBoxesGame({
           </div>
         </div>
       ) : (
-        <div className="w-full landscape:flex-1 lg:w-full grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+        <div className="w-full max-md:landscape:flex-1 grid grid-cols-1 lg:grid-cols-2 gap-2.5">
           <div className={mode === '2p' && turn !== 'p1' ? 'hidden lg:block' : ''}>
             {renderPlayerPanel('p1')}
           </div>
