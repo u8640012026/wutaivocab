@@ -122,7 +122,7 @@ export const BattleGame = ({
   const [pinInput, setPinInput] = useState('');
   const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'word-arena' | 'memory'
   const [myArenaFighterId, setMyArenaFighterId] = useState('rukai_warrior');
-  const [opponentArenaFighterId, setOpponentArenaFighterId] = useState('leopard_god');
+  const [opponentArenaFighterId, setOpponentArenaFighterId] = useState('rukai_warrior');
   const arenaIncomingRef = useRef(null);
   const gameModeRef = useRef('meteor');
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
@@ -766,6 +766,19 @@ export const BattleGame = ({
     setMyArenaFighterId(fighterId);
     arenaFightersMapRef.current[myDeviceIdRef.current] = fighterId;
     if (channelRef.current) {
+      const me = players.find(p => p.deviceId === myDeviceIdRef.current);
+      channelRef.current.track({
+        deviceId: myDeviceIdRef.current,
+        name: playerName.trim(),
+        isHost,
+        status: me?.status || 'waiting',
+        isDead: Boolean(me?.isDead),
+        lives: me?.lives ?? 3,
+        score: me?.score ?? 0,
+        joinedAt: myJoinTimestampRef.current,
+        fighterId,
+        ...(isHost ? { gameMode: gameModeRef.current } : {})
+      }).catch(() => {});
       channelRef.current.send({
         type: 'broadcast',
         event: 'arena-fighter',
@@ -1035,11 +1048,22 @@ export const BattleGame = ({
         .on('presence', { event: 'sync' }, () => {
           const state = channel.presenceState();
           const activeList = Object.values(state).flat();
+          activeList.forEach(item => {
+            if (item?.deviceId && item?.fighterId) {
+              arenaFightersMapRef.current[item.deviceId] = item.fighterId;
+            }
+          });
+          const otherWithFighter = activeList.find(item => item?.deviceId !== myDeviceIdRef.current && item?.fighterId);
+          if (otherWithFighter?.fighterId) {
+            setOpponentArenaFighterId(otherWithFighter.fighterId);
+          }
           setPlayers(prev => {
             // 合併既有戰鬥數據，保留實時分數與血量
             const merged = activeList.map(item => {
               const existing = prev.find(p => p.deviceId === item.deviceId);
-              return existing ? { ...item, ...existing, name: item.name, isHost: item.isHost } : item;
+              return existing
+                ? { ...item, ...existing, name: item.name, isHost: item.isHost, fighterId: item.fighterId || existing.fighterId }
+                : item;
             });
             return merged;
           });
@@ -1213,8 +1237,12 @@ export const BattleGame = ({
           if (payload?.gameMode) {
             setGameMode(payload.gameMode);
           }
-          if (payload?.hostFighterId) {
-            setOpponentArenaFighterId(payload.hostFighterId);
+          if (payload?.fightersMap && typeof payload.fightersMap === 'object') {
+            arenaFightersMapRef.current = { ...arenaFightersMapRef.current, ...payload.fightersMap };
+          }
+          const resolvedHostFighter = payload?.hostFighterId || payload?.fightersMap?.[payload?.hostDeviceId];
+          if (resolvedHostFighter) {
+            setOpponentArenaFighterId(resolvedHostFighter);
           }
           // 同步更新本機成員狀態為 battling
           try {
@@ -1226,7 +1254,8 @@ export const BattleGame = ({
               isDead: false,
               lives: 3,
               score: 0,
-              joinedAt: myJoinTimestampRef.current
+              joinedAt: myJoinTimestampRef.current,
+              fighterId: myArenaFighterId
             });
           } catch (e) {}
           startGame(payload?.gameMode);
@@ -1319,6 +1348,7 @@ export const BattleGame = ({
               lives: 3,
               score: 0,
               joinedAt: myJoinTimestamp,
+              fighterId: myArenaFighterId,
               ...(hostFlag ? { gameMode: gameModeRef.current } : {})
             });
             setIsConnecting(null);
@@ -1370,6 +1400,11 @@ export const BattleGame = ({
       arenaMatchIdRef.current = nextMatchId;
       arenaOpponentDeviceIdRef.current = opp?.deviceId || '';
       if (opp?.name) arenaOpponentNameRef.current = opp.name;
+      const oppFighterResolved = opp?.fighterId || arenaFightersMapRef.current[opp?.deviceId] || 'rukai_warrior';
+      if (opp?.deviceId) {
+        arenaFightersMapRef.current[opp.deviceId] = oppFighterResolved;
+        setOpponentArenaFighterId(oppFighterResolved);
+      }
 
       let next2v2Roster = null;
       if (gameMode === 'word-arena' && players.length >= 3) {
@@ -1379,7 +1414,7 @@ export const BattleGame = ({
         const pickFighter = (p) => (
           p.deviceId === myDeviceIdRef.current
             ? myArenaFighterId
-            : (arenaFightersMapRef.current[p.deviceId] || 'leopard_god')
+            : (p.fighterId || arenaFightersMapRef.current[p.deviceId] || 'rukai_warrior')
         );
         const aiPool = PLAYABLE_FIGHTERS[Math.floor(Math.random() * PLAYABLE_FIGHTERS.length)]?.id || 'bear_titan';
         next2v2Roster = {
@@ -1402,6 +1437,7 @@ export const BattleGame = ({
         lives: 3,
         score: 0,
         joinedAt: myJoinTimestampRef.current,
+        fighterId: myArenaFighterId,
         gameMode
       });
 
@@ -1412,6 +1448,7 @@ export const BattleGame = ({
           selectedUnits: battleUnitsRef.current,
           gameMode: gameMode,
           hostFighterId: myArenaFighterId,
+          fightersMap: { ...arenaFightersMapRef.current, [myDeviceIdRef.current]: myArenaFighterId },
           matchId: nextMatchId,
           hostDeviceId: myDeviceIdRef.current,
           guestDeviceId: opp?.deviceId || '',

@@ -3,7 +3,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { useEasterEgg } from '../../hooks/useEasterEgg';
-import { formatStudentDisplayName, isTeacherRoleStudent } from '../../utils/studentIdHelper';
+import { formatStudentDisplayName, isGuestStudent, isTeacherRoleStudent } from '../../utils/studentIdHelper';
 import { isSuperuserSession, isTeacherSessionVerified } from '../../services/teacherAuthService';
 import { TeacherAuthModal } from '../../components/TeacherAuthModal';
 import { TOWN_LOCATIONS } from '../town/townData';
@@ -533,16 +533,29 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     }
   }, [wsStatus, activeSceneId, sendSceneChange]);
 
+  const isGuestSession = !isTeacherRoleStudent(currentStudent) && isGuestStudent(currentStudent);
+  const [localGuestExpiresAt, setLocalGuestExpiresAt] = useState(0);
+  useEffect(() => {
+    if (!isGuestSession) {
+      setLocalGuestExpiresAt(0);
+      return;
+    }
+    setLocalGuestExpiresAt((prev) => (prev > 0 ? prev : Date.now() + 5 * 60 * 1000));
+  }, [isGuestSession]);
+
+  const effectiveGuestExpiresAt = guestExpiresAt > 0 ? guestExpiresAt : localGuestExpiresAt;
   const [guestSecondsLeft, setGuestSecondsLeft] = useState(0);
   const guestWarnedRef = useRef(false);
+  const guestExpiredTriggeredRef = useRef(false);
   useEffect(() => {
-    if (!guestExpiresAt || guestExpiresAt <= 0) {
+    if (!effectiveGuestExpiresAt || effectiveGuestExpiresAt <= 0) {
       setGuestSecondsLeft(0);
       guestWarnedRef.current = false;
+      guestExpiredTriggeredRef.current = false;
       return;
     }
     const updateLeft = () => {
-      const left = Math.max(0, Math.ceil((guestExpiresAt - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((effectiveGuestExpiresAt - Date.now()) / 1000));
       setGuestSecondsLeft(left);
       if (left > 0 && left <= 30 && !guestWarnedRef.current) {
         guestWarnedRef.current = true;
@@ -553,11 +566,19 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         );
         setTimeout(() => setChalkToast(null), 4000);
       }
+      if (left <= 0 && !guestExpiredTriggeredRef.current) {
+        guestExpiredTriggeredRef.current = true;
+        handleKickedOut(
+          isZh
+            ? '訪客 5 分鐘體驗時間已到，請登入學生座號繼續暢遊 3D 小鎮！'
+            : 'Guest 5-minute trial ended — log in with your student ID to continue!'
+        );
+      }
     };
     updateLeft();
     const timer = setInterval(updateLeft, 1000);
     return () => clearInterval(timer);
-  }, [guestExpiresAt, isZh]);
+  }, [effectiveGuestExpiresAt, isZh, handleKickedOut]);
 
   const [jumpSignal, setJumpSignal] = useState(0);
   const handleLocalJump = useCallback(() => {

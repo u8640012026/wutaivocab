@@ -130,7 +130,7 @@ const loadLocalTeacherProfile = (fallbackNick = '共用教師', targetId = '9800
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...parsed, student_id: cfg.studentId };
+        return { ...parsed, student_id: cfg.studentId, grade: cfg.grade, seat: cfg.seat };
       }
     }
   } catch (e) {}
@@ -187,7 +187,8 @@ export const StudentProvider = ({ children }) => {
           // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離儲存，絕不寫入公開 student_profiles
           if (isIsolatedLocalAccount(lastId)) {
             if (!isCancelled) {
-              const localTeacher = loadLocalTeacherProfile(lastId === '980000' ? '超級使用者' : '共用教師', lastId);
+              const fallbackNick = lastId === '980000' ? '超級使用者' : lastId === '999999' ? '神秘訪客勇士' : '共用教師';
+              const localTeacher = loadLocalTeacherProfile(fallbackNick, lastId);
               const avatarId = localStorage.getItem(`wutai_avatar_${lastId}`) || localTeacher.avatar_id || 'boy_scout';
               const frameId = localStorage.getItem(`wutai_frame_${lastId}`) || localTeacher.avatar_frame || 'frame_slate';
               setCurrentStudent({ ...localTeacher, avatar_id: avatarId, avatar_frame: frameId });
@@ -295,15 +296,16 @@ export const StudentProvider = ({ children }) => {
 
       // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離設定檔，絕不寫入公開 student_profiles
       if (isIsolatedLocalAccount(studentId)) {
+        const cfg = getLocalTeacherProfileConfig(studentId);
         const existingLocal = loadLocalTeacherProfile(cleanNick, studentId);
         const localAvatar = localStorage.getItem(`wutai_avatar_${studentId}`) || existingLocal.avatar_id || 'boy_scout';
         const localFrame = localStorage.getItem(`wutai_frame_${studentId}`) || existingLocal.avatar_frame || 'frame_slate';
         const teacherProfile = {
           ...existingLocal,
           student_id: studentId,
-          grade: '98',
+          grade: cfg.grade,
           class: '00',
-          seat: studentId === '980000' ? '00' : '01',
+          seat: cfg.seat,
           nickname: cleanNick,
           avatar_id: localAvatar,
           avatar_frame: localFrame,

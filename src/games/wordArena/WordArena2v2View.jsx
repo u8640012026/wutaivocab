@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Shield, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
+import { useTheme } from '../../context/ThemeContext';
 import { soundEngine } from '../../services/audio';
 import { ARENA_STAGES, PLAYABLE_FIGHTERS, getCombatStats } from './arenaRoster';
 
@@ -83,7 +84,9 @@ export const WordArena2v2View = ({ words = [], settings = {}, onlineSession, onB
   const leftMaxHp = fighterBySlot.left1.stats.maxHp + fighterBySlot.left2.stats.maxHp;
   const rightMaxHp = fighterBySlot.right1.stats.maxHp + fighterBySlot.right2.stats.maxHp;
 
-  const stage = ARENA_STAGES[2] || ARENA_STAGES[0];
+  const { isDark } = useTheme();
+  const stage = ARENA_STAGES.altar;
+  const stageBgSrc = isDark && stage.hasNativeNight ? stage.bgNight : stage.bgDay;
   const pool = useMemo(() => buildPoolFromSettings(words, settings), [words, settings]);
 
   const [question, setQuestion] = useState(() => makeQuestion(pool));
@@ -513,8 +516,8 @@ export const WordArena2v2View = ({ words = [], settings = {}, onlineSession, onB
   return (
     <div className="relative w-full h-full flex flex-col justify-between bg-slate-950 text-white select-none overflow-hidden p-2 sm:p-4">
       <img
-        src={stage.bg}
-        alt={stage.nameZh}
+        src={stageBgSrc}
+        alt={isZh ? stage.nameZh : stage.nameEn}
         className="absolute inset-0 w-full h-full object-cover opacity-55 pointer-events-none"
       />
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/30 to-slate-950/90 pointer-events-none" />
