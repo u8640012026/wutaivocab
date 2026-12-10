@@ -127,7 +127,11 @@
   3. **3D 小鎮訪客 10 人內限 ＋ 5 分鐘強制登出 (`workers/wutai-town-do/src/index.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`)**：DO 新增隱藏上限 `MAX_GUEST_STUDENTS = 10`（UI 維持顯示 `X/30` 不暴露身分比例），並於連線滿 5 分鐘時觸發 `guest_timeout` 強制退場（若當鬼則立即以 `isExplicitLeave: true` 場內換鬼且不計 `tag_ghost_quits` 懲罰），HUD 同步顯示 `⏱ 4:59` 倒數與最後 30 秒提示。
   4. **連線對戰館訪客僅限 `#1` 房 `1001` (`BattleGame.jsx`)**：`1002`、`1003` 鎖定為學生專屬房，訪客僅可開立或加入 `#1` 體驗房。
   5. **3D 任務橫幅一鍵接取 (`quest_accept`) (`workers/wutai-town-do/src/index.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`)**：任務期間晚進場（或剛離開鬼抓人）玩家狀態維持 `none`（不擋玩鬼抓人），上方任務橫幅顯示雙語「**接取任務 / Accept Quest**」按鈕，點擊即切為 `accepted`（頭頂冒 `!` ＋ 領取臨時代金）。
-  6. **3D 純視覺小跳 (`Jump!`) (`World3DCanvas.jsx` / `remotePlayers3D.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx` / `workers/wutai-town-do/src/index.js`)**：左下萬向搖桿＋右下圓形 `Jump!` 鈕（桌機同步支援 `Space` 空白鍵），採 `450ms`、高度 `0.82` 拋物線純視覺彈跳並透過 `player_jumped` 廣播給同鎮玩家；不改變移動速度與 X/Z 碰撞，不可跨越或躍上物體，維持鬼抓人公平性。
+  6. **3D 純視覺小跳 (`Jump!`) (`World3DCanvas.jsx` / `remotePlayers3D.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx` / `workers/wutai-town-do/src/index.js`)**：左下萬向搖桿＋右下圓形 `Jump!` 鈕（桌機同步支援 `Space` 空白鍵），採 `450ms`、高度 `0.82` 拋物線純視覺彈跳並透過 `player_jumped` 廣播給同鎮玩家；不改變移動速度與 X/Z 碰撞，不可跨越或躍上物體，維持鬼抓人公平性；綠色互動鈕固定於 `Jump!` 左側不重疊，且室內同步生成今日外師 3D 模型。
+  7. **Word Arena 2v2 團體連線對戰上線 (`arenaRoster.js` / `WordArena2v2View.jsx` / `WordArenaGame.jsx` / `BattleGame.jsx`)**：
+     - 連線對戰館選 `word-arena` 時，**2 人開戰自動走 1v1 (`pvp`)、3～4 人開戰自動走 2v2 (`pvp2v2`)**（3 人開戰第 4 席自動補標準 AI）。
+     - `PVP2V2_STATS` 經 36 組 × 26,640 場模擬收斂至 `48.4%～55.4%` 平均勝率（飛鼠 `5.5s` 限時降落、野豬 `4.8s / 24%` 相乘減傷、雲豹 `<=50%` 狂暴 `1.5x`、黑熊疊傷 `x1.06`、男女勇補強續戰與突刺）。
+     - 採雙人合體血條與百分比半血／殘血判定、左隊 1P 上後／2P 下前微疊（右隊鏡像）與能量波動畫、**房主權威結算 `arena-2v2-state`**，隊友中途斷線由 AI 即時接手（房主斷線由房主繼承接手）。
 
 - **2026-12-10 《石板圍地盤》1P/2P ＋ 3 欄式對戰競技館 ＋ Word Arena 五五波平衡 ＋ 3D 小鎮覆核修復上線（三輪正式站黑箱覆核通過，`05d7bbe`）**：
   1. **《石板圍地盤 / Slate Dots & Boxes》（`src/games/dots/dotsEngine.js` / `DotsAndBoxesGame.jsx` / `public/assets/dots/{dots_courtyard_bg,dots_slate_slab}.webp`）**：

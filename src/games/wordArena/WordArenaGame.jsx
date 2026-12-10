@@ -32,6 +32,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { useTheme } from '../../context/ThemeContext';
 import { soundEngine } from '../../services/audio';
+import { WordArena2v2View } from './WordArena2v2View';
 import {
   ARENA_DAMAGE,
   ARENA_MATCH_DURATION_SEC,
@@ -90,7 +91,7 @@ const createSideState = (question, fighter = null, isPvP = false) => {
   };
 };
 
-export function WordArenaGame({
+function WordArena1v1Inner({
   words = [],
   settings,
   qualifyingBook = null,
@@ -3172,4 +3173,11 @@ export function WordArenaGame({
       </div>
     </div>
   );
+}
+
+export function WordArenaGame(props) {
+  if (props.onlineSession?.is2v2 && props.onlineSession?.team2v2Roster) {
+    return <WordArena2v2View {...props} />;
+  }
+  return <WordArena1v1Inner {...props} />;
 }

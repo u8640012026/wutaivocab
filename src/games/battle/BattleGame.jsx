@@ -300,6 +300,8 @@ export const BattleGame = ({
   const arenaOpponentNameRef = useRef('Rival');
   const arenaMatchIdRef = useRef('');
   const arenaOpponentDeviceIdRef = useRef('');
+  const arenaFightersMapRef = useRef({});
+  const [arena2v2Roster, setArena2v2Roster] = useState(null);
   const [battleReward, setBattleReward] = useState(null);
 
   // 結算數據
@@ -655,17 +657,12 @@ export const BattleGame = ({
     }
 
     const cur = arenaStates[arena.id];
-    const maxRoomPlayers = cur?.gameMode === 'word-arena' ? 2 : 4;
     if (cur && cur.isBattling) {
       setErrorMsg(`【${arena.name}】正在激烈激戰中，已被鎖定！請選擇其他擂台。`);
       return;
     }
-    if (cur && cur.count >= maxRoomPlayers) {
-      setErrorMsg(
-        cur.gameMode === 'word-arena'
-          ? `【${arena.name}】目前為 1v1 單字快打擂台，已滿員 (2/2 人)！請選擇其他擂台。`
-          : `【${arena.name}】已滿員 (4/4 人)！請選擇其他擂台。`
-      );
+    if (cur && cur.count >= 4) {
+      setErrorMsg(`【${arena.name}】已滿員 (4/4 人)！請選擇其他擂台。`);
       return;
     }
 
@@ -748,33 +745,17 @@ export const BattleGame = ({
         payload: { gameMode: newMode }
       });
       if (newMode === 'word-arena') {
+        arenaFightersMapRef.current[myDeviceIdRef.current] = myArenaFighterId;
         channelRef.current.send({
           type: 'broadcast',
           event: 'arena-fighter',
           payload: { senderId: myDeviceIdRef.current, fighterId: myArenaFighterId }
         });
-
-        const sorted = [...players].sort(
-          (a, b) => (a.isHost ? 0 : 1) - (b.isHost ? 0 : 1) || (a.joinedAt || 0) - (b.joinedAt || 0) || a.deviceId.localeCompare(b.deviceId)
-        );
-        if (sorted.length > 2) {
-          const evicted = sorted.slice(2);
-          evicted.forEach((p) => {
-            channelRef.current.send({
-              type: 'broadcast',
-              event: 'kick-player',
-              payload: { targetDeviceId: p.deviceId, targetName: p.name, reason: 'arena_1v1_limit' }
-            });
-          });
-          setPlayers(sorted.slice(0, 2));
-          showNotice(`⚔️ 已切換為 1v1 單字快打擂台，第 3～${sorted.length} 位成員已自動退出！`, 'warning');
-          return;
-        }
       }
     }
     const labelMap = {
       meteor: '☄️ 星空防衛戰',
-      'word-arena': '⚔️ 單字快打擂台 (1v1)',
+      'word-arena': '⚔️ 單字快打擂台 (1v1 / 2v2)',
       memory: '🃏 星際記憶翻牌'
     };
     showNotice(`對決模式已切換為：${labelMap[newMode] || labelMap.meteor}`, 'info');
@@ -783,6 +764,7 @@ export const BattleGame = ({
   const handleSelectArenaFighter = (fighterId) => {
     soundEngine.click();
     setMyArenaFighterId(fighterId);
+    arenaFightersMapRef.current[myDeviceIdRef.current] = fighterId;
     if (channelRef.current) {
       channelRef.current.send({
         type: 'broadcast',
@@ -1072,20 +1054,7 @@ export const BattleGame = ({
             }
           }
 
-          // 2. 超員即時退出判定 (全校每房最多 4 人；1v1 單字快打擂台最多 2 人)
-          const activeHost = activeList.find(p => p.isHost);
-          const roomMode = activeHost?.gameMode || gameModeRef.current;
-          if (roomMode === 'word-arena' && activeList.length > 2) {
-            const sortedArena = [...activeList].sort(
-              (a, b) => (a.isHost ? 0 : 1) - (b.isHost ? 0 : 1) || (a.joinedAt || 0) - (b.joinedAt || 0) || a.deviceId.localeCompare(b.deviceId)
-            );
-            const myIdx = sortedArena.findIndex(p => p.deviceId === myDeviceIdRef.current);
-            if (myIdx >= 2) {
-              setErrorMsg(`【${arena.name}】為 1v1 單字快打擂台，已滿員 (2/2 人)！請選擇其他擂台。`);
-              handleLeaveRoom();
-              return;
-            }
-          }
+          // 2. 超員即時退出判定 (全校每房最多 4 人)
           if (activeList.length > 4) {
             setErrorMsg(`【${arena.name}】已滿員 (4/4 人)！請選擇其他擂台或先挑戰單人模式。`);
             handleLeaveRoom();
@@ -1191,15 +1160,18 @@ export const BattleGame = ({
             setGameMode(payload.gameMode);
             const labelMap = {
               meteor: '☄️ 星空防衛戰',
-              'word-arena': '⚔️ 單字快打擂台 (1v1)',
+              'word-arena': '⚔️ 單字快打擂台 (1v1 / 2v2)',
               memory: '🃏 星際記憶翻牌'
             };
             showNotice(`房主已切換對決模式為：${labelMap[payload.gameMode] || labelMap.meteor}`, 'info');
           }
         })
         .on('broadcast', { event: 'arena-fighter' }, ({ payload }) => {
-          if (payload?.senderId && payload.senderId !== myDeviceIdRef.current && payload?.fighterId) {
-            setOpponentArenaFighterId(payload.fighterId);
+          if (payload?.senderId && payload?.fighterId) {
+            arenaFightersMapRef.current[payload.senderId] = payload.fighterId;
+            if (payload.senderId !== myDeviceIdRef.current) {
+              setOpponentArenaFighterId(payload.fighterId);
+            }
           }
         })
         .on('broadcast', { event: 'arena-action' }, ({ payload }) => {
@@ -1208,16 +1180,30 @@ export const BattleGame = ({
         .on('broadcast', { event: 'arena-ko' }, ({ payload }) => {
           arenaIncomingRef.current?.onKo?.(payload);
         })
+        .on('broadcast', { event: 'arena-2v2-action' }, ({ payload }) => {
+          arenaIncomingRef.current?.on2v2Action?.(payload);
+        })
+        .on('broadcast', { event: 'arena-2v2-state' }, ({ payload }) => {
+          arenaIncomingRef.current?.on2v2State?.(payload);
+        })
         .on('broadcast', { event: 'game-start' }, ({ payload }) => {
           // 僅允許在大廳準備中的本局成員啟動；已結算或正在他場對戰者全面隔離
           if (viewRef.current !== 'lobby' || arenaSettledRef.current) return;
-          if (
-            payload?.gameMode === 'word-arena' &&
-            payload?.guestDeviceId &&
-            payload.guestDeviceId !== myDeviceIdRef.current &&
-            payload.hostDeviceId !== myDeviceIdRef.current
-          ) {
-            return;
+          if (payload?.arena2v2Roster) {
+            const slots = Object.values(payload.arena2v2Roster);
+            const amIInRoster = slots.some(s => s && s.deviceId === myDeviceIdRef.current);
+            if (!amIInRoster) return;
+            setArena2v2Roster(payload.arena2v2Roster);
+          } else {
+            setArena2v2Roster(null);
+            if (
+              payload?.gameMode === 'word-arena' &&
+              payload?.guestDeviceId &&
+              payload.guestDeviceId !== myDeviceIdRef.current &&
+              payload.hostDeviceId !== myDeviceIdRef.current
+            ) {
+              return;
+            }
           }
           arenaMatchIdRef.current = payload?.matchId || '';
           arenaOpponentDeviceIdRef.current = payload?.hostDeviceId || '';
@@ -1374,11 +1360,6 @@ export const BattleGame = ({
       return;
     }
 
-    if (gameMode === 'word-arena' && players.length > 2) {
-      showNotice('⚔️ 單字快打擂台為 1v1 雙人對決！目前房內超過 2 人，請維持 2 人或改選【☄️ 星空防衛戰】', 'warning');
-      return;
-    }
-
     if (channelRef.current) {
       const nextMatchId =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -1390,6 +1371,28 @@ export const BattleGame = ({
       arenaOpponentDeviceIdRef.current = opp?.deviceId || '';
       if (opp?.name) arenaOpponentNameRef.current = opp.name;
 
+      let next2v2Roster = null;
+      if (gameMode === 'word-arena' && players.length >= 3) {
+        const sorted = [...players].sort(
+          (a, b) => (a.isHost ? 0 : 1) - (b.isHost ? 0 : 1) || (a.joinedAt || 0) - (b.joinedAt || 0) || a.deviceId.localeCompare(b.deviceId)
+        );
+        const pickFighter = (p) => (
+          p.deviceId === myDeviceIdRef.current
+            ? myArenaFighterId
+            : (arenaFightersMapRef.current[p.deviceId] || 'leopard_god')
+        );
+        const aiPool = PLAYABLE_FIGHTERS[Math.floor(Math.random() * PLAYABLE_FIGHTERS.length)]?.id || 'bear_titan';
+        next2v2Roster = {
+          left1: { slot: 'left1', side: 'left', deviceId: sorted[0].deviceId, name: sorted[0].name, isAi: false, fighterId: pickFighter(sorted[0]) },
+          left2: { slot: 'left2', side: 'left', deviceId: sorted[2].deviceId, name: sorted[2].name, isAi: false, fighterId: pickFighter(sorted[2]) },
+          right1: { slot: 'right1', side: 'right', deviceId: sorted[1].deviceId, name: sorted[1].name, isAi: false, fighterId: pickFighter(sorted[1]) },
+          right2: sorted[3]
+            ? { slot: 'right2', side: 'right', deviceId: sorted[3].deviceId, name: sorted[3].name, isAi: false, fighterId: pickFighter(sorted[3]) }
+            : { slot: 'right2', side: 'right', deviceId: 'ai_bot_4', name: '守護神獸 AI', isAi: true, fighterId: aiPool },
+        };
+      }
+      setArena2v2Roster(next2v2Roster);
+
       await channelRef.current.track({
         deviceId: myDeviceIdRef.current,
         name: playerName.trim(),
@@ -1398,7 +1401,8 @@ export const BattleGame = ({
         isDead: false,
         lives: 3,
         score: 0,
-        joinedAt: myJoinTimestampRef.current
+        joinedAt: myJoinTimestampRef.current,
+        gameMode
       });
 
       channelRef.current.send({
@@ -1410,7 +1414,8 @@ export const BattleGame = ({
           hostFighterId: myArenaFighterId,
           matchId: nextMatchId,
           hostDeviceId: myDeviceIdRef.current,
-          guestDeviceId: opp?.deviceId || ''
+          guestDeviceId: opp?.deviceId || '',
+          arena2v2Roster: next2v2Roster
         }
       });
       startGame(gameMode);
@@ -2241,7 +2246,7 @@ export const BattleGame = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {FIXED_ARENAS.map((arena) => {
               const state = arenaStates[arena.id] || { count: 0, isBattling: false, hostName: '', playerNames: [] };
-              const maxRoomPlayers = state.gameMode === 'word-arena' ? 2 : 4;
+              const maxRoomPlayers = 4;
               const isEmpty = (state.count === 0 || state.isGhost) && !state.isBattling;
               const isWaiting = !state.isGhost && state.count > 0 && state.count < maxRoomPlayers && !state.isBattling;
               const isFullOrBattling = !state.isGhost && (state.isBattling || state.count >= maxRoomPlayers);
@@ -2603,7 +2608,7 @@ export const BattleGame = ({
                     <span className="text-base">⚔️</span>
                     <div className="text-left">
                       <div>單字快打擂台</div>
-                      <div className="text-[9px] font-normal text-slate-400">1v1 連線快打</div>
+                      <div className="text-[9px] font-normal text-slate-400">2人1v1 · 3~4人2v2</div>
                     </div>
                   </button>
 
@@ -2629,7 +2634,7 @@ export const BattleGame = ({
                     {gameMode === 'meteor'
                       ? '☄️ 星空防衛戰 (3D/2D 搶答突襲)'
                       : gameMode === 'word-arena'
-                        ? '⚔️ 單字快打擂台 (1v1 雙機連線格鬥)'
+                        ? '⚔️ 單字快打擂台 (2人1v1 / 3~4人2v2)'
                         : '🃏 星際記憶翻牌 (八大功能牌對決)'}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-purple-300">
@@ -2968,6 +2973,9 @@ export const BattleGame = ({
             opponentName: opponent?.name || arenaOpponentNameRef.current || 'Rival',
             myFighterId: myArenaFighterId,
             opponentFighterId: opponentArenaFighterId,
+            is2v2: Boolean(arena2v2Roster),
+            team2v2Roster: arena2v2Roster,
+            onlineDeviceIds: players.map(p => p.deviceId),
             incomingRef: arenaIncomingRef,
             onMatchFinish: (outcome) => {
               if (arenaSettledRef.current) return;

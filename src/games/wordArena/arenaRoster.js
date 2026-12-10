@@ -421,7 +421,18 @@ export const isFighterUnlocked = (fighterOrId, unlockedIds = []) => {
   return Array.isArray(unlockedIds) && unlockedIds.includes(fighter.id);
 };
 
-export const getCombatStats = (fighter, isPvP = false) => {
+export const PVP2V2_STATS = {
+  rukai_warrior: { maxHp: 2150, thrustDamage: 78 },
+  rukai_maiden: { maxHp: 2100, regenPerSec: 14, healOnHit: 30, drainChance: 0.24 },
+  deer_walker: { maxHp: 2050, healAmount: 740 },
+  squirrel_scout: { maxHp: 2050, airborneMs: 5500, dodgeChance: 0.16, airMult: 0.68 },
+  boar_warrior: { maxHp: 2150, shieldMs: 4800, shieldMult: 0.76 },
+  viper_priest: { maxHp: 2200, superDmg: 480, poisonDps: 110, poisonDurationSec: 5 },
+  leopard_god: { maxHp: 2250, enrageHpRatio: 0.50, enrageMult: 1.50 },
+  bear_titan: { maxHp: 2350, stackMult: 1.06 },
+};
+
+export const getCombatStats = (fighter, isPvP = false, is2v2 = false) => {
   if (!fighter) {
     return {
       maxHp: ARENA_MAX_HP,
@@ -432,11 +443,14 @@ export const getCombatStats = (fighter, isPvP = false) => {
     };
   }
   const pvp = isPvP ? fighter.pvp : null;
+  const ov2 = (isPvP && is2v2) ? (PVP2V2_STATS[fighter.id] || {}) : {};
+  const baseDamage = pvp?.damage ?? fighter.damage ?? ARENA_DAMAGE;
   return {
-    maxHp: pvp?.maxHp ?? fighter.maxHp ?? ARENA_MAX_HP,
-    damage: pvp?.damage ?? fighter.damage ?? ARENA_DAMAGE,
-    regenPerSec: pvp?.regenPerSec ?? fighter.special?.regenPerSec ?? 0,
-    healOnHit: pvp?.healOnHit ?? fighter.special?.healOnHit ?? 0,
-    thrustDamage: pvp?.thrustDamage ?? fighter.special?.thrustDamage ?? 0,
+    maxHp: ov2.maxHp ?? pvp?.maxHp ?? fighter.maxHp ?? ARENA_MAX_HP,
+    damage: ov2.superDmg ? { ...baseDamage, super: ov2.superDmg } : baseDamage,
+    regenPerSec: ov2.regenPerSec ?? pvp?.regenPerSec ?? fighter.special?.regenPerSec ?? 0,
+    healOnHit: ov2.healOnHit ?? pvp?.healOnHit ?? fighter.special?.healOnHit ?? 0,
+    thrustDamage: ov2.thrustDamage ?? pvp?.thrustDamage ?? fighter.special?.thrustDamage ?? 0,
+    ...(is2v2 ? { pvp2v2: ov2 } : {}),
   };
 };
