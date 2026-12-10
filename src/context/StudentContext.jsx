@@ -93,18 +93,33 @@ const saveStoredTownTicket = (studentId, ticket, expiresAt) => {
 const TEACHER_LOCAL_PROFILE_KEY = 'wutai_teacher_profile';
 const SUPERUSER_LOCAL_PROFILE_KEY = 'wutai_superuser_profile';
 
+const GUEST_LOCAL_PROFILE_KEY = 'wutai_guest_profile_999999';
+
 const isIsolatedLocalAccount = (stuOrId) => {
   const sid = String(stuOrId?.student_id || stuOrId || '');
-  return isSharedTeacherAccount(stuOrId) || sid === '980000';
+  return isSharedTeacherAccount(stuOrId) || sid === '980000' || sid === '999999';
 };
 
 const getLocalTeacherProfileConfig = (targetId) => {
-  const isSuper = String(targetId || '') === '980000';
+  const sid = String(targetId || '');
+  if (sid === '999999') {
+    return {
+      studentId: '999999',
+      grade: '99',
+      seat: '99',
+      storageKey: GUEST_LOCAL_PROFILE_KEY,
+      defaultNick: '神秘訪客勇士',
+      initialCoins: 0
+    };
+  }
+  const isSuper = sid === '980000';
   return {
     studentId: isSuper ? '980000' : '980001',
+    grade: '98',
     seat: isSuper ? '00' : '01',
     storageKey: isSuper ? SUPERUSER_LOCAL_PROFILE_KEY : TEACHER_LOCAL_PROFILE_KEY,
-    defaultNick: isSuper ? '超級使用者' : '共用教師'
+    defaultNick: isSuper ? '超級使用者' : '共用教師',
+    initialCoins: 200
   };
 };
 
@@ -121,13 +136,13 @@ const loadLocalTeacherProfile = (fallbackNick = '共用教師', targetId = '9800
   } catch (e) {}
   return {
     student_id: cfg.studentId,
-    grade: '98',
+    grade: cfg.grade,
     class: '00',
     seat: cfg.seat,
     nickname: fallbackNick || cfg.defaultNick,
     avatar_id: localStorage.getItem(`wutai_avatar_${cfg.studentId}`) || 'boy_scout',
     avatar_frame: localStorage.getItem(`wutai_frame_${cfg.studentId}`) || 'frame_slate',
-    coins: 200,
+    coins: cfg.initialCoins,
     quest_points: 0,
     semester_id: getCurrentSemesterId(),
     semester_history: [],

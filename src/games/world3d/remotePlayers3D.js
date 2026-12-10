@@ -257,10 +257,20 @@ export class RemotePlayerPool {
     }
   }
 
+  triggerJump(playerId) {
+    if (!playerId) return;
+    const entry = this.avatars.get(playerId);
+    if (!entry || entry.seatId) return;
+    entry.jumpStartedAt = performance.now();
+  }
+
   update(dt, localX, localZ, isIndoor, timeSec = 0) {
     const maxBadgeDist = isIndoor ? 28 : 22;
     const lerpFactor = Math.min(1, dt * 10);
     const now = Date.now();
+    const perfNow = performance.now();
+    const JUMP_DURATION_MS = 450;
+    const JUMP_HEIGHT = 0.82;
 
     this.avatars.forEach((entry) => {
       const dx = entry.targetX - entry.group.position.x;
@@ -268,13 +278,24 @@ export class RemotePlayerPool {
       const moveDist = Math.hypot(dx, dz);
 
       if (entry.seatId && !entry.disguiseType) {
+        entry.jumpStartedAt = 0;
         entry.group.position.set(entry.targetX, -0.24, entry.targetZ);
         entry.group.rotation.y = entry.targetYaw;
         animatePaperDollLimbs(entry.doll, { isSeated: true });
       } else {
         entry.group.position.x += dx * lerpFactor;
         entry.group.position.z += dz * lerpFactor;
-        entry.group.position.y = 0;
+        let jumpY = 0;
+        if (entry.jumpStartedAt > 0) {
+          const elapsed = perfNow - entry.jumpStartedAt;
+          if (elapsed < JUMP_DURATION_MS) {
+            const p = elapsed / JUMP_DURATION_MS;
+            jumpY = 4 * JUMP_HEIGHT * p * (1 - p);
+          } else {
+            entry.jumpStartedAt = 0;
+          }
+        }
+        entry.group.position.y = jumpY;
 
         let diff = entry.targetYaw - entry.group.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;

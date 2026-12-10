@@ -121,6 +121,14 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-10 訪客保護機制（本機隔離／AI `0/3`／3D 10 席＋5 分鐘倒數／對戰限 #1 房）＋ 3D 任務橫幅一鍵接取 ＋ 3D 純視覺小跳 (`Jump!`)**：
+  1. **訪客 `999999` 純本機隔離 (`src/context/StudentContext.jsx`)**：比照 `980001` 將 `999999` 納入 `isIsolatedLocalAccount`，存於 `localStorage` (`wutai_guest_profile_999999`)，不再讀寫 Supabase `student_profiles` 與 `profile-sync`。
+  2. **訪客 AI 聊天 `0/3` ＋ 不搶學生 Gemini 額度 (`npcAiCatalog.js` / `NpcAiChatModal.jsx` / `workers/wutai-town-do/src/index.js`)**：訪客每日對話上限調降為 `3` 次（正式生維持 `20` 次），後端 `/api/ai-npc` 偵測 `isGuest` 自動跳過 Tier 1 Gemini，改由 Groq → Workers AI → 離線句庫接手。
+  3. **3D 小鎮訪客 10 人內限 ＋ 5 分鐘強制登出 (`workers/wutai-town-do/src/index.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`)**：DO 新增隱藏上限 `MAX_GUEST_STUDENTS = 10`（UI 維持顯示 `X/30` 不暴露身分比例），並於連線滿 5 分鐘時觸發 `guest_timeout` 強制退場（若當鬼則立即以 `isExplicitLeave: true` 場內換鬼且不計 `tag_ghost_quits` 懲罰），HUD 同步顯示 `⏱ 4:59` 倒數與最後 30 秒提示。
+  4. **連線對戰館訪客僅限 `#1` 房 `1001` (`BattleGame.jsx`)**：`1002`、`1003` 鎖定為學生專屬房，訪客僅可開立或加入 `#1` 體驗房。
+  5. **3D 任務橫幅一鍵接取 (`quest_accept`) (`workers/wutai-town-do/src/index.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx`)**：任務期間晚進場（或剛離開鬼抓人）玩家狀態維持 `none`（不擋玩鬼抓人），上方任務橫幅顯示雙語「**接取任務 / Accept Quest**」按鈕，點擊即切為 `accepted`（頭頂冒 `!` ＋ 領取臨時代金）。
+  6. **3D 純視覺小跳 (`Jump!`) (`World3DCanvas.jsx` / `remotePlayers3D.js` / `useTownMultiplayer.js` / `WutaiTown3DGame.jsx` / `workers/wutai-town-do/src/index.js`)**：左下萬向搖桿＋右下圓形 `Jump!` 鈕（桌機同步支援 `Space` 空白鍵），採 `450ms`、高度 `0.82` 拋物線純視覺彈跳並透過 `player_jumped` 廣播給同鎮玩家；不改變移動速度與 X/Z 碰撞，不可跨越或躍上物體，維持鬼抓人公平性。
+
 - **2026-12-10 《石板圍地盤》1P/2P ＋ 3 欄式對戰競技館 ＋ Word Arena 五五波平衡 ＋ 3D 小鎮覆核修復上線（三輪正式站黑箱覆核通過，`05d7bbe`）**：
   1. **《石板圍地盤 / Slate Dots & Boxes》（`src/games/dots/dotsEngine.js` / `DotsAndBoxesGame.jsx` / `public/assets/dots/{dots_courtyard_bg,dots_slate_slab}.webp`）**：
      - `4×4` 魯凱頁岩棋盤隨機註銷 1 格（剩 15 格奇數防平手）＋ 隨機 3 條不重疊且不成「ㄩ」字預設線；搭配朝陽大武山庭院背景、立體石鑿深坑錨點、凹槽石縫與 AI 最後一手 SVG `<animate>` 呼吸脈衝光暈。

@@ -128,6 +128,7 @@ export const BattleGame = ({
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const hasSelectedUnits = true;
   const { currentStudent, isLoggedIn, addCoins } = useStudent();
+  const isGuestBattleUser = !currentStudent || !currentStudent.student_id || currentStudent.student_id === 'guest' || currentStudent.student_id === '999999' || String(currentStudent.grade) === '99';
 
   useEffect(() => {
     if (!playerName && currentStudent?.name) {
@@ -599,6 +600,10 @@ export const BattleGame = ({
 
   // 開立指定擂台 (房主)
   const handleHostArena = (arena) => {
+    if (isGuestBattleUser && arena.code !== '1001') {
+      setErrorMsg('訪客僅可使用 #1 體驗房 (PIN: 1001)，#2 與 #3 為學生專屬房，請登入座號後使用！');
+      return;
+    }
     const cleanName = playerName.trim();
     if (!cleanName) {
       setErrorMsg(t.enterNicknameError);
@@ -632,6 +637,10 @@ export const BattleGame = ({
 
   // 加入指定擂台 (成員：無須選取範圍或模式，依先後順序加入，額滿 4 人防護)
   const handleJoinArena = (arena) => {
+    if (isGuestBattleUser && arena.code !== '1001') {
+      setErrorMsg('訪客僅可使用 #1 體驗房 (PIN: 1001)，#2 與 #3 為學生專屬房，請登入座號後使用！');
+      return;
+    }
     const cleanName = playerName.trim();
     if (!cleanName) {
       setErrorMsg(t.enterNicknameError);
@@ -2183,12 +2192,13 @@ export const BattleGame = ({
               const isFullOrBattling = !state.isGhost && (state.isBattling || state.count >= 4);
 
               const isEmptyDisabled = false;
+              const isGuestRoomLocked = isGuestBattleUser && arena.code !== '1001';
 
               return (
                 <div
                   key={arena.id}
                   className={`p-5 rounded-3xl flex flex-col justify-between border-2 transition-all relative overflow-hidden backdrop-blur-md shadow-2xl ${
-                    isEmptyDisabled
+                    isEmptyDisabled || isGuestRoomLocked
                       ? 'border-slate-800 bg-slate-950/70 opacity-60 grayscale-[50%]'
                       : isFullOrBattling
                         ? `opacity-85 ${arena.cardBg} border-slate-700`
@@ -2214,7 +2224,16 @@ export const BattleGame = ({
                   </div>
 
                   <div className="my-3 min-h-[85px] flex flex-col justify-center">
-                    {isEmpty && (
+                    {isGuestRoomLocked ? (
+                      <div className="text-center">
+                        <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-800 text-amber-300 text-xs font-black mb-1 border border-amber-500/40">
+                          <Lock className="w-3.5 h-3.5" /> 學生專屬房 (PIN: {arena.code})
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-400 mt-1">
+                          訪客僅開放 #1 體驗房 (1001)，登入學生座號即可解鎖全部三房！
+                        </p>
+                      </div>
+                    ) : isEmpty && (
                       isEmptyDisabled ? (
                         <div className="text-center">
                           <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-800 text-slate-400 text-xs font-black mb-1 border border-slate-700">
@@ -2245,7 +2264,7 @@ export const BattleGame = ({
                       )
                     )}
 
-                    {isWaiting && (
+                    {!isGuestRoomLocked && isWaiting && (
                       <div className="text-center">
                         <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 text-xs font-black mb-1">
                           <Users className="w-3.5 h-3.5" /> 等待加入中 ({state.count}/4 人)
@@ -2259,7 +2278,7 @@ export const BattleGame = ({
                       </div>
                     )}
 
-                    {isFullOrBattling && (
+                    {!isGuestRoomLocked && isFullOrBattling && (
                       <div className="text-center">
                         <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs font-black mb-1">
                           <Lock className="w-3.5 h-3.5" /> 激戰進行中 (已鎖定)
@@ -2272,7 +2291,16 @@ export const BattleGame = ({
                   </div>
 
                   <div className="mt-3">
-                    {isConnecting === arena.id ? (
+                    {isGuestRoomLocked ? (
+                      <Button3D
+                        variant="slate"
+                        size="md"
+                        disabled
+                        className="w-full cursor-not-allowed opacity-55"
+                      >
+                        🔒 學生專屬房 (請用 #1 房)
+                      </Button3D>
+                    ) : isConnecting === arena.id ? (
                       <Button3D variant="slate" size="md" disabled className="w-full">
                         <RefreshCw className="w-4 h-4 animate-spin inline mr-1" />
                         連線確認中...

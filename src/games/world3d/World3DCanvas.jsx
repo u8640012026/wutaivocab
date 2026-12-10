@@ -106,7 +106,10 @@ export const World3DCanvas = ({
   hasCinemaTicket = false,
   hasPopcorn = false,
   onOpenCinemaTicketModal,
-  onTicketRequiredBounce
+  onTicketRequiredBounce,
+  jumpSignal = 0,
+  remoteJumpEvent = null,
+  onJump
 }) => {
   const mountRef = useRef(null);
   const [projectedLabels, setProjectedLabels] = useState([]);
@@ -166,7 +169,8 @@ export const World3DCanvas = ({
     hasCinemaTicket,
     hasPopcorn,
     onOpenCinemaTicketModal,
-    onTicketRequiredBounce
+    onTicketRequiredBounce,
+    onJump
   };
 
   const envRefsRef = useRef(null);
@@ -208,6 +212,7 @@ export const World3DCanvas = ({
     st.nearestId = null;
     st.nearestSeat = null;
     st.seatedSeat = null;
+    st.jumpStartedAt = 0;
     lastLabelSigRef.current = '';
     lastNearestSigRef.current = '';
     setProjectedLabels([]);
@@ -229,6 +234,21 @@ export const World3DCanvas = ({
       propsRef.current.onSeatChange?.(null);
     }
   }, [seatDeniedSignal]);
+
+  useEffect(() => {
+    if (!jumpSignal) return;
+    const st = playerStateRef.current;
+    if (st.seatedSeat || propsRef.current.isTagFrozen || propsRef.current.isDialogueOpen) return;
+    const perfNow = performance.now();
+    if (st.jumpStartedAt && perfNow - st.jumpStartedAt < 420) return;
+    st.jumpStartedAt = perfNow;
+    propsRef.current.onJump?.();
+  }, [jumpSignal]);
+
+  useEffect(() => {
+    if (!remoteJumpEvent?.id) return;
+    remotePoolRef.current?.triggerJump?.(remoteJumpEvent.id);
+  }, [remoteJumpEvent]);
 
   // Day/Night & Seasonal reactive lighting + 3D falling sprites
   useEffect(() => {
@@ -714,6 +734,18 @@ export const World3DCanvas = ({
     const handleKeyDown = (e) => {
       const k = e.key.toLowerCase();
       keys[k] = true;
+      if ((e.code === 'Space' || k === ' ') && !propsRef.current.isDialogueOpen) {
+        const tag = String(e.target?.tagName || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
+        e.preventDefault();
+        const st = playerStateRef.current;
+        if (st.seatedSeat || propsRef.current.isTagFrozen) return;
+        const perfNow = performance.now();
+        if (st.jumpStartedAt && perfNow - st.jumpStartedAt < 420) return;
+        st.jumpStartedAt = perfNow;
+        propsRef.current.onJump?.();
+        return;
+      }
       if ((k === 'e' || k === 'enter' || k === 'f') && !propsRef.current.isDialogueOpen) {
         if (k === 'f' && playerStateRef.current.nearestSeat && !playerStateRef.current.seatedSeat) {
           const seat = playerStateRef.current.nearestSeat;
@@ -1264,15 +1296,28 @@ export const World3DCanvas = ({
       applyAvatarProtectionOpacity(activeDoll, Boolean(isTagActive && localProtUntil > wallNow), tSec);
 
       if (st.seatedSeat && !curLocalDisguise) {
+        st.jumpStartedAt = 0;
         const seatY = (st.seatedSeat.seatHeight ?? 0.45) - 0.69;
         playerMesh.position.set(st.seatedSeat.position[0], seatY, st.seatedSeat.position[1]);
         playerMesh.rotation.y = st.seatedSeat.yaw;
         animatePaperDollLimbs(activeDoll, { isSeated: true });
       } else {
-        playerMesh.position.set(st.x, smoothGroundY, st.z);
+        let localJumpY = 0;
+        if (st.jumpStartedAt > 0) {
+          const jumpElapsed = performance.now() - st.jumpStartedAt;
+          const JUMP_DURATION_MS = 450;
+          const JUMP_HEIGHT = 0.82;
+          if (jumpElapsed < JUMP_DURATION_MS) {
+            const p = jumpElapsed / JUMP_DURATION_MS;
+            localJumpY = 4 * JUMP_HEIGHT * p * (1 - p);
+          } else {
+            st.jumpStartedAt = 0;
+          }
+        }
+        playerMesh.position.set(st.x, smoothGroundY + localJumpY, st.z);
         playerMesh.rotation.y = st.yaw;
         if (!curLocalDisguise) {
-          animatePaperDollLimbs(activeDoll, { isMoving, walkPhase: st.walkPhase, isSeated: false });
+          animatePaperDollLimbs(activeDoll, { isMoving: isMoving && localJumpY === 0, walkPhase: st.walkPhase, isSeated: false });
         }
       }
 

@@ -392,6 +392,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     setIsSim30Active,
     inTagMode,
     tagState,
+    guestExpiresAt,
+    remoteJumpEvent,
     tagPlayerCount,
     runnerSceneCounts,
     localTagProtectedUntil,
@@ -406,6 +408,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     tagServerNpcs,
     setLocalTagNpcs,
     sendMove,
+    sendJump,
     sendSceneChange,
     sendSeatClaim,
     sendSeatRelease,
@@ -423,6 +426,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     issueClassQuest,
     endClassQuest,
     notifyBoughtItem,
+    acceptClassQuest,
     submitClassQuest,
     confirmQuestAckReceived,
     placeFurniture,
@@ -528,6 +532,40 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       }
     }
   }, [wsStatus, activeSceneId, sendSceneChange]);
+
+  const [guestSecondsLeft, setGuestSecondsLeft] = useState(0);
+  const guestWarnedRef = useRef(false);
+  useEffect(() => {
+    if (!guestExpiresAt || guestExpiresAt <= 0) {
+      setGuestSecondsLeft(0);
+      guestWarnedRef.current = false;
+      return;
+    }
+    const updateLeft = () => {
+      const left = Math.max(0, Math.ceil((guestExpiresAt - Date.now()) / 1000));
+      setGuestSecondsLeft(left);
+      if (left > 0 && left <= 30 && !guestWarnedRef.current) {
+        guestWarnedRef.current = true;
+        setChalkToast(
+          isZh
+            ? '⏳ 訪客體驗剩最後 30 秒，登入座號可無限暢遊 3D 小鎮！'
+            : '⏳ 30s left in guest trial. Log in with your student ID for unlimited access!'
+        );
+        setTimeout(() => setChalkToast(null), 4000);
+      }
+    };
+    updateLeft();
+    const timer = setInterval(updateLeft, 1000);
+    return () => clearInterval(timer);
+  }, [guestExpiresAt, isZh]);
+
+  const [jumpSignal, setJumpSignal] = useState(0);
+  const handleLocalJump = useCallback(() => {
+    soundEngine.click();
+    if (!isSydneyLandmark) {
+      sendJump();
+    }
+  }, [isSydneyLandmark, sendJump]);
 
   const useServerTownWallet = Boolean(isWorkerEnabled && isCloudStudent && townEntryTicket);
   const serverTownCoins = townWallet?.town_coins ?? 0;
@@ -1236,6 +1274,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         teleportRequest={teleportRequest}
         standUpSignal={standUpSignal}
         seatDeniedSignal={seatDeniedSignal}
+        jumpSignal={jumpSignal}
+        remoteJumpEvent={remoteJumpEvent}
+        onJump={handleLocalJump}
         joystickRef={joystickRef}
         remotePlayers={isSydneyLandmark ? [] : remotePlayers}
         myQuestStatus={myQuestStatus}
@@ -1586,6 +1627,18 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                   >
                     <Users className="w-3 h-3" />
                     <span>{studentCountInTown}/30</span>
+                  </span>
+                )}
+                {!isSydneyLandmark && guestSecondsLeft > 0 && (
+                  <span
+                    title={isZh ? '訪客體驗剩餘時間（登入座號可無限暢遊）' : 'Guest trial time left (Log in for unlimited access)'}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-black border flex items-center gap-0.5 ${
+                      guestSecondsLeft <= 30
+                        ? 'bg-rose-500/35 text-rose-200 border-rose-400/50 animate-pulse'
+                        : 'bg-amber-500/25 text-amber-200 border-amber-400/40'
+                    }`}
+                  >
+                    ⏱ {Math.floor(guestSecondsLeft / 60)}:{String(guestSecondsLeft % 60).padStart(2, '0')}
                   </span>
                 )}
               </div>
@@ -2031,6 +2084,19 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                   )}
                 </div>
               </div>
+
+              {!inTagMode && myQuestStatus === 'none' && (
+                <button
+                  onClick={() => {
+                    soundEngine.click();
+                    acceptClassQuest();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1 shrink-0 shadow cursor-pointer animate-pulse"
+                >
+                  <ClipboardList className="w-4 h-4" />
+                  <span>{isZh ? '接取任務' : 'Accept Quest'}</span>
+                </button>
+              )}
 
               {isBoughtQuestStatus(myQuestStatus) && isClassroomIndoor && (
                 <button
@@ -3096,8 +3162,25 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             />
           </div>
 
+          {!seatedInfo && (
+            <button
+              type="button"
+              onClick={() => setJumpSignal((n) => n + 1)}
+              disabled={isLocalFrozen}
+              className={`absolute bottom-5 right-4 sm:right-6 z-20 w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-amber-500/85 dark:bg-amber-500/80 hover:bg-amber-400 active:scale-90 disabled:opacity-45 ${hudBlur} border-2 border-white/60 text-stone-950 font-black flex flex-col items-center justify-center shadow-xl touch-none cursor-pointer transition-transform`}
+              title={isZh ? '跳躍 (空白鍵 Space)' : 'Jump (Spacebar)'}
+              aria-label={isZh ? '跳躍' : 'Jump'}
+            >
+              <span className="text-lg sm:text-xl leading-none">🦘</span>
+              <span className="text-[11px] sm:text-xs font-black tracking-tight mt-0.5">
+                {isZh ? 'Jump!' : 'Jump!'}
+              </span>
+            </button>
+          )}
+
           <div className={`hidden md:flex absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full bg-slate-900/80 ${hudBlur} border border-white/15 text-[11px] font-bold text-slate-200 items-center gap-3 pointer-events-none`}>
             <span>⌨️ WASD / 方向鍵</span>
+            <span>🦘 {isZh ? 'Space 跳' : 'Space Jump'}</span>
             <span>🖱️ 點地面走 / 拖曳視角</span>
             {isHomeIndoor ? (
               <>
@@ -3158,11 +3241,13 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center text-white">
           <div className="max-w-md w-full p-6 rounded-3xl bg-slate-900 border border-amber-400/50 shadow-2xl space-y-3">
             <div className="text-3xl">
-              {rejectionReason === 'room_full' || rejectionReason === 'total_full' ? '⏳' : '🚫'}
+              {rejectionReason === 'room_full' || rejectionReason === 'total_full' ? '⏳' : rejectionReason === 'guest_timeout' ? '⏱️' : '🚫'}
             </div>
             <h3 className="text-lg font-black">
               {kickBanner
                 ? kickBanner
+                : rejectionReason === 'guest_timeout'
+                ? (isZh ? '訪客 5 分鐘體驗時間已到，請登入座號繼續暢遊' : 'Guest 5-minute trial ended — log in to continue')
                 : rejectionReason === 'room_full'
                 ? (isZh ? '3D 小鎮目前學生已達 30 人上限 — 排隊等候中' : 'Classroom Full (30/30) — In Queue')
                 : rejectionReason === 'total_full'

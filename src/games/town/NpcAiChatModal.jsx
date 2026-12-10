@@ -13,10 +13,11 @@ import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import {
-  DAILY_AI_CHAT_LIMIT,
   consumeLocalAiChatQuota,
+  getDailyAiChatLimit,
   getNpcPersona,
   getRemainingAiChatsToday,
+  isGuestAiStudent,
   sendNpcAiChat,
 } from './npcAiCatalog';
 
@@ -26,6 +27,8 @@ export function NpcAiChatModal({ npcId, onClose }) {
   const [dailyChatBanner, setDailyChatBanner] = useState(null);
   const isZh = lang === 'zh-TW';
   const studentId = currentStudent?.student_id || 'guest';
+  const dailyLimit = getDailyAiChatLimit(studentId);
+  const isGuestUser = isGuestAiStudent(studentId);
   const persona = useMemo(() => getNpcPersona(npcId), [npcId]);
 
   const [messages, setMessages] = useState(() => [
@@ -81,8 +84,12 @@ export function NpcAiChatModal({ npcId, onClose }) {
         {
           id: `limit-${Date.now()}`,
           role: 'assistant',
-          en: "You practiced a lot today! Let's chat again tomorrow!",
-          zh: `今日免費 AI 對話已達上限（${DAILY_AI_CHAT_LIMIT} 次），明天再來找我聊天喔！`,
+          en: isGuestUser
+            ? `Guest trial limit reached (${dailyLimit}/${dailyLimit}). Log in with your student ID for 20 chats/day!`
+            : "You practiced a lot today! Let's chat again tomorrow!",
+          zh: isGuestUser
+            ? `訪客體驗對話已達上限（${dailyLimit}/${dailyLimit}），登入學生座號即可解鎖每日 20 次喔！`
+            : `今日免費 AI 對話已達上限（${dailyLimit} 次），明天再來找我聊天喔！`,
           showZh: true,
         },
       ]);
@@ -226,7 +233,7 @@ export function NpcAiChatModal({ npcId, onClose }) {
               <span className="hidden sm:inline">{isZh ? '預設翻譯' : 'Auto ZH'}</span>
             </button>
             <span className="px-2 py-1 rounded-xl bg-black/25 text-[10px] font-black tabular-nums">
-              {remainingQuota}/{DAILY_AI_CHAT_LIMIT}
+              {remainingQuota}/{dailyLimit}
             </span>
             <button
               type="button"

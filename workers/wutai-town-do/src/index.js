@@ -10,12 +10,14 @@ import { DurableObject } from 'cloudflare:workers';
  */
 
 const MAX_STUDENTS = 30;
+const MAX_GUEST_STUDENTS = 10;
 const MAX_TOTAL_USERS = 50;
 const MAX_FURNITURE = 120;
 const AUTH_MAX_FAILS = 5;
 const AUTH_LOCKOUT_MS = 15 * 60 * 1000;
 const KICK_COOLDOWN_MS = 15 * 60 * 1000;
 const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
+const GUEST_SESSION_MS = 5 * 60 * 1000;
 const IDLE_ALARM_INTERVAL_MS = 5 * 60 * 1000;
 const QUEUE_TTL_MS = 45 * 1000;
 const QUEUE_RESERVE_MS = 30 * 1000;
@@ -874,11 +876,17 @@ async function handleAiNpcRequest(request, env, origin) {
   const now = Date.now();
   const reasons = {};
 
-  const providers = [
-    ['gemini', callGeminiProvider],
-    ['groq', callGroqProvider],
-    ['workers_ai', callWorkersAiProvider],
-  ];
+  const isGuestReq = Boolean(body?.isGuest) || !body?.studentId || body.studentId === 'guest' || body.studentId === '999999';
+  const providers = isGuestReq
+    ? [
+        ['groq', callGroqProvider],
+        ['workers_ai', callWorkersAiProvider],
+      ]
+    : [
+        ['gemini', callGeminiProvider],
+        ['groq', callGroqProvider],
+        ['workers_ai', callWorkersAiProvider],
+      ];
 
   for (const [name, fn] of providers) {
     if (now < (AI_PROVIDER_COOLDOWN_UNTIL[name] || 0)) {
@@ -1764,16 +1772,25 @@ export class WutaiTownRoom extends DurableObject {
     ).toArray();
   }
 
+  _isGuestStudentId(studentId) {
+    const sid = String(studentId || '').trim();
+    return !sid || sid === 'guest' || sid === '999999';
+  }
+
   _countReservedSlots(queue, now = Date.now()) {
     let reservedStudents = 0;
+    let reservedGuests = 0;
     let reservedTotal = 0;
     for (const q of queue) {
       if (q.reservedUntil > now) {
         reservedTotal += 1;
-        if (!q.isTeacher) reservedStudents += 1;
+        if (!q.isTeacher) {
+          reservedStudents += 1;
+          if (this._isGuestStudentId(q.studentId)) reservedGuests += 1;
+        }
       }
     }
-    return { reservedStudents, reservedTotal };
+    return { reservedStudents, reservedGuests, reservedTotal };
   }
 
   /**
@@ -1785,6 +1802,7 @@ export class WutaiTownRoom extends DurableObject {
     let queue = this._pruneAndReadQueue(now);
     const activePlayers = this._getPlayersSnapshot();
     const activeStudents = activePlayers.filter((p) => !p.isVerifiedTeacher).length;
+    const activeGuests = activePlayers.filter((p) => !p.isVerifiedTeacher && this._isGuestStudentId(p.studentId)).length;
     const activeTotal = activePlayers.length;
 
     const myTicket = ticket || crypto.randomUUID();
@@ -1803,20 +1821,26 @@ export class WutaiTownRoom extends DurableObject {
       queue = this._pruneAndReadQueue(now);
     }
 
-    const { reservedStudents, reservedTotal } = this._countReservedSlots(queue, now);
+    const { reservedStudents, reservedGuests, reservedTotal } = this._countReservedSlots(queue, now);
     let freeStudents = Math.max(0, MAX_STUDENTS - (activeStudents + reservedStudents));
+    let freeGuests = Math.max(0, MAX_GUEST_STUDENTS - (activeGuests + reservedGuests));
     let freeTotal = Math.max(0, MAX_TOTAL_USERS - (activeTotal + reservedTotal));
 
     for (const q of queue) {
       if (q.reservedUntil > now) continue;
       if (freeTotal <= 0) break;
       if (!q.isTeacher && freeStudents <= 0) continue;
+      const qIsGuest = !q.isTeacher && this._isGuestStudentId(q.studentId);
+      if (qIsGuest && freeGuests <= 0) continue;
 
       const reserveUntil = now + QUEUE_RESERVE_MS;
       this.ctx.storage.sql.exec('UPDATE waiting_queue SET reserved_until = ? WHERE ticket = ?', reserveUntil, q.ticket);
       q.reservedUntil = reserveUntil;
       freeTotal -= 1;
-      if (!q.isTeacher) freeStudents -= 1;
+      if (!q.isTeacher) {
+        freeStudents -= 1;
+        if (qIsGuest) freeGuests -= 1;
+      }
     }
 
     const myEntry = queue.find((q) => q.ticket === myTicket);
@@ -1859,6 +1883,12 @@ export class WutaiTownRoom extends DurableObject {
     if (tagState.phase === 'playing' && tagState.ghostActiveSince === 0 && tagState.ghostQuizEndsAt > now) {
       nextAt = Math.min(nextAt, tagState.ghostQuizEndsAt + 100);
     }
+    for (const sock of sockets) {
+      const att = sock.deserializeAttachment();
+      if (att && !att.evicted && att.guestExpiresAt > now) {
+        nextAt = Math.min(nextAt, att.guestExpiresAt + 100);
+      }
+    }
     await this.ctx.storage.setAlarm(nextAt);
   }
 
@@ -1891,6 +1921,22 @@ export class WutaiTownRoom extends DurableObject {
         }
       }
       this._broadcast({ type: 'quest_ended', expired: true, players: this._getPlayersSnapshot() });
+    }
+
+    // Enforce 5-minute guest trial cap regardless of lectureMode; if guest was Tag ghost, hand off immediately
+    for (const sock of this.ctx.getWebSockets()) {
+      const att = sock.deserializeAttachment();
+      if (!att || att.evicted || att.isSuperuser || att.isVerifiedTeacher) continue;
+      if (att.guestExpiresAt > 0 && now >= att.guestExpiresAt) {
+        this._handleTagPlayerLeave(att, now, { isExplicitLeave: true });
+        att.evicted = true;
+        sock.serializeAttachment(att);
+        try {
+          sock.send(JSON.stringify({ type: 'guest_timeout', reason: 'guest_timeout' }));
+          sock.close(4010, 'Guest trial timeout');
+        } catch {}
+        this._broadcast({ type: 'player_left', id: att.id }, { excludeConnId: att.connId });
+      }
     }
 
     // Skip idle eviction while teacher Lecture Mode is enabled (prevents kicking quiet seated students)
@@ -2199,7 +2245,9 @@ export class WutaiTownRoom extends DurableObject {
         : (auth.isVerifiedTeacher ? 0 : 1);
       const deltaTotal = existingSameStudent ? 0 : 1;
 
+      const isGuestStudent = !auth.isVerifiedTeacher && this._isGuestStudentId(studentId);
       const currentStudents = activePlayers.filter((p) => !p.isVerifiedTeacher).length;
+      const currentGuests = activePlayers.filter((p) => !p.isVerifiedTeacher && this._isGuestStudentId(p.studentId)).length;
       const currentTotal = activePlayers.length;
 
       const queue = this._pruneAndReadQueue(now);
@@ -2212,11 +2260,13 @@ export class WutaiTownRoom extends DurableObject {
         // Consume reservation atomically at WebSocket upgrade
         this.ctx.storage.sql.exec('DELETE FROM waiting_queue WHERE ticket = ?', queueTicket);
       } else if (!existingSameStudent) {
-        const { reservedStudents, reservedTotal } = this._countReservedSlots(queue, now);
+        const { reservedStudents, reservedGuests, reservedTotal } = this._countReservedSlots(queue, now);
         const hasWaitingAhead = queue.some((q) => q.ticket !== queueTicket);
         if (currentTotal + reservedTotal + deltaTotal > MAX_TOTAL_USERS) {
           rejectedReason = 'total_full';
         } else if (deltaStudent > 0 && (currentStudents + reservedStudents + deltaStudent > MAX_STUDENTS || hasWaitingAhead)) {
+          rejectedReason = 'room_full';
+        } else if (isGuestStudent && (currentGuests + reservedGuests + 1 > MAX_GUEST_STUDENTS)) {
           rejectedReason = 'room_full';
         }
       }
@@ -2302,7 +2352,10 @@ export class WutaiTownRoom extends DurableObject {
       inTag: Boolean(preservedTagHandoff),
       tagDisguise: preservedTagHandoff ? preservedTagHandoff.tagDisguise : null,
       tagSpeedBoost: preservedTagHandoff ? preservedTagHandoff.tagSpeedBoost : false,
-      tagProtectedUntil: preservedTagHandoff ? preservedTagHandoff.tagProtectedUntil : 0
+      tagProtectedUntil: preservedTagHandoff ? preservedTagHandoff.tagProtectedUntil : 0,
+      guestExpiresAt: (!auth.isVerifiedTeacher && !auth.isSuperuser && this._isGuestStudentId(studentId))
+        ? (now + GUEST_SESSION_MS)
+        : 0
     };
 
     // Accept and attach new socket BEFORE advancing tag timers so 3-player handoff never drops below 3
@@ -2389,7 +2442,8 @@ export class WutaiTownRoom extends DurableObject {
       seasonOverride: this._getTownSeason(),
       tagState,
       tagQuitBoard,
-      myTagQuitCount
+      myTagQuitCount,
+      guestExpiresAt: playerAtt.guestExpiresAt || 0
     }));
 
     this._broadcast({ type: 'player_joined', player: this._toPublicPlayer(playerAtt) }, { excludeConnId: connId });
@@ -2536,6 +2590,21 @@ export class WutaiTownRoom extends DurableObject {
 
     // Always persist lastActiveAt across every valid message type
     att.lastActiveAt = Date.now();
+
+    if (msg.type === 'jump') {
+      const now = Date.now();
+      if (att.seatId || now - (Number(att.lastJumpAt) || 0) < 350) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      att.lastJumpAt = now;
+      ws.serializeAttachment(att);
+      this._broadcast(
+        { type: 'player_jumped', id: att.id },
+        { excludeConnId: att.connId, sceneId: att.sceneId, tagFilter: att.inTag ? 'tag' : 'normal' }
+      );
+      return;
+    }
 
     if (msg.type === 'move') {
       const x = Number(msg.x);
@@ -3057,6 +3126,30 @@ export class WutaiTownRoom extends DurableObject {
       }
       this._broadcast({ type: 'quest_ended', players: this._getPlayersSnapshot() });
       await this._scheduleNextAlarm();
+      return;
+    }
+
+    if (msg.type === 'quest_accept') {
+      const activeQuest = this._getActiveQuest();
+      if (!activeQuest) {
+        ws.serializeAttachment(att);
+        ws.send(JSON.stringify({ type: 'action_rejected', reason: 'quest_expired' }));
+        return;
+      }
+      if (att.inTag) {
+        ws.serializeAttachment(att);
+        return;
+      }
+      const existing = this._getQuestReceiptForStudent(activeQuest.id, att.id);
+      if (existing.status === 'completed' || existing.status === 'bought_item' || existing.status === 'bought_apple') {
+        att.questStatus = existing.status;
+        att.hasApple = existing.status === 'bought_item' || existing.status === 'bought_apple';
+      } else {
+        att.questStatus = 'accepted';
+        att.hasApple = false;
+      }
+      ws.serializeAttachment(att);
+      this._broadcast({ type: 'player_updated', player: this._toPublicPlayer(att) });
       return;
     }
 

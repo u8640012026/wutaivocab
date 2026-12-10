@@ -222,13 +222,24 @@ const getTodayKey = (studentId = 'guest') => {
 };
 
 export const DAILY_AI_CHAT_LIMIT = 20;
+export const DAILY_AI_CHAT_LIMIT_GUEST = 3;
+
+export const isGuestAiStudent = (studentId = 'guest') => {
+  const sid = String(studentId || 'guest').trim();
+  return !sid || sid === 'guest' || sid === '999999';
+};
+
+export const getDailyAiChatLimit = (studentId = 'guest') => (
+  isGuestAiStudent(studentId) ? DAILY_AI_CHAT_LIMIT_GUEST : DAILY_AI_CHAT_LIMIT
+);
 
 export const getRemainingAiChatsToday = (studentId = 'guest') => {
+  const limit = getDailyAiChatLimit(studentId);
   try {
     const used = Number(localStorage.getItem(getTodayKey(studentId)) || 0);
-    return Math.max(0, DAILY_AI_CHAT_LIMIT - used);
+    return Math.max(0, limit - used);
   } catch {
-    return DAILY_AI_CHAT_LIMIT;
+    return limit;
   }
 };
 
@@ -252,6 +263,7 @@ export async function sendNpcAiChat({
 }) {
   const persona = getNpcPersona(npcId);
   const endpoint = getAiNpcEndpoint();
+  const isGuest = isGuestAiStudent(studentId);
 
   try {
     const controller = new AbortController();
@@ -266,6 +278,7 @@ export async function sendNpcAiChat({
         history: Array.isArray(history) ? history.slice(-6) : [],
         studentId: String(studentId || 'guest'),
         studentGrade: String(studentGrade || '00'),
+        isGuest,
         unitWords: Array.isArray(unitWords) ? unitWords.slice(0, 25) : [],
       }),
     });

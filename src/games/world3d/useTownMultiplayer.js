@@ -77,6 +77,8 @@ export function useTownMultiplayer({
   const [chatCooldownUntil, setChatCooldownUntil] = useState(0);
   const [classroomTyping, setClassroomTyping] = useState(false);
   const [classroomChatHistory, setClassroomChatHistory] = useState([]);
+  const [guestExpiresAt, setGuestExpiresAt] = useState(0);
+  const [remoteJumpEvent, setRemoteJumpEvent] = useState(null);
 
   const wsRef = useRef(null);
   const selfIdRef = useRef('');
@@ -237,6 +239,7 @@ export function useTownMultiplayer({
           setMyTagQuitCount(Number(msg.myTagQuitCount) || 0);
           setLocalTagDisguise(msg.self?.tagDisguise || null);
           setLocalTagProtectedUntil(Number(msg.self?.tagProtectedUntil) || 0);
+          setGuestExpiresAt(Number(msg.guestExpiresAt) || 0);
           setRejectionReason(null);
           setQueueInfo(null);
           queueTicketRef.current = '';
@@ -251,6 +254,10 @@ export function useTownMultiplayer({
         } else if (msg.type === 'player_joined') {
           if (msg.player?.id && msg.player.id !== selfIdRef.current) {
             setLivePlayers((prev) => [...prev.filter((p) => p.id !== msg.player.id), msg.player]);
+          }
+        } else if (msg.type === 'player_jumped') {
+          if (msg.id && msg.id !== selfIdRef.current) {
+            setRemoteJumpEvent({ id: msg.id, ts: Date.now() });
           }
         } else if (msg.type === 'player_moved') {
           setLivePlayers((prev) =>
@@ -504,6 +511,11 @@ export function useTownMultiplayer({
               }
             ]);
           }
+        } else if (msg.type === 'guest_timeout') {
+          setWsStatus('rejected');
+          setRejectionReason('guest_timeout');
+          setGuestExpiresAt(0);
+          callbacksRef.current.onKickedOut?.('訪客 5 分鐘體驗時間已到，請登入學生座號繼續暢遊 3D 小鎮！');
         } else if (msg.type === 'idle_kicked') {
           setWsStatus('rejected');
           setRejectionReason('idle_timeout');
@@ -703,6 +715,10 @@ export function useTownMultiplayer({
     sendPacket({ type: 'move', x: Number(x.toFixed(2)), z: Number(z.toFixed(2)), yaw: Number(yaw.toFixed(2)) });
   }, [sendPacket]);
 
+  const sendJump = useCallback(() => {
+    sendPacket({ type: 'jump' });
+  }, [sendPacket]);
+
   const joinTagGame = useCallback((hasSpeedBoost = false) => {
     const sent = sendPacket({ type: 'tag_join', hasSpeedBoost: Boolean(hasSpeedBoost) });
     if (!sent && wsUrl) {
@@ -893,6 +909,20 @@ export function useTownMultiplayer({
           targetItemId: activeQuest.targetItemId,
           paymentMethod: 'allowance'
         });
+      }
+    }
+  }, [sendPacket, activeQuest, myQuestStatus, wsUrl]);
+
+  const acceptClassQuest = useCallback(() => {
+    if (!activeQuest || Date.now() > activeQuest.expiresAt) return;
+    const sent = sendPacket({ type: 'quest_accept', questId: activeQuest.id });
+    if (!sent) {
+      if (wsUrl) {
+        callbacksRef.current.onActionRejected?.('reconnecting');
+        return;
+      }
+      if (myQuestStatus === 'none') {
+        setMyQuestStatus('accepted');
       }
     }
   }, [sendPacket, activeQuest, myQuestStatus, wsUrl]);
@@ -1133,6 +1163,8 @@ export function useTownMultiplayer({
     setIsSim30Active,
     inTagMode,
     tagState,
+    guestExpiresAt,
+    remoteJumpEvent,
     tagPlayerCount,
     runnerSceneCounts,
     localTagProtectedUntil,
@@ -1148,6 +1180,7 @@ export function useTownMultiplayer({
     remoteRealPlayers,
     setLocalTagNpcs,
     sendMove,
+    sendJump,
     sendSceneChange,
     sendSeatClaim,
     sendSeatRelease,
@@ -1165,6 +1198,7 @@ export function useTownMultiplayer({
     issueClassQuest,
     endClassQuest,
     notifyBoughtItem,
+    acceptClassQuest,
     submitClassQuest,
     confirmQuestAckReceived,
     placeFurniture,
