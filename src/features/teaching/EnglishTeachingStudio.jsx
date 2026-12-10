@@ -16,6 +16,7 @@ import {
   Puzzle,
   PenTool,
   Type,
+  Wrench,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -31,6 +32,7 @@ import { PhonicsStudio } from './PhonicsStudio';
 import { BoardStudio } from './BoardStudio';
 import { VocabStudio } from './VocabStudio';
 import { SentenceStudio } from './SentenceStudio';
+import { TeachingToolsStudio } from './TeachingToolsStudio';
 import { ClassroomDock } from './ClassroomDock';
 
 const SESSION_STORAGE_KEY = 'wutai_teaching_state_v1';
@@ -40,6 +42,7 @@ const MAIN_TABS = [
   { id: 'vocab', Icon: Layers, labelZh: '單字', labelEn: 'Vocab' },
   { id: 'sentence', Icon: Puzzle, labelZh: '句型', labelEn: 'Sentences' },
   { id: 'board', Icon: PenTool, labelZh: '板書', labelEn: 'Board' },
+  { id: 'tools', Icon: Wrench, labelZh: '教具', labelEn: 'Tools' },
 ];
 
 const readInitialStudioState = () => {
@@ -54,7 +57,8 @@ const readInitialStudioState = () => {
 
   try {
     const urlParams = new URLSearchParams(window.location.search);
-    const urlTab = urlParams.get('tab');
+    const rawUrlTab = urlParams.get('tab');
+    const urlTab = rawUrlTab === 'slot' ? 'tools' : rawUrlTab;
     const urlBook = urlParams.get('book');
     const urlUnit = urlParams.get('unit');
     return {
@@ -531,6 +535,10 @@ export function EnglishTeachingStudio({
             onSendToBoard={handleSendToBoard}
             onLaunchGame={handleLaunch}
           />
+        )}
+
+        {activeTab === 'tools' && (
+          <TeachingToolsStudio selectedBook={selectedBook} lang={uiLang} />
         )}
       </main>
 
