@@ -233,6 +233,9 @@ export function PhonicsJumpGame({
   const questionsRef = useRef([]);
   const musicEnabledRef = useRef(musicEnabled);
 
+  const revealClearTimerRef = useRef(null);
+  const preSpeakTimerRef = useRef(null);
+
   useEffect(() => {
     musicEnabledRef.current = musicEnabled;
   }, [musicEnabled]);
@@ -260,6 +263,14 @@ export function PhonicsJumpGame({
       clearInterval(beatTimerRef.current);
       beatTimerRef.current = null;
     }
+    if (revealClearTimerRef.current) {
+      clearTimeout(revealClearTimerRef.current);
+      revealClearTimerRef.current = null;
+    }
+    if (preSpeakTimerRef.current) {
+      clearTimeout(preSpeakTimerRef.current);
+      preSpeakTimerRef.current = null;
+    }
     stopSpeech();
     isSpeakingRef.current = false;
   }, []);
@@ -272,22 +283,34 @@ export function PhonicsJumpGame({
 
   const speakWordWithDucking = useCallback((word) => {
     isSpeakingRef.current = true;
-    speakEnglish(word, { rate: 0.95 });
+    speakEnglish(word, { rate: 0.98 });
     setTimeout(() => {
       isSpeakingRef.current = false;
-    }, Math.max(450, Math.round((60000 / bpm) * 0.85)));
+    }, Math.max(420, Math.round((60000 / bpm) * 0.85)));
   }, [bpm]);
 
-  // Beat-driven round engine
+  // Beat-driven round engine (strictly even 4/6/8-beat bars locked to Kick/Snare)
   const startBeatScheduler = useCallback((startFromCurrentRound = false) => {
     stopScheduler();
     const ctx = ensureAudioCtx();
     const beatMs = Math.round(60000 / bpm);
     const halfBeatMs = Math.round(beatMs / 2);
+    // Compensate Web Speech API ~150ms startup latency so the spoken word lands ON the Kick/Snare beat
+    const ttsLeadMs = Math.min(165, Math.max(80, Math.round(halfBeatMs * 0.45)));
 
     if (!startFromCurrentRound) {
       roundTickRef.current = 0;
     }
+
+    const scheduleUpcomingSpeechIfNeeded = (upcomingTick, curQ) => {
+      if (!curQ || upcomingTick >= curQ.items.length) return;
+      const word = curQ.items[upcomingTick].word;
+      const delay = Math.max(0, halfBeatMs - ttsLeadMs);
+      if (preSpeakTimerRef.current) clearTimeout(preSpeakTimerRef.current);
+      preSpeakTimerRef.current = setTimeout(() => {
+        speakWordWithDucking(word);
+      }, delay);
+    };
 
     const runQuarterBeat = () => {
       const subStep = stepCounterRef.current;
@@ -297,13 +320,19 @@ export function PhonicsJumpGame({
         triggerBeatStep(ctx, masterGainRef.current, subStep, isSpeakingRef.current);
       }
 
-      // Trigger game logic on every main beat (every 2 half-beats = quarter note)
-      if (subStep % 2 !== 0) return;
-
-      setPulseTick((t) => t + 1);
       const qList = questionsRef.current;
       const curQIdx = qIndexRef.current;
       const curQ = qList[curQIdx];
+
+      // On the off-beat (half-beat right BEFORE the next main beat), pre-trigger TTS so voice hits ON the next Kick/Snare!
+      if (subStep % 2 !== 0) {
+        if (curQ) {
+          scheduleUpcomingSpeechIfNeeded(roundTickRef.current, curQ);
+        }
+        return;
+      }
+
+      setPulseTick((t) => t + 1);
       if (!curQ) {
         stopScheduler();
         setPhase('finished');
@@ -317,14 +346,18 @@ export function PhonicsJumpGame({
       roundTickRef.current += 1;
 
       if (tick < N) {
-        // Listen Beat
+        // Listen Beat (voice was pre-triggered ~150ms ago, or speak now for tick 0)
         const item = curQ.items[tick];
         setBeatPhase('listen');
         setActiveBeatSlot(tick);
         setActiveSide(null);
         setActiveWordText('');
-        if (tick === 0) setRevealedTrail([]);
-        speakWordWithDucking(item.word);
+        if (tick === 0) {
+          setRevealedTrail([]);
+          if (subStep === 0) {
+            speakWordWithDucking(item.word);
+          }
+        }
       } else if (tick < N + prepBeats) {
         // Jump! Cue Beat
         setBeatPhase('cue');
@@ -333,7 +366,7 @@ export function PhonicsJumpGame({
         setActiveWordText('');
         playCueTone(ctx, tick === N ? 987.77 : 783.99, 0.08, 0.2);
       } else if (tick < N + prepBeats + N) {
-        // Jump & Reveal Beat (Right on the beat!)
+        // Jump & Reveal Beat — pop on beat, then shrink back at 58% so consecutive b -> b pops TWICE!
         const revealIdx = tick - (N + prepBeats);
         const item = curQ.items[revealIdx];
         setBeatPhase('reveal');
@@ -342,28 +375,29 @@ export function PhonicsJumpGame({
         setActiveWordText(item.word);
         setRevealedTrail((prev) => [...prev, item]);
         playCueTone(ctx, item.side === 'left' ? 523.25 : 659.25, 0.14, 0.26);
-      } else if (tick === N + prepBeats + N) {
-        // Return to center line beat
+
+        if (revealClearTimerRef.current) clearTimeout(revealClearTimerRef.current);
+        revealClearTimerRef.current = setTimeout(() => {
+          setActiveSide(null);
+        }, Math.round(beatMs * 0.58));
+      } else {
+        // Final beat of the bar (Reset / Return to Center) & immediately queue next question for next beat
         setBeatPhase('reset');
         setActiveSide(null);
         setActiveWordText('');
-      } else {
-        // Move to next question
+
         const nextIdx = curQIdx + 1;
         if (nextIdx >= qList.length) {
-          stopScheduler();
-          setPhase('finished');
-          soundEngine.win();
+          setTimeout(() => {
+            stopScheduler();
+            setPhase('finished');
+            soundEngine.win();
+          }, Math.round(beatMs * 0.85));
           return;
         }
         qIndexRef.current = nextIdx;
         setQIndex(nextIdx);
         roundTickRef.current = 0;
-        // Immediately trigger tick 0 of next question on next beat
-        setBeatPhase('listen');
-        setActiveBeatSlot(-1);
-        setActiveSide(null);
-        setRevealedTrail([]);
       }
     };
 
