@@ -538,7 +538,15 @@ export function EnglishTeachingStudio({
         )}
 
         {activeTab === 'tools' && (
-          <TeachingToolsStudio selectedBook={selectedBook} lang={uiLang} />
+          <TeachingToolsStudio
+            selectedBook={selectedBook}
+            selectedUnit={selectedUnit}
+            curriculumUnit={curriculumUnit}
+            unitVocab={unitVocab}
+            unitSentences={unitSentences}
+            lang={uiLang}
+            onSendToBoard={handleSendToBoard}
+          />
         )}
       </main>
 
