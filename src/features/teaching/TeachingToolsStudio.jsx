@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Dices, ExternalLink, Sparkles, Target, Wrench } from 'lucide-react';
+import { Dices, ExternalLink, Sparkles, Target, Wrench, ArrowLeftRight } from 'lucide-react';
 import { AnimalPlaceSlotMachine } from './AnimalPlaceSlotMachine';
 import { UnitSpinnerTool } from './UnitSpinnerTool';
+import { PhonicsJumpGame } from './PhonicsJumpGame';
 
 const TEACHING_TOOLS = [
   {
@@ -16,6 +17,19 @@ const TEACHING_TOOLS = [
     descEn: 'Randomly spins 1 place and 1–20 animals for There is / are ... at the ... practice.',
     directView: 'slot-machine',
     render: () => <AnimalPlaceSlotMachine embedded />,
+  },
+  {
+    id: 'phonics-jump',
+    books: ['all'],
+    units: ['all'],
+    emoji: '🦘',
+    Icon: ArrowLeftRight,
+    titleZh: 'Phonics Jump 聽音左右跳',
+    titleEn: 'Phonics Jump! Beat TPR',
+    descZh: '全螢幕節拍對齊左右跳，支援單跳／二連跳／三連跳、鼓點伴奏與暫停淘汰！',
+    descEn: 'Full-screen beat-locked TPR jump game with 1/2/3-jump combos & pause.',
+    directView: 'phonics-jump',
+    render: (ctx) => <PhonicsJumpGame selectedBook={ctx.selectedBook} selectedUnit={ctx.selectedUnit} lang={ctx.lang} />,
   },
   {
     id: 'unit-spinner',

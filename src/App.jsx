@@ -22,6 +22,7 @@ import { SpotterTestWorkbench } from './games/spotter/SpotterTestWorkbench';
 import { WhackAMoleGame } from './games/mole/WhackAMoleGame';
 import { EnglishTeachingStudio } from './features/teaching/EnglishTeachingStudio';
 import { AnimalPlaceSlotMachine } from './features/teaching/AnimalPlaceSlotMachine';
+import { PhonicsJumpGame } from './features/teaching/PhonicsJumpGame';
 import { LiveStudentRoom } from './features/teaching/LiveStudentRoom';
 import { resolveLobbySelectedUnits } from './features/teaching/data/curriculumUnits';
 import { Portal } from './components/Portal';
@@ -137,7 +138,7 @@ export function App() {
       if (target === 'vocab' || target === 'lobby') return 'lobby';
 
       const VALID_VIEWS = [
-        'phonics', 'teaching', 'slot-machine', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
+        'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory',
         'mole', 'swipe', 'meteor', 'snake', 'sentence', 'spelling', 'handwriting',
         'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
@@ -714,7 +715,7 @@ export function App() {
   }, [isStudentLoading, currentView, isLoggedIn, isModalOpen, dailyAdventureState, currentStudent?.student_id]);
 
   // 當處於單字學習遊戲或大廳且單字尚未同步完成時顯示輕量載入動畫
-  if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'workshop') {
+  if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'workshop') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 rounded-full border-4 border-emerald-500 border-t-transparent animate-spin mb-4" />
@@ -731,7 +732,7 @@ export function App() {
   const handleGoParent = () => {
     // 依層級關係精確返回上一層：
     // 若當前在單字學習館大廳 (lobby)、英語教學館 (phonics/teaching/live)、小鎮 (town)、電子書 (textbook)、聽說館 (langlab)、題庫檢定館 (mcq-exam) 或學習扶助練習館 (priori)，上一層為學習宇宙首頁 (portal)
-    if (currentView === 'lobby' || currentView === 'phonics' || currentView === 'teaching' || currentView === 'slot-machine' || currentView === 'live' || currentView === 'town' || currentView === 'town-3d' || currentView === 'avatar-preview' || currentView === 'textbook' || currentView === 'langlab' || currentView === 'mcq-exam' || currentView === 'priori') {
+    if (currentView === 'lobby' || currentView === 'phonics' || currentView === 'teaching' || currentView === 'slot-machine' || currentView === 'phonics-jump' || currentView === 'live' || currentView === 'town' || currentView === 'town-3d' || currentView === 'avatar-preview' || currentView === 'textbook' || currentView === 'langlab' || currentView === 'mcq-exam' || currentView === 'priori') {
       handleNavigate('portal');
     } else if (currentView !== 'portal') {
       // 若當前在任何單字遊戲、字母迷宮、排行榜或教師後台，上一層為單字學習館 (lobby)
@@ -742,7 +743,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && (
+      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -1060,6 +1061,12 @@ export function App() {
               onBack={() => handleNavigate('teaching')}
               onHome={() => handleNavigate('portal')}
             />
+          )}
+
+          {currentView === 'phonics-jump' && (
+            <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+              <PhonicsJumpGame standalone lang="zh" />
+            </div>
           )}
 
           {currentView === 'live' && (
