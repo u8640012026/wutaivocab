@@ -135,9 +135,29 @@ function playCueTone(ctx, freq = 880, duration = 0.09, vol = 0.22) {
   osc.stop(now + duration + 0.02);
 }
 
+function estimateSyllables(word) {
+  const w = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!w) return 1;
+  if (w.length <= 4) return 1;
+  const cleaned = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+  const groups = cleaned.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups ? groups.length : 1);
+}
+
+function getSafeMaxBpmForWords(words) {
+  const maxSyl = (words || []).reduce((acc, w) => Math.max(acc, estimateSyllables(w)), 1);
+  if (maxSyl >= 3) return 95;
+  if (maxSyl === 2) return 110;
+  return 135;
+}
+
 function buildQuestionList(pair, jumpCount, totalQuestions) {
-  const leftPool = pair.leftWords || [];
-  const rightPool = pair.rightWords || [];
+  const preferOneSyllable = (words) => {
+    const oneSyl = words.filter((w) => estimateSyllables(w) === 1);
+    return oneSyl.length >= 3 ? oneSyl : words;
+  };
+  const leftPool = preferOneSyllable(pair.leftWords || []);
+  const rightPool = preferOneSyllable(pair.rightWords || []);
   const questions = [];
 
   for (let q = 0; q < totalQuestions; q += 1) {
@@ -154,7 +174,10 @@ function buildQuestionList(pair, jumpCount, totalQuestions) {
     }
     questions.push({ id: q + 1, items });
   }
-  return questions;
+  return {
+    questions,
+    safeMaxBpm: getSafeMaxBpmForWords(questions.flatMap((q) => q.items.map((i) => i.word))),
+  };
 }
 
 export function PhonicsJumpGame({
@@ -202,10 +225,23 @@ export function PhonicsJumpGame({
     return Array.from(map.entries());
   }, []);
 
+  const pairSafeMaxBpm = useMemo(() => {
+    const leftPool = activePair.leftWords.filter((w) => estimateSyllables(w) === 1);
+    const rightPool = activePair.rightWords.filter((w) => estimateSyllables(w) === 1);
+    const usedWords = [
+      ...(leftPool.length >= 3 ? leftPool : activePair.leftWords),
+      ...(rightPool.length >= 3 ? rightPool : activePair.rightWords),
+    ];
+    return getSafeMaxBpmForWords(usedWords);
+  }, [activePair]);
+
   // Teacher configuration
   const [jumpCount, setJumpCount] = useState(1); // 1 | 2 | 3
   const [totalQuestions, setTotalQuestions] = useState(8); // 5 | 8 | 10 | 15
-  const [bpm, setBpm] = useState(85); // 65..135
+  const [bpm, setBpm] = useState(85); // 65..pairSafeMaxBpm
+  useEffect(() => {
+    setBpm((prev) => Math.min(prev, pairSafeMaxBpm));
+  }, [pairSafeMaxBpm]);
   const [musicEnabled, setMusicEnabled] = useState(true);
   const [showWordOnReveal, setShowWordOnReveal] = useState(true);
   const [revealTiming, setRevealTiming] = useState('on-beat'); // 'on-beat' | 'after-jump'
@@ -283,10 +319,11 @@ export function PhonicsJumpGame({
 
   const speakWordWithDucking = useCallback((word) => {
     isSpeakingRef.current = true;
-    speakEnglish(word, { rate: 0.98 });
+    const dynamicRate = Math.min(1.6, Math.max(0.85, Number(((bpm / 85) * 1.0).toFixed(2))));
+    speakEnglish(word, { rate: dynamicRate });
     setTimeout(() => {
       isSpeakingRef.current = false;
-    }, Math.max(420, Math.round((60000 / bpm) * 0.85)));
+    }, Math.max(360, Math.round((60000 / bpm) * 0.85)));
   }, [bpm]);
 
   // Beat-driven round engine (strictly even 4/6/8-beat bars locked to Kick/Snare)
@@ -408,7 +445,8 @@ export function PhonicsJumpGame({
   const handleStartGame = () => {
     soundEngine.click();
     ensureAudioCtx();
-    const list = buildQuestionList(activePair, jumpCount, totalQuestions);
+    const { questions: list, safeMaxBpm } = buildQuestionList(activePair, jumpCount, totalQuestions);
+    setBpm((prev) => Math.min(prev, safeMaxBpm));
     questionsRef.current = list;
     setQuestions(list);
     qIndexRef.current = 0;
@@ -692,9 +730,14 @@ export function PhonicsJumpGame({
 
           {/* BPM Speed Bar + Minus/Plus */}
           <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 mb-4 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
                 {isZh ? '4. 節拍速度 (BPM)' : '4. Beat Tempo (BPM)'}
+                {pairSafeMaxBpm < 135 && (
+                  <span className="ml-1.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    ({isZh ? `含多音節字，極速上限 ${pairSafeMaxBpm}` : `Max ${pairSafeMaxBpm} for multi-syllable`})
+                  </span>
+                )}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-black font-mono">
                 {bpm} BPM {bpm <= 75 ? (isZh ? '· 慢速入門' : '· Slow') : bpm >= 110 ? (isZh ? '· 極速挑戰' : '· Fast') : (isZh ? '· 教室標準' : '· Standard')}
@@ -712,15 +755,15 @@ export function PhonicsJumpGame({
               <input
                 type="range"
                 min={65}
-                max={135}
+                max={pairSafeMaxBpm}
                 step={5}
-                value={bpm}
+                value={Math.min(bpm, pairSafeMaxBpm)}
                 onChange={(e) => setBpm(Number(e.target.value))}
                 className="flex-1 accent-amber-500 cursor-pointer"
               />
               <button
                 type="button"
-                onClick={() => setBpm((v) => Math.min(135, v + 5))}
+                onClick={() => setBpm((v) => Math.min(pairSafeMaxBpm, v + 5))}
                 className="w-8 h-8 rounded-lg bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer"
                 aria-label="Increase BPM"
               >
