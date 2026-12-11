@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Dices, ExternalLink, Sparkles, Target, Wrench, ArrowLeftRight } from 'lucide-react';
+import { Dices, ExternalLink, Sparkles, Target, Wrench, ArrowLeftRight, Music } from 'lucide-react';
 import { AnimalPlaceSlotMachine } from './AnimalPlaceSlotMachine';
 import { UnitSpinnerTool } from './UnitSpinnerTool';
 import { PhonicsJumpGame } from './PhonicsJumpGame';
+import { SayTheWordOnBeatGame } from './SayTheWordOnBeatGame';
 
 const TEACHING_TOOLS = [
   {
@@ -30,6 +31,27 @@ const TEACHING_TOOLS = [
     descEn: 'Full-screen beat-locked TPR jump game with 1/2/3-jump combos & pause.',
     directView: 'phonics-jump',
     render: (ctx) => <PhonicsJumpGame selectedBook={ctx.selectedBook} selectedUnit={ctx.selectedUnit} lang={ctx.lang} />,
+  },
+  {
+    id: 'say-on-beat',
+    books: ['all'],
+    units: ['all'],
+    emoji: '🥁',
+    Icon: Music,
+    titleZh: 'Say The Word On Beat 節拍唸單字',
+    titleEn: 'Say The Word On Beat',
+    descZh: '自動帶入本單元單字與圖示，配合鼓點 4 輪從簡到難隨機節奏挑戰，支援空白鍵暫停。',
+    descEn: 'Auto-loads unit vocab with 4-round progressive beat patterns & Spacebar pause.',
+    directView: 'say-on-beat',
+    render: (ctx) => (
+      <SayTheWordOnBeatGame
+        embedded
+        selectedBook={ctx.selectedBook}
+        selectedUnit={ctx.selectedUnit}
+        unitVocab={ctx.unitVocab}
+        lang={ctx.lang}
+      />
+    ),
   },
   {
     id: 'unit-spinner',
