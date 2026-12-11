@@ -39,6 +39,64 @@ const SPEED_OPTIONS = [
   { label: '1.3x', value: 1.3 },
 ];
 
+const LOCAL_AUDIO_DB_NAME = 'wutai_beat_audio_cache_v1';
+const LOCAL_AUDIO_STORE = 'audio_files';
+const LOCAL_AUDIO_KEY = 'local_original_mp3';
+const LOCAL_AUDIO_PREF_KEY = 'wutai_say_on_beat_use_local_v1';
+
+function openLocalAudioDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = window.indexedDB.open(LOCAL_AUDIO_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(LOCAL_AUDIO_STORE)) {
+        db.createObjectStore(LOCAL_AUDIO_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+  });
+}
+
+async function saveCachedLocalAudio(name, arrayBuffer) {
+  const db = await openLocalAudioDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(LOCAL_AUDIO_STORE, 'readwrite');
+    tx.objectStore(LOCAL_AUDIO_STORE).put(
+      { name, buffer: arrayBuffer.slice(0), savedAt: Date.now() },
+      LOCAL_AUDIO_KEY
+    );
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('Failed to cache audio'));
+    };
+  });
+}
+
+async function loadCachedLocalAudio() {
+  const db = await openLocalAudioDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(LOCAL_AUDIO_STORE, 'readonly');
+    const req = tx.objectStore(LOCAL_AUDIO_STORE).get(LOCAL_AUDIO_KEY);
+    req.onsuccess = () => {
+      db.close();
+      resolve(req.result || null);
+    };
+    req.onerror = () => {
+      db.close();
+      reject(req.error || new Error('Failed to read cached audio'));
+    };
+  });
+}
+
 /**
  * 結束時播放清脆水鈸 (Crash/Splash Cymbal) 音效
  */
@@ -172,10 +230,24 @@ export function SayTheWordOnBeatGame({
   const [isMuted, setIsMuted] = useState(false);
   const [showWordPicker, setShowWordPicker] = useState(false);
   const [isReadingPreview, setIsReadingPreview] = useState(false);
-  const [useLocalOriginal, setUseLocalOriginal] = useState(false);
+  const [useLocalOriginal, setUseLocalOriginal] = useState(() => {
+    try {
+      return localStorage.getItem(LOCAL_AUDIO_PREF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [customAudioName, setCustomAudioName] = useState('');
   const [beatShiftSec, setBeatShiftSec] = useState(0);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_AUDIO_PREF_KEY, useLocalOriginal ? '1' : '0');
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [useLocalOriginal]);
 
   const activeTiming = useLocalOriginal ? ORIGINAL_BEAT_TIMING : BEAT_TIMING;
 
@@ -268,9 +340,18 @@ export function SayTheWordOnBeatGame({
     setAudioError('');
     (async () => {
       try {
-        if (useLocalOriginal && customAudioName === '__uploaded__') {
-          if (!cancelled && audioBufferRef.current) setAudioReady(true);
-          return;
+        if (useLocalOriginal) {
+          // 1. 優先讀取瀏覽器 IndexedDB 記憶的自選本機音檔（免重傳、跨重整保留）
+          try {
+            const cached = await loadCachedLocalAudio();
+            if (cached?.buffer && !cancelled) {
+              await decodeArrayBufferToEngine(cached.buffer.slice(0));
+              if (!cancelled) setCustomAudioName(cached.name || '已記憶本機音檔');
+              return;
+            }
+          } catch {
+            // IndexedDB 無法讀取時自動 fallback 到同資料夾音檔
+          }
         }
         const targetUrl = useLocalOriginal ? encodeURI(LOCAL_ORIGINAL_BEAT_SRC) : BEAT_AUDIO_SRC;
         const res = await fetch(targetUrl);
@@ -279,8 +360,8 @@ export function SayTheWordOnBeatGame({
           throw new Error(
             useLocalOriginal
               ? uiLang === 'zh'
-                ? '找不到同資料夾原音樂，請點「選取本機音檔」載入'
-                : 'Local original MP3 not found; please pick a local file'
+                ? '找不到同資料夾原音樂，請點「選取本機音檔」載入（載入後會自動記住）'
+                : 'Local original MP3 not found; click Pick Local MP3 (auto-remembered)'
               : `HTTP ${res.status}`
           );
         }
@@ -300,7 +381,7 @@ export function SayTheWordOnBeatGame({
     return () => {
       cancelled = true;
     };
-  }, [useLocalOriginal, customAudioName, decodeArrayBufferToEngine, uiLang]);
+  }, [useLocalOriginal, decodeArrayBufferToEngine, uiLang]);
 
   useEffect(() => {
     return () => {
@@ -321,9 +402,15 @@ export function SayTheWordOnBeatGame({
         stopAudioSource();
         setPlayState('idle');
         const arrBuf = await file.arrayBuffer();
+        const copyForCache = arrBuf.slice(0);
         await decodeArrayBufferToEngine(arrBuf);
+        try {
+          await saveCachedLocalAudio(file.name, copyForCache);
+        } catch {
+          // ignore IndexedDB failure
+        }
         setUseLocalOriginal(true);
-        setCustomAudioName('__uploaded__');
+        setCustomAudioName(file.name);
       } catch (err) {
         setAudioError(err?.message || 'Failed to decode local audio');
       }
@@ -783,6 +870,12 @@ export function SayTheWordOnBeatGame({
                 <Upload className="w-3.5 h-3.5" />
                 <span>{uiLang === 'zh' ? '選取本機音檔' : 'Pick Local MP3'}</span>
               </button>
+
+              {useLocalOriginal && customAudioName && (
+                <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[180px]" title={customAudioName}>
+                  ✓ {customAudioName}
+                </span>
+              )}
 
               {useLocalOriginal && (
                 <div className="inline-flex items-center gap-1 ml-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
