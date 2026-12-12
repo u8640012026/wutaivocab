@@ -2345,25 +2345,28 @@ function WordArena1v1Inner({
         <div className="grid grid-cols-2 gap-2 [@media(max-height:460px)]:gap-1.5">
           {(q?.options || []).map((opt, idx) => (
             <button
-              key={`${q.id}-${idx}`}
+              key={`${side}-${state.correctCount}-${state.wrongCount}-${q?.id || 'q'}-${idx}`}
+              type="button"
               disabled={isDisabled || isStunned}
               onPointerDown={(e) => {
                 if (isDisabled || isStunned) return;
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
                 e.preventDefault();
+                e.currentTarget?.blur?.();
                 lastPointerDownRef.current[side] = performance.now();
                 handleSideResult(side, opt.isCorrect, true);
               }}
-              onClick={() => {
+              onClick={(e) => {
+                e.currentTarget?.blur?.();
                 if (isDisabled || isStunned) return;
                 if (performance.now() - (lastPointerDownRef.current[side] || 0) < 500) return;
                 handleSideResult(side, opt.isCorrect, true);
               }}
-              style={{ touchAction: 'none' }}
+              style={{ touchAction: 'none', WebkitTapHighlightColor: 'transparent' }}
               className={`min-h-[44px] sm:min-h-[52px] [@media(max-height:460px)]:min-h-[34px] px-2.5 py-2 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:py-1 rounded-xl border-2 text-left flex items-center gap-2 [@media(max-height:460px)]:gap-1.5 font-black text-xs sm:text-sm md:text-base [@media(max-height:460px)]:text-xs transition active:scale-95 select-none cursor-pointer ${
                 isLeft
-                  ? 'bg-slate-800 hover:bg-rose-900/60 border-slate-700 hover:border-rose-400 text-white'
-                  : 'bg-slate-800 hover:bg-indigo-900/60 border-slate-700 hover:border-indigo-400 text-white'
+                  ? 'bg-slate-800 [@media(hover:hover)]:hover:bg-rose-900/60 border-slate-700 [@media(hover:hover)]:hover:border-rose-400 text-white'
+                  : 'bg-slate-800 [@media(hover:hover)]:hover:bg-indigo-900/60 border-slate-700 [@media(hover:hover)]:hover:border-indigo-400 text-white'
               } disabled:opacity-50`}
             >
               <span className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:460px)]:w-4 [@media(max-height:460px)]:h-4 rounded-md bg-black/50 text-amber-300 text-[10px] sm:text-xs font-black flex items-center justify-center shrink-0">

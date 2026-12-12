@@ -613,13 +613,17 @@ export const WordArena2v2View = ({ words = [], settings = {}, onlineSession, onB
             {question.prompt}
           </div>
           <div className="grid grid-cols-2 gap-2 sm:gap-3">
-            {question.options.map((opt) => (
+            {question.options.map((opt, idx) => (
               <button
-                key={opt}
+                key={`${seqRef.current}-${question.prompt}-${idx}`}
                 type="button"
                 disabled={isStunned}
-                onClick={() => handleAnswer(opt)}
-                className="py-2.5 sm:py-3 px-3 rounded-2xl bg-slate-800/90 hover:bg-indigo-600/80 active:scale-95 disabled:opacity-45 border border-white/15 text-sm sm:text-base font-black text-white transition cursor-pointer"
+                onClick={(e) => {
+                  e.currentTarget?.blur?.();
+                  handleAnswer(opt);
+                }}
+                style={{ WebkitTapHighlightColor: 'transparent' }}
+                className="py-2.5 sm:py-3 px-3 rounded-2xl bg-slate-800/90 [@media(hover:hover)]:hover:bg-indigo-600/80 active:scale-95 disabled:opacity-45 border border-white/15 text-sm sm:text-base font-black text-white transition cursor-pointer"
               >
                 {opt}
               </button>
