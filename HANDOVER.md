@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-10（《石板圍地盤》1P/2P 上線 ＋ 3 欄式對戰競技館重構 ＋ Word Arena 五五波競技平衡 ＋ 3D 鬼抓人室外限制與傳送清按鈕 ＋ 神筆順每日任務結算修復，三輪正式站黑箱覆核通過）  
+> **最後整理**：2026-12-12（英語教學館教具區三大工具擴充：單元轉盤、`Phonics Jump!`、`Say The Word On Beat` ＋ Word Arena iPad 按鈕修正 ＋ 手機／鷹眼神探／3D 書局修正 ＋ `AGENTS.md` 強制開工 SOP）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,17 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-12 Word Arena iPad 選項按鈕狀態殘留修正（`805f367`）**：
+  - 修正 `src/games/wordArena/WordArenaGame.jsx` 與 `WordArena2v2View.jsx` 換題後 iPad 觸控殘留 hover／pressed 樣式問題。
+
+- **2026-12-11 英語教學館教具區三大工具擴充（`9213bc5`、`03d65b9`、`9f3ef1a`、`35574b9`、`0d3ac74`、`ce58ee0`）**：
+  1. **單元單字與句型轉盤**（`UnitSpinnerTool.jsx` / `TeachingToolsStudio.jsx` / `EnglishTeachingStudio.jsx`）：支援於開放式教具區自動萃取選定單元單字與句型進行抽題。
+  2. **`Phonics Jump!` 節拍 TPR 遊戲**（`PhonicsJumpGame.jsx` / `phonicsJumpBank.js` / `?view=phonics-jump`）：支援自訂音素題池、暫停與錄音室音素音檔；鎖定偶數 4/6/8 拍小節、補償 TTS 延遲與收斂連續 `b->b` 脈衝；依 BPM 動態調整語速、優先選單音節字並於多音節題組自動限制最高 BPM。
+  3. **`Say The Word On Beat` 課堂節奏工具**（`SayTheWordOnBeatGame.jsx` / `sayOnBeatVocabVisuals.js` / `public/audio/beats/beat.mp3` / `?view=say-on-beat`）：內建節拍音檔與單字視覺卡片，並支援本機 MP3 節拍透過 IndexedDB 跨重整持久保存。
+
+- **2026-12-10 手機介面、鷹眼神探計時與 3D 書局視角修正（`d8bfc53`）**：
+  - `DailyAdventureFloatingPill.jsx` 移至右上角避免遮擋、`Lobby.jsx` 修正標題截斷、`VocabSpotterGame.jsx` 延後至預載完成才開始計時、`wutaiBookstoreIndoor.js` 修正進場預設朝向書店內部。
 
 - **2026-12-10 正式站六項實測問題修復（2v2 開戰／1v1 角色血量同步／訪客 `[教師]` 標籤／3D 訪客 5 分鐘保底）**：
   1. **Word Arena 2v2 開戰崩潰修復 (`WordArena2v2View.jsx`)**：修正 `ARENA_STAGES` 為物件而非陣列導致 `ARENA_STAGES[2]` 回傳 `undefined`、進而存取 `stage.bg` 拋出 `TypeError` 之錯誤，改為 `ARENA_STAGES.altar` 並支援日夜版 `bgDay`/`bgNight` 切換。
@@ -477,7 +488,7 @@
 | 項目 | 狀態 | 備註 / 下一步 |
 | :--- | :---: | :--- |
 | **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 🔄 **3A・3B 已完成・待接力 3C** | **Batch 3A (`d9675b4`) ＋ Batch 3B 已完成**：非格線魯凱石板與菱紋 `CanvasTexture`、9 棟地標強化、5 漫遊村民＋4 貓狗 NPC；**Batch 3B** 抽取 `avatarCatalog.js` + `avatarBuilder3D.js`（4 身形/4 膚色/4 髮色 + 4 免費部位 + 9 單品 + 4 跨館套裝，快取銳利 `NearestFilter` `CanvasTexture` 與共用幾何體），整合至本地主角 `World3DCanvas`、30 人遠端池 `remotePlayers3D` 與 `?view=avatar-preview` 360° 預覽室；待開新空白對話接力 **Batch 3C**（家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
-| **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星 ＋ 課本教具區）** | ✅ **已上線** | 涵蓋拼音／板書／單字／句型／十大文法表／**教具 (`TeachingToolsStudio` 分冊教具區)**、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復；教具區首發 **B5 地點動物拉霸機 (`AnimalPlaceSlotMachine`, `?view=slot-machine`)**（8 地點 `at the ...` × 8 動物 × `1` 20% / `2–10` 60% / `11–20` 20% 加權隨機、猜謎隱藏模式與 80% 美音 / 20% 英音隨機朗讀） |
+| **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星 ＋ 課本教具區）** | ✅ **已上線** | 涵蓋拼音／板書／單字／句型／十大文法表／**教具 (`TeachingToolsStudio` 分冊教具區)**、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復；教具區現含 **B5 地點動物拉霸機 (`AnimalPlaceSlotMachine`, `?view=slot-machine`)**、**單元單字與句型轉盤 (`UnitSpinnerTool`)**、**`Phonics Jump!` 節拍 TPR 遊戲 (`PhonicsJumpGame`, `?view=phonics-jump`)** 與 **`Say The Word On Beat` 課堂節奏工具 (`SayTheWordOnBeatGame`, `?view=say-on-beat`)**（含 IndexedDB 本機 MP3 節拍持久化） |
 | **檢定館四軌響應式、易錯題、打地鼠/貪食蛇優化 (`d07d91e`)** | ✅ **已上線** | 正式站已具備四軌整合設定頁與自適應錯題流程 |
 | **課本題庫 Canonical 擴充 (Batches A～D)** | ✅ **1,989 題在線** | Book 1～8 全冊各 +50 題高規擴充完成（Book 7: 178 題、Book 8: 176 題），全冊皆 ≥ 100 獨立 Canonical 題 |
 | **Pre-A1 官方模擬題庫** | ✅ **300 題在線** | 含 30 題正式卷藍圖與專項特訓 |

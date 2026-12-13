@@ -1,6 +1,15 @@
 # WutaiVocab 專案全域核心守則與唯一交接入口 (Always-On Agent Rules)
 
-本檔案由 Antigravity 於每次新對話啟動時**自動載入**。進行任何開發前，請嚴格遵守以下全域鐵律，並依需要讀取唯一的現況交接總手冊 [`HANDOVER.md`](HANDOVER.md)。
+本檔案由 Antigravity 於每次新對話啟動時**自動載入**。進行任何開發或進度查詢前，請優先執行下方第 〇 節「強制開工 SOP」，並嚴格遵守全域鐵律與現況交接總手冊 [`HANDOVER.md`](HANDOVER.md)。
+
+---
+
+## 〇、 每次新對話強制開工 SOP（免等使用者提醒，自動執行）
+
+1. **對齊遠端最新分支**：每次新對話收到第一則涉及本專案開發、除錯、查詢進度或修改檔案的請求時，若工作區乾淨（`git status --porcelain` 為空）且處於可執行狀態，立即執行 `git pull origin main`（保留 `.gitignore` 內之本機 `SAA/`、`tmp/`、`textbook_docx/`）；若處於唯讀／規劃模式或工作區尚有未提交修改，先以 `git status -sb` 與 `git ls-remote origin refs/heads/main` 檢查是否落後並於回覆開頭說明。
+2. **核對最新提交（防交接漏記）**：執行 `git log -n 10 --format="%h %ad %s" --date=short`，確認 [`HANDOVER.md`](HANDOVER.md) 最後整理日之後是否有尚未補登之新提交。
+3. **主動讀取交接總手冊**：讀取 [`HANDOVER.md`](HANDOVER.md) 頂部公告、第五節「專案現況進度與待辦清單」（開頭近期紀錄與現況狀態表），以及與本次任務直接相關之章節／原始碼（純一般觀念問答不需整份通讀，但凡涉及進度確認、架構設計或程式碼異動必讀）。
+4. **開頭一句話回報對齊狀態**：於首次回覆或動手前，簡短回報目前對齊之 `origin/main` 最新 commit 雜湊與是否已同步。
 
 ---
 
@@ -27,7 +36,7 @@
    - 當呼叫高階繪圖生成工具（`image-generator` / `gemini-3.1-flash-image`）遇到配額上限（HTTP 429 `RESOURCE_EXHAUSTED`）時，**必須第一時間主動回報 Mark**。
    - 回報內容必須明確包含發生時間、預計重置時間，且**嚴禁在未獲授權前擅自退回使用低階/程序化 SVG 向量圖取代**。
 6. **本機 ↔ 雲端無縫交接規範（`origin/main` 唯一交棒站）**：
-   - **開工必拉**：無論在本機（Windows 桌面工作區）或雲端（Cloud Agent）啟動工作，動手前一律先執行 `git pull origin main`（勿覆蓋本機 `SAA/` / `tmp/`），對齊最新 [`HANDOVER.md`](HANDOVER.md)。
+   - **開工必拉**：無論在本機（Windows 桌面工作區）或雲端（Cloud Agent）啟動工作，一律依**第 〇 節強制開工 SOP**執行 `git pull origin main`（勿覆蓋本機 `SAA/` / `tmp/`），對齊最新 [`HANDOVER.md`](HANDOVER.md)。
    - **大檔留本機**：`SAA/`、`tmp/`、`textbook_docx/` 等原始大檔列於 `.gitignore` 僅留本機（或聊天附件上傳），只提交壓縮切好的 `public/assets/`、`public/audio/` 小檔與程式碼。
    - **收工必推**：完成驗證並更新 [`HANDOVER.md`](HANDOVER.md) 第五節進度表後再 `git push origin main`，確保跨環境切換零斷層。
 7. **本機預覽主動啟動與一鍵網址規範**：
