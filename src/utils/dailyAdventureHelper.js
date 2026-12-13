@@ -140,6 +140,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: '1P Boss duel'
   },
   {
+    id: 'adv_game_hoops',
+    category: 'game',
+    targetView: 'hoops',
+    icon: '🏀',
+    colorTheme: 'amber',
+    weight: 10,
+    titleZh: '籃球神射手',
+    titleEn: 'Hoop Master',
+    shortZh: '60 秒街機投籃',
+    shortEn: '60s 3D arcade hoops'
+  },
+  {
     id: 'adv_game_escape',
     category: 'game',
     targetView: 'escape',

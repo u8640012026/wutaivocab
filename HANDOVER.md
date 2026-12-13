@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-12（階段 1 校外探索自訂前綴 3 中＝6 英 ＋ 跨裝置繼承碼 ＋ Worker AI IP 限流上線；英語教學館教具區三大工具擴充 ＋ Word Arena iPad 按鈕修正 ＋ `AGENTS.md` 強制開工 SOP）  
+> **最後整理**：2026-12-13（《籃球神射手 / Hoop Master》Phase 1 混血 3D 街機投籃上線 ＋ 階段 1 校外探索自訂前綴與繼承碼 ＋ 教學館教具區三大工具擴充，全套驗證通過）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,16 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-13 《籃球神射手 / Hoop Master》Phase 1 混血 3D 街機投籃上線（`?view=hoops`）**：
+  1. **混血 3D 街機架構 (`src/games/hoops/{ArcadeHoopsGame,HoopsCanvas3D}.jsx` / `hoopsPhysics.js` / `hoopsQuestionEngine.js` / `public/assets/hoops/*.webp`)**：
+     - Three.js 建置街機金屬框、防彈網、延伸斜坡回球道、3～4 座高對比壓克力籃板與可變形 3D 籃網、魯凱菱紋護腕雙手與自動補球動畫；搭配 Nano Banana 3 生成大武山日間嘉年華／夜間賽博霓虹動物應援背景與宣傳圖 (`arena_bg_day.webp`, `arena_bg_night.webp`, `hoops_spotlight.webp`)。
+  2. **統一操作、3D 輔助線與導引快彈物理**：
+     - 滑鼠移動瞄準／手指按住拖曳瞄準 → 按住來回蓄力（`0.38s` 自動補球）→ 3D 拋物線珠串與立體發光呼吸準星（紅：失手 / 黃綠：擦框彈進 / 翠綠：空心 Swish）→ 放開出手（支援底部取消條防誤觸與鍵盤 `A/D`＋`Space`）。
+     - 寬鬆打板／擦框進球總彈跳時間嚴格鎖在 `0.18s～0.22s` 內不拖延；打鐵／麵包球不判答錯可立即補投；末 15 秒開啟黃金彩球 `2x` 與壓哨絕殺 (`Buzzer Beater +100`)；`src/services/audio.js` 新增 5 組籃球 Web Audio 合成音效。
+  3. **雙模式、全學年對齊與全站串接 (`Lobby.jsx` / `App.jsx` / `LeaderboardView.jsx` / `dailyAdventureHelper.js`)**：
+     - 接於「極速反應」第 7 款挑戰，整備室支援「**經典靜止框 (`classic`)**」與「**狂熱機關框 (`frenzy`)**」切換；一二年級為 3 座放大籃框（G1 聽音＋順序填空、G2 含大小寫對應），三～六年級為 4 座籃框（中文＋發音 → 投英文）。
+     - 完整具備中英雙語即時切換、日夜版聯動、`< 640px` 手機直屏自適應、`HonorSubmissionCard`（`hoops-vocab` / `hoops-abc`）、今日冒險任務 `adv_game_hoops` 與 `smoke_test.mjs` 互動 E2E。（待後續 Phase 2 規劃：多人連線 1v1 / 2v2 火焰合作團隊戰與 2P 獨立雙機台）。
 
 - **2026-12-12 階段 1 零成本對外開放（校外自訂前綴 `3 中＝6 英` ＋ 學習年級 ＋ 跨裝置存檔繼承碼 ＋ Worker AI 伺服端 IP 限流）**：
   1. **校外自訂前綴與學習年級 (`studentIdHelper.js` / `StudentContext.jsx` / `StudentProfileModal.jsx` / `LeaderboardView.jsx` / `Lobby.jsx` / `dailyAdventureHelper.js` / `supabase.js` / `I18nContext.jsx`)**：保留 `999999` 純本機隔離與全部防過載護欄（3D 10 席／5 分鐘、對戰限 `#1` 房、AI 跳過 Gemini），開放自訂 `[前綴]`（嚴限 `6` 顯示單位＝3 中文字或 6 英數字，預設 `[旅人]`/`[Scout]`，擋下 `教師`/`霧臺`/`4甲`/`G4A` 等本校師生冒充前綴與不雅詞）並可自選學習年級（`全冊`或`1~6 年級`）；排行榜維持可上榜且以 `[自訂前綴] 暱稱` 明確區隔本校生（`uploadScore` 強制 `<= 20` 字保護 DB 約束）。

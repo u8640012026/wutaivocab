@@ -1272,6 +1272,110 @@ class SoundEngine {
     } catch (e) {}
   }
 
+  // ── 籃球神射手 (Hoop Master) 街機投籃專屬合成音效 ──
+  hoopRelease() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(380, now + 0.09);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } catch (e) {}
+  }
+
+  hoopSwish(streak = 1) {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      if (typeof ctx.createBuffer === 'function') {
+        const dur = 0.18;
+        const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i += 1) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(2400, now);
+        filter.frequency.exponentialRampToValueAtTime(900, now + dur);
+        filter.Q.value = 1.6;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start(now);
+      }
+      const boost = Math.min(Math.max(Number(streak) || 1, 1) - 1, 6) * 45;
+      this.playTone(587.33 + boost, 'sine', 0.11, 0.16);
+      setTimeout(() => this.playTone(880 + boost * 1.25, 'sine', 0.18, 0.18), 65);
+    } catch (e) {}
+  }
+
+  hoopBankIn() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      this.playTone(185, 'triangle', 0.07, 0.22);
+      setTimeout(() => {
+        this.playTone(523.25, 'sine', 0.10, 0.15);
+        setTimeout(() => this.playTone(783.99, 'sine', 0.16, 0.16), 55);
+      }, 65);
+    } catch (e) {}
+  }
+
+  hoopRimClang() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      this.playTone(320, 'triangle', 0.09, 0.18);
+      this.playTone(510, 'sine', 0.07, 0.10);
+      setTimeout(() => this.playTone(230, 'triangle', 0.08, 0.12), 55);
+    } catch (e) {}
+  }
+
+  hoopBuzzer() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [135, 142].forEach((freq) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.32);
+      });
+    } catch (e) {}
+  }
+
   // ── 背景音樂介面橋接 (向後完全相容原程式調用) ──
   startSceneBgm(sceneId = 'home') {
     bgmManager.playScene(sceneId);

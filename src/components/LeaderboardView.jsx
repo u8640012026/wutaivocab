@@ -20,7 +20,7 @@ import {
   Sparkles, Keyboard, Swords, ChevronRight, ChevronLeft, ChevronDown, Compass, Flame,
   Coins, Award, Users, Crown, Zap, School, KeyRound, Eye, Headphones,
   PenTool, Mic, Volume2, VolumeX, Globe, Sun, Moon, User, CheckCircle2,
-  X, Maximize2, Star, ShieldCheck, Layers
+  X, Maximize2, Star, ShieldCheck, Layers, Target
 } from 'lucide-react';
 
 // ── 年級分流設定 (保留 '一年級' 等標準文字供全自動測試點擊) ──
@@ -168,6 +168,7 @@ export const GAME_KING_CATEGORIES = [
       { id: 'swipe', name: '極速是非滑牌', icon: Flame, unit: '分', modeKeys: ['swipe-vocab', 'swipe-abc', 'swipe'] },
       { id: 'meteor', name: '3D 隕石防衛戰', icon: Rocket, unit: '分', modeKeys: ['meteor-words', 'meteor-zh-en', 'meteor-en-zh', 'meteor-abc', 'meteor-speed'] },
       { id: 'snake', name: '叢林神山貪蛇', icon: Zap, unit: '分', modeKeys: ['snake-normal', 'snake-survival', 'snake-easy', 'snake-casual', 'snake-hard'] },
+      { id: 'hoops', name: '籃球神射手', icon: Target, unit: '分', modeKeys: ['hoops-vocab', 'hoops-abc', 'hoops'] },
       { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '秒', modeKeys: ['word-arena', 'word-arena-abc'] }
     ]
   },
@@ -648,7 +649,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
       'escape', 'spotter', 'maze', 'memory',
-      'mole', 'swipe', 'meteor', 'snake', 'word-arena',
+      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'
     ];

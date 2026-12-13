@@ -17,7 +17,7 @@ import {
   Sparkles, Keyboard, BookOpen, Volume2, Swords,
   Store, RotateCcw, Check, CheckCircle2, ChevronRight,
   Sun, Moon, VolumeX, ShieldCheck, Layers, HelpCircle,
-  X, Zap, Star, AlertCircle, Globe
+  X, Zap, Star, AlertCircle, Globe, Target
 } from 'lucide-react';
 
 const POSTER_EXPLORE = '/assets/lobby/theme_explore.jpg';
@@ -95,7 +95,8 @@ const GAME_SPOTLIGHT_ART = {
   'quiz-mixed': '/assets/lobby/theme_quiz.jpg',
   town: '/assets/town/town_map_panorama.webp',
   battle: '/assets/lobby/theme_battle.jpg',
-  'word-arena': '/assets/word-arena/stages/wutai_altar_bg.webp'
+  'word-arena': '/assets/word-arena/stages/wutai_altar_bg.webp',
+  hoops: '/assets/hoops/hoops_spotlight.webp'
 };
 
 // ── 密室逃脫四大秘境手風琴定義 (調用第一室實景 WebP) ──
@@ -249,6 +250,7 @@ export const Lobby = ({
   const [showMemoryCodex, setShowMemoryCodex] = useState(false);
   const [swipeMode, setSwipeMode] = useState(() => localStorage.getItem('wutai_swipe_mode') || 'vocab');
   const [wordArenaMode, setWordArenaMode] = useState(() => localStorage.getItem('wutai_word_arena_mode') || '1p');
+  const [hoopsVariant, setHoopsVariant] = useState(() => localStorage.getItem('wutai_hoops_variant') || 'classic');
   const [quizChoiceDirection, setQuizChoiceDirection] = useState(() => localStorage.getItem('wutai_quiz_choice_dir') || 'mixed');
   const [quizListeningSubMode, setQuizListeningSubMode] = useState(() => localStorage.getItem('wutai_quiz_listening_sub') || 'word');
   const [sentenceLevel, setSentenceLevel] = useState(() => {
@@ -357,7 +359,7 @@ export const Lobby = ({
       enTitle: 'SPEED & ARCADE',
       icon: Flame,
       bgImage: POSTER_SPEED,
-      tag: '5 款挑戰',
+      tag: '7 款挑戰',
       colorName: 'amber',
       titleGlow: 'bg-gradient-to-b from-yellow-100 via-amber-300 to-orange-500 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] drop-shadow-[0_0_18px_rgba(245,158,11,0.8)]',
       spineTextColor: 'text-amber-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]',
@@ -373,7 +375,8 @@ export const Lobby = ({
         { id: 'meteor', name: '3D 隕石防衛戰', iconComp: Rocket, iconColor: 'text-amber-400', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '打字擊墜' },
         { id: 'snake', name: '叢林神山貪蛇', iconComp: Zap, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '百步蛇' },
         { id: 'word-arena', name: '單字快打擂台', iconComp: Swords, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '1P/2P 快打' },
-        { id: 'dots', name: '石板圍地盤', iconComp: Layers, iconColor: 'text-amber-300', iconBg: 'bg-stone-500/30 border-amber-400/40', badge: '1P/2P 棋盤' }
+        { id: 'dots', name: '石板圍地盤', iconComp: Layers, iconColor: 'text-amber-300', iconBg: 'bg-stone-500/30 border-amber-400/40', badge: '1P/2P 棋盤' },
+        { id: 'hoops', name: '籃球神射手', iconComp: Target, iconColor: 'text-orange-400', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: '3D 投籃機' }
       ]
     },
     {
@@ -824,6 +827,11 @@ export const Lobby = ({
         localStorage.setItem('wutai_word_arena_mode', wordArenaMode);
       } catch (e) {}
       onNavigate('word-arena', { mode: wordArenaMode });
+    } else if (selectedGame === 'hoops') {
+      try {
+        localStorage.setItem('wutai_hoops_variant', hoopsVariant);
+      } catch (e) {}
+      onNavigate('hoops', { variant: hoopsVariant });
     } else if (selectedGame === 'sentence') {
       const isAlphaSentence = Boolean(currentOptionData?.isAlpha || (settings.selectedUnits || []).includes('abc'));
       if (isAlphaSentence) {
@@ -1984,7 +1992,7 @@ export const Lobby = ({
                     </div>
 
                     {/* ═══ 【第四層：玩法風格微調 (已預選推薦，告別遊戲內二次彈窗)】 ═══ */}
-                    {(selectedGame === 'snake' || selectedGame === 'swipe' || selectedGame === 'word-arena' || selectedGame === 'sentence' || selectedGame === 'quiz-choice' || selectedGame === 'quiz-listening' || selectedGame === 'escape') && (
+                    {(selectedGame === 'snake' || selectedGame === 'swipe' || selectedGame === 'word-arena' || selectedGame === 'hoops' || selectedGame === 'sentence' || selectedGame === 'quiz-choice' || selectedGame === 'quiz-listening' || selectedGame === 'escape') && (
                       <div className={`w-full shrink-0 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1 rounded-xl border backdrop-blur-md animate-fadeIn ${
                         isDark ? 'bg-amber-950/40 border-amber-500/30 text-amber-200' : 'bg-amber-50/90 border-amber-300/80 text-amber-900'
                       }`}>
@@ -2164,6 +2172,33 @@ export const Lobby = ({
                                 }`}
                               >
                                 ⚔️ 2P 同屏快打對戰
+                              </button>
+                            </>
+                          )}
+
+                          {selectedGame === 'hoops' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => { soundEngine.click(); setHoopsVariant('classic'); }}
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                                  hoopsVariant === 'classic'
+                                    ? 'bg-amber-500 text-stone-950 shadow-sm font-extrabold ring-1 ring-amber-300'
+                                    : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {lang === 'en' ? '🏀 Classic Hoops' : '🏀 經典靜止框'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { soundEngine.click(); setHoopsVariant('frenzy'); }}
+                                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                                  hoopsVariant === 'frenzy'
+                                    ? 'bg-rose-500 text-white shadow-sm font-extrabold ring-1 ring-rose-300'
+                                    : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {lang === 'en' ? '🔥 Frenzy Moving' : '🔥 狂熱機關框'}
                               </button>
                             </>
                           )}
