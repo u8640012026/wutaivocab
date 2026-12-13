@@ -593,6 +593,13 @@ export async function verifyTeacherToken(token, secret) {
 // ── AI NPC Gateway (Tier 1 Gemini -> Tier 2 Groq -> Tier 3 Workers AI -> Fallback) ──
 const AI_PROVIDER_COOLDOWN_UNTIL = { gemini: 0, groq: 0, workers_ai: 0 };
 const AI_COOLDOWN_MS = 60 * 1000;
+const AI_RATE_WINDOW_MS = 60 * 1000;
+const AI_GUEST_IP_PER_MIN = 5;
+const AI_GUEST_IP_PER_DAY = 15;
+const AI_GUEST_CLIENT_PER_DAY = 3;
+const AI_STUDENT_ID_PER_DAY = 20;
+const AI_STUDENT_IP_PER_MIN = 30;
+const AI_STUDENT_IP_PER_DAY = 250;
 
 const AI_NPC_SYSTEM_PERSONAS = {
   school: {
@@ -876,7 +883,57 @@ async function handleAiNpcRequest(request, env, origin) {
   const now = Date.now();
   const reasons = {};
 
-  const isGuestReq = Boolean(body?.isGuest) || !body?.studentId || body.studentId === 'guest' || body.studentId === '999999';
+  const rawSid = String(body?.studentId || '').trim();
+  const isValidSchoolOrTeacherId = /^(?:0[1-6]\d{4}|98\d{4})$/.test(rawSid);
+  const isGuestReq = Boolean(body?.isGuest) || !isValidSchoolOrTeacherId;
+
+  const ipKey = String(
+    request.headers.get('CF-Connecting-IP') ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0] ||
+    'local'
+  ).trim().slice(0, 64) || 'local';
+  const clientId = String(body?.clientId || '').trim().slice(0, 64);
+
+  if (env?.WUTAI_TOWN_ROOM) {
+    try {
+      const doId = env.WUTAI_TOWN_ROOM.idFromName('wutai-main-town');
+      const stub = env.WUTAI_TOWN_ROOM.get(doId);
+      const rateResp = await stub.fetch('https://do.internal/internal/ai-rate-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ipKey,
+          clientId,
+          studentId: rawSid,
+          isGuest: isGuestReq,
+        }),
+      });
+      const rateRes = await rateResp.json().catch(() => null);
+      if (rateRes && rateRes.allowed === false) {
+        const retryAfterSec = Math.max(1, Number(rateRes.retryAfterSec) || 60);
+        return Response.json(
+          {
+            ok: false,
+            rateLimited: true,
+            error: 'rate_limit_exceeded',
+            scope: rateRes.scope || 'unknown',
+            reason: rateRes.reason || 'burst',
+            retryAfterSec,
+          },
+          {
+            status: 429,
+            headers: {
+              ...corsHeaders(origin),
+              'Retry-After': String(retryAfterSec),
+            },
+          }
+        );
+      }
+    } catch {
+      // Fail-open if DO rate limiter is temporarily unreachable
+    }
+  }
+
   const providers = isGuestReq
     ? [
         ['groq', callGroqProvider],
@@ -1033,6 +1090,14 @@ export class WutaiTownRoom extends DurableObject {
         quit_count INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (student_id, taipei_date)
+      );
+      CREATE TABLE IF NOT EXISTS ai_npc_rate_limit (
+        bucket_key TEXT PRIMARY KEY,
+        taipei_date TEXT NOT NULL,
+        day_count INTEGER NOT NULL DEFAULT 0,
+        window_start INTEGER NOT NULL DEFAULT 0,
+        window_count INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL DEFAULT 0
       );
     `);
     // Ensure newer columns exist if upgrading an existing SQLite DO
@@ -1989,8 +2054,118 @@ export class WutaiTownRoom extends DurableObject {
     );
   }
 
+  _checkAndBumpAiRateLimit({ ipKey = 'local', clientId = '', studentId = '', isGuest = true }) {
+    const now = Date.now();
+    const taipeiDate = new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const buckets = [];
+    if (isGuest) {
+      buckets.push({
+        key: `guest_ip:${ipKey}`,
+        maxMin: AI_GUEST_IP_PER_MIN,
+        maxDay: AI_GUEST_IP_PER_DAY,
+        scope: 'guest_ip',
+      });
+      if (clientId) {
+        buckets.push({
+          key: `guest_cid:${clientId}`,
+          maxMin: AI_GUEST_IP_PER_MIN,
+          maxDay: AI_GUEST_CLIENT_PER_DAY,
+          scope: 'guest_client',
+        });
+      }
+    } else {
+      buckets.push({
+        key: `stu_id:${studentId}`,
+        maxMin: AI_STUDENT_IP_PER_MIN,
+        maxDay: AI_STUDENT_ID_PER_DAY,
+        scope: 'student_daily',
+      });
+      buckets.push({
+        key: `stu_ip:${ipKey}`,
+        maxMin: AI_STUDENT_IP_PER_MIN,
+        maxDay: AI_STUDENT_IP_PER_DAY,
+        scope: 'school_ip',
+      });
+    }
+
+    return this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        'DELETE FROM ai_npc_rate_limit WHERE updated_at < ?',
+        now - 48 * 60 * 60 * 1000
+      );
+
+      const states = [];
+      for (const b of buckets) {
+        const row = this.ctx.storage.sql.exec(
+          'SELECT taipei_date AS taipeiDate, day_count AS dayCount, window_start AS windowStart, window_count AS windowCount FROM ai_npc_rate_limit WHERE bucket_key = ?',
+          b.key
+        ).toArray()[0];
+
+        const sameDay = Boolean(row && row.taipeiDate === taipeiDate);
+        const dayCount = sameDay ? Number(row.dayCount || 0) : 0;
+        const inWindow = Boolean(row && (now - Number(row.windowStart || 0)) < AI_RATE_WINDOW_MS);
+        const windowStart = inWindow ? Number(row.windowStart) : now;
+        const windowCount = inWindow ? Number(row.windowCount || 0) : 0;
+
+        if (windowCount >= b.maxMin) {
+          return {
+            allowed: false,
+            scope: b.scope,
+            reason: 'burst',
+            retryAfterSec: Math.max(1, Math.ceil((windowStart + AI_RATE_WINDOW_MS - now) / 1000)),
+          };
+        }
+        if (dayCount >= b.maxDay) {
+          return {
+            allowed: false,
+            scope: b.scope,
+            reason: 'daily',
+            retryAfterSec: 3600,
+          };
+        }
+
+        states.push({
+          key: b.key,
+          nextDayCount: dayCount + 1,
+          windowStart,
+          nextWindowCount: windowCount + 1,
+        });
+      }
+
+      for (const s of states) {
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO ai_npc_rate_limit (bucket_key, taipei_date, day_count, window_start, window_count, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          s.key,
+          taipeiDate,
+          s.nextDayCount,
+          s.windowStart,
+          s.nextWindowCount,
+          now
+        );
+      }
+
+      return { allowed: true };
+    });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/internal/ai-rate-check' && request.method === 'POST') {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ allowed: true });
+      }
+      const res = this._checkAndBumpAiRateLimit({
+        ipKey: String(body?.ipKey || 'local').slice(0, 64),
+        clientId: String(body?.clientId || '').slice(0, 64),
+        studentId: String(body?.studentId || '').slice(0, 12),
+        isGuest: Boolean(body?.isGuest),
+      });
+      return Response.json(res);
+    }
+
     const { teacherHash, superHash, jwtSecret } = resolveAuthSecrets(this.env);
 
     if (url.pathname === '/api/teacher-auth' && request.method === 'POST') {

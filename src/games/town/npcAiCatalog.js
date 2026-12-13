@@ -253,6 +253,20 @@ export const consumeLocalAiChatQuota = (studentId = 'guest') => {
   }
 };
 
+const getAiClientId = () => {
+  try {
+    const KEY = 'wutai_device_id_v2';
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = `dev_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`;
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch {
+    return '';
+  }
+};
+
 export async function sendNpcAiChat({
   npcId,
   userMessage,
@@ -264,6 +278,7 @@ export async function sendNpcAiChat({
   const persona = getNpcPersona(npcId);
   const endpoint = getAiNpcEndpoint();
   const isGuest = isGuestAiStudent(studentId);
+  const clientId = getAiClientId();
 
   try {
     const controller = new AbortController();
@@ -279,10 +294,34 @@ export async function sendNpcAiChat({
         studentId: String(studentId || 'guest'),
         studentGrade: String(studentGrade || '00'),
         isGuest,
+        clientId,
         unitWords: Array.isArray(unitWords) ? unitWords.slice(0, 25) : [],
       }),
     });
     clearTimeout(timer);
+
+    if (resp.status === 429) {
+      const rateData = await resp.json().catch(() => null);
+      const reason = rateData?.reason || 'burst';
+      const retryAfterSec = Math.max(1, Number(rateData?.retryAfterSec) || 60);
+      return {
+        ok: true,
+        rateLimited: true,
+        rateLimitReason: reason,
+        retryAfterSec,
+        provider: 'rate-limited',
+        replyEn: reason === 'burst'
+          ? `Whoa, slow down a little! Let's chat again in ${retryAfterSec} seconds!`
+          : (isGuest
+              ? 'Explorer daily chat limit reached on this connection! Sign in with a school seat ID or come back tomorrow!'
+              : 'Daily AI chat limit reached for today! Let us practice again tomorrow!'),
+        replyZh: reason === 'burst'
+          ? `聊太快囉！休息 ${retryAfterSec} 秒後再繼續用英文聊吧！`
+          : (isGuest
+              ? '今日校外探索 AI 對話額度已滿，明天再來或登入本校座號繼續聊喔！'
+              : '今日 AI 對話已達上限，明天再來聊天喔！'),
+      };
+    }
 
     if (resp.ok) {
       const data = await resp.json().catch(() => null);

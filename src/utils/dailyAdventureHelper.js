@@ -1,4 +1,4 @@
-import { parseStudentId } from './studentIdHelper.js';
+import { parseStudentId, getEffectiveLearningGrade } from './studentIdHelper.js';
 import { getCurrentSemesterId } from './semesterHelper.js';
 
 // ── 全站「今日冒險任務」集中常數 ─────────────────────────────────────
@@ -25,9 +25,12 @@ export const getLocalDateKey = (date = new Date()) => {
  * - 未登入／訪客／教師：預設 Book 1（上學期）或 Book 2（下學期）
  */
 export const getGradeAutoScope = (student, date = new Date()) => {
+  const effGrade = Number(getEffectiveLearningGrade(student));
   const sid = String(student?.student_id || '').trim();
   const parsed = parseStudentId(sid);
-  const rawGrade = parsed?.grade ? Number(parsed.grade) : 3;
+  const rawGrade = (effGrade >= 1 && effGrade <= 6)
+    ? effGrade
+    : (parsed?.grade ? Number(parsed.grade) : 3);
   const grade = (rawGrade >= 1 && rawGrade <= 6) ? rawGrade : 3;
 
   const semId = getCurrentSemesterId(date); // e.g., "115-1" or "115-2"

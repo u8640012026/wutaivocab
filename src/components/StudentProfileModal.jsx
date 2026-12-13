@@ -8,6 +8,15 @@ import { GlassCard } from './ui/GlassCard';
 import {
   GRADE_OPTIONS,
   CLASS_OPTIONS,
+  GUEST_PREFIX_MAX_UNITS,
+  DEFAULT_GUEST_PREFIX_ZH,
+  DEFAULT_GUEST_PREFIX_EN,
+  GUEST_PREFIX_PRESETS,
+  getPrefixDisplayUnits,
+  sanitizeGuestPrefix,
+  validateGuestPrefix,
+  getGuestPrefix,
+  getEffectiveLearningGrade,
   formatStudentId,
   formatStudentDisplayName,
   formatStudentBadge,
@@ -45,7 +54,11 @@ import {
   Layers,
   BookOpen,
   KeyRound,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Copy,
+  Download,
+  Upload,
+  Edit3
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { GrimoireSanctuaryModal } from './GrimoireSanctuaryModal';
@@ -63,6 +76,8 @@ export const StudentProfileModal = () => {
     closeModal,
     loginStudent,
     logoutStudent,
+    exportGuestSaveCode,
+    importGuestSaveCode,
     updateAvatar,
     setTransferPin,
     hasTransferPin,
@@ -110,6 +125,15 @@ export const StudentProfileModal = () => {
   const [selectedSeat, setSelectedSeat] = useState('01');   // 預設 1 號
   const [nickname, setNickname] = useState('');
   const [nicknameError, setNicknameError] = useState('');
+  const [customPrefix, setCustomPrefix] = useState(DEFAULT_GUEST_PREFIX_ZH);
+  const [prefixError, setPrefixError] = useState('');
+  const [guestLearningGrade, setGuestLearningGrade] = useState('99');
+  const [guestSavePanel, setGuestSavePanel] = useState(null); // null | 'export' | 'import'
+  const [exportedSaveCode, setExportedSaveCode] = useState('');
+  const [importSaveCodeInput, setImportSaveCodeInput] = useState('');
+  const [saveCodeStatusMsg, setSaveCodeStatusMsg] = useState(null);
+  const [copiedSaveCode, setCopiedSaveCode] = useState(false);
+  const [showLoginSaveImport, setShowLoginSaveImport] = useState(false);
 
   // 教師 (98) 帳號分流：共用 980001 / 個人 980002+ / 新增個人帳號 (980000 不出現於選單)
   const [teacherMode, setTeacherMode] = useState('shared'); // 'shared' | 'personal' | 'register'
@@ -173,14 +197,24 @@ export const StudentProfileModal = () => {
       setSelectedClass(pad2(currentStudent.class));
       setSelectedSeat(pad2(currentStudent.seat));
       setNickname(currentStudent.nickname || '');
+      setCustomPrefix(currentStudent.custom_prefix || getGuestPrefix(currentStudent, lang));
+      setGuestLearningGrade(getEffectiveLearningGrade(currentStudent));
       setIsSwitching(false);
     } else {
       setIsSwitching(true);
       if (!nickname) {
         setNickname(getRandomFunNickname());
       }
+      if (!customPrefix) {
+        setCustomPrefix(lang === 'zh-TW' ? DEFAULT_GUEST_PREFIX_ZH : DEFAULT_GUEST_PREFIX_EN);
+      }
     }
+    setPrefixError('');
     setNicknameError('');
+    setGuestSavePanel(null);
+    setSaveCodeStatusMsg(null);
+    setCopiedSaveCode(false);
+    setShowLoginSaveImport(false);
   }, [currentStudent, isModalOpen]);
 
   // 讀取學生本週與榮譽榜 Top 3 榮耀成就 (由 CONSOLIDATED_GAME_MODES 動態驅動，隨新遊戲即時自動同步)
@@ -278,6 +312,13 @@ export const StudentProfileModal = () => {
   // 即時計算 6 碼 ID
   const currentComputedId = formatStudentId(selectedGrade, selectedClass, selectedSeat);
 
+  const handleCustomPrefixChange = (e) => {
+    const sanitized = sanitizeGuestPrefix(e.target.value);
+    setCustomPrefix(sanitized);
+    const res = validateGuestPrefix(sanitized, lang);
+    setPrefixError(res.valid ? '' : res.error);
+  };
+
   // 驗證並抽取趣味暱稱
   const handleRandomNickname = () => {
     const randomNick = getRandomFunNickname();
@@ -295,6 +336,13 @@ export const StudentProfileModal = () => {
   const handleConfirmLogin = async (e) => {
     e?.preventDefault();
     if (nicknameError) return;
+    if (selectedGrade === '99') {
+      const pCheck = validateGuestPrefix(customPrefix, lang);
+      if (!pCheck.valid) {
+        setPrefixError(pCheck.error);
+        return;
+      }
+    }
     setTeacherAuthMsg('');
 
     let finalNick = nickname.trim();
@@ -360,7 +408,9 @@ export const StudentProfileModal = () => {
       classNum: selectedClass,
       seat: selectedSeat,
       nickname: finalNick,
-      explicitStudentId
+      explicitStudentId,
+      customPrefix: selectedGrade === '99' ? customPrefix.trim() : '',
+      learningGrade: selectedGrade === '99' ? guestLearningGrade : ''
     });
 
     if (res.success) {
@@ -460,8 +510,18 @@ export const StudentProfileModal = () => {
 
                   {/* 槽位下方等級/座號標籤 */}
                   <div className={`absolute -bottom-1.5 px-2 py-0.2 rounded-full border text-[8px] font-black shadow-md flex items-center gap-1 ${currentFrame.badgeColor} z-10`}>
-                    <span>{currentStudent.student_id === '999999' || String(currentStudent.grade) === '99' ? 'LV.訪客' : `LV.${currentStudent.grade || 4}`}</span>
-                    <span className="opacity-80">{currentStudent.student_id === '999999' || String(currentStudent.grade) === '99' ? '全校暢玩' : `(${pad2(currentStudent.seat)}號)`}</span>
+                    <span>
+                      {currentStudent.student_id === '999999' || String(currentStudent.grade) === '99'
+                        ? (/^0[1-6]$/.test(getEffectiveLearningGrade(currentStudent))
+                            ? `LV.${Number(getEffectiveLearningGrade(currentStudent))}`
+                            : `LV.${t.explorerPassOpenLabel}`)
+                        : `LV.${currentStudent.grade || 4}`}
+                    </span>
+                    <span className="opacity-80">
+                      {currentStudent.student_id === '999999' || String(currentStudent.grade) === '99'
+                        ? `[${getGuestPrefix(currentStudent, lang)}]`
+                        : `(${pad2(currentStudent.seat)}號)`}
+                    </span>
                   </div>
                 </button>
               </div>
@@ -1066,6 +1126,145 @@ export const StudentProfileModal = () => {
               </div>
             )}
 
+            {/* 校外探索者 (999999) 本機存檔繼承碼與身分編修工具列 */}
+            {currentStudent?.student_id === '999999' && (
+              <div className="w-full space-y-2">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    data-guest-export-toggle="true"
+                    onClick={() => {
+                      soundEngine.click();
+                      setSaveCodeStatusMsg(null);
+                      setCopiedSaveCode(false);
+                      if (guestSavePanel === 'export') {
+                        setGuestSavePanel(null);
+                      } else {
+                        setExportedSaveCode(exportGuestSaveCode());
+                        setGuestSavePanel('export');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-sky-400/40 text-sky-200 text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-sky-400" />
+                    <span>{t.saveCodeExportBtn}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-guest-import-toggle="true"
+                    onClick={() => {
+                      soundEngine.click();
+                      setSaveCodeStatusMsg(null);
+                      setGuestSavePanel((prev) => (prev === 'import' ? null : 'import'));
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-amber-400/40 text-amber-200 text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Download className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{t.saveCodeImportBtn}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-guest-edit-toggle="true"
+                    onClick={() => {
+                      soundEngine.click();
+                      setIsSwitching(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-400/40 text-emerald-200 text-[11px] font-black flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{t.saveCodeEditIdentityBtn}</span>
+                  </button>
+                </div>
+
+                {saveCodeStatusMsg && (
+                  <div className={`px-3 py-2 rounded-xl text-xs font-black text-center border ${
+                    saveCodeStatusMsg.type === 'success'
+                      ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                      : 'bg-rose-950/90 border-rose-400/60 text-rose-200'
+                  }`}>
+                    {saveCodeStatusMsg.text}
+                  </div>
+                )}
+
+                {guestSavePanel === 'export' && (
+                  <div className="p-3 rounded-2xl bg-slate-950/95 border border-sky-400/50 text-white space-y-2 shadow-xl">
+                    <p className="text-[11px] font-bold text-sky-200 leading-relaxed">
+                      {t.saveCodeExportDesc}
+                    </p>
+                    <textarea
+                      readOnly
+                      rows={3}
+                      value={exportedSaveCode}
+                      onClick={(e) => e.target.select()}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/20 text-[11px] font-mono text-sky-100 outline-none select-all resize-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          soundEngine.click();
+                          try {
+                            await navigator.clipboard?.writeText(exportedSaveCode);
+                          } catch {}
+                          setCopiedSaveCode(true);
+                        }}
+                        className="px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedSaveCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedSaveCode ? t.saveCodeCopied : t.saveCodeCopyBtn}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {guestSavePanel === 'import' && (
+                  <div className="p-3 rounded-2xl bg-slate-950/95 border border-amber-400/50 text-white space-y-2 shadow-xl">
+                    <p className="text-[11px] font-bold text-amber-200">
+                      {t.saveCodeImportDesc}
+                    </p>
+                    <textarea
+                      rows={3}
+                      value={importSaveCodeInput}
+                      onChange={(e) => setImportSaveCodeInput(e.target.value)}
+                      placeholder={t.saveCodeImportPlaceholder}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/20 text-[11px] font-mono text-white outline-none focus:border-amber-400 resize-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!importSaveCodeInput.trim()}
+                        onClick={async () => {
+                          soundEngine.click();
+                          const res = await importGuestSaveCode(importSaveCodeInput, lang);
+                          if (res?.ok && res.summary) {
+                            const s = res.summary;
+                            const msg = t.saveCodeImportSuccess
+                              .replace('{prefix}', s.prefix)
+                              .replace('{nickname}', s.nickname)
+                              .replace('{coins}', String(s.coins))
+                              .replace('{questPoints}', String(s.questPoints))
+                              .replace('{inventoryCount}', String(s.inventoryCount));
+                            setSaveCodeStatusMsg({ type: 'success', text: msg });
+                            setImportSaveCodeInput('');
+                            setGuestSavePanel(null);
+                            try { confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } }); } catch {}
+                          } else {
+                            setSaveCodeStatusMsg({ type: 'error', text: res?.error || 'Import failed' });
+                          }
+                        }}
+                        className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{t.saveCodeImportConfirm}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 卡片下方操作按鈕群 (切換身分、進入宇宙、登出) */}
             <div className="w-full flex items-center justify-between gap-3 pt-1">
               <button
@@ -1139,9 +1338,9 @@ export const StudentProfileModal = () => {
             <form onSubmit={handleConfirmLogin} className="relative z-10 space-y-4 animate-fadeIn">
               {/* 步驟 1: 選擇年級 */}
               <div className="space-y-1.5">
-                <label className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                <label className="text-xs font-black text-slate-200 flex items-center justify-between">
                   <span>{t.selectGradeLabel}</span>
-                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[11px] font-bold text-emerald-400">
                     2 碼：{selectedGrade}
                   </span>
                 </label>
@@ -1157,6 +1356,7 @@ export const StudentProfileModal = () => {
                           if (g.id === '99') {
                             setSelectedClass('99');
                             setSelectedSeat('99');
+                            setPrefixError('');
                           } else if (g.id === '98') {
                             setSelectedClass('00');
                             setSelectedSeat('01');
@@ -1167,15 +1367,17 @@ export const StudentProfileModal = () => {
                             setSelectedSeat('01');
                           }
                         }}
-                        className={`py-2 px-1 rounded-xl text-xs font-black transition-all border ${
+                        className={`py-2 px-1 rounded-xl text-xs font-black transition-all border cursor-pointer ${
                           isSelected
                             ? g.id === '98'
                               ? 'bg-amber-500 text-white border-amber-600 shadow-md scale-102'
+                              : g.id === '99'
+                              ? 'bg-sky-500 text-white border-sky-400 shadow-md scale-102'
                               : 'bg-emerald-500 text-white border-emerald-600 shadow-md scale-102'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            : 'bg-slate-800/80 text-slate-200 border-slate-700 hover:bg-slate-700'
                         }`}
                       >
-                        {g.shortZh}
+                        {lang === 'zh-TW' ? g.shortZh : (g.shortEn || g.en)}
                       </button>
                     );
                   })}
@@ -1295,6 +1497,158 @@ export const StudentProfileModal = () => {
                 </div>
               )}
 
+              {selectedGrade === '99' && (
+                <div className="p-3 rounded-2xl bg-sky-500/10 border border-sky-400/50 space-y-3 text-xs">
+                  <div>
+                    <div className="font-black text-sky-200 text-xs">
+                      {t.explorerModeTitle}
+                    </div>
+                    <p className="text-[11px] text-slate-300 font-semibold mt-0.5 leading-relaxed">
+                      {t.explorerModeSubtitle}
+                    </p>
+                  </div>
+
+                  {/* 自訂 3 中文 / 6 英文單位識別前綴 */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-black text-sky-100">
+                        {t.customPrefixLabel}
+                      </label>
+                      <span className="text-[10px] font-mono font-bold text-sky-300">
+                        {getPrefixDisplayUnits(customPrefix)}/{GUEST_PREFIX_MAX_UNITS} · {t.customPrefixHint}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={customPrefix}
+                      onChange={handleCustomPrefixChange}
+                      placeholder={t.customPrefixPlaceholder}
+                      className="w-full px-3.5 py-2 rounded-xl bg-slate-900/90 border-2 border-slate-700 focus:border-sky-400 focus:outline-none text-white font-black text-sm"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(GUEST_PREFIX_PRESETS[lang === 'zh-TW' ? 'zh' : 'en']).map((preset) => (
+                        <button
+                          type="button"
+                          key={preset}
+                          onClick={() => {
+                            setCustomPrefix(preset);
+                            setPrefixError('');
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                            customPrefix === preset
+                              ? 'bg-sky-500 text-white border-sky-300 shadow-sm'
+                              : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          }`}
+                        >
+                          [{preset}]
+                        </button>
+                      ))}
+                    </div>
+                    {prefixError && (
+                      <p className="text-[11px] text-rose-400 font-bold flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{prefixError}</span>
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-900/70 border border-slate-700/80">
+                      <span className="text-[11px] font-bold text-slate-300">
+                        {t.customPrefixPreviewLabel}
+                      </span>
+                      <span className="text-xs font-black text-sky-300">
+                        [{(validateGuestPrefix(customPrefix, lang).cleaned || (lang === 'zh-TW' ? DEFAULT_GUEST_PREFIX_ZH : DEFAULT_GUEST_PREFIX_EN))}] {(nickname || '').trim() || (lang === 'zh-TW' ? '探索勇士' : 'Explorer')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 可選學習年級 */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-black text-sky-100 block">
+                      {t.explorerGradeLabel}
+                    </label>
+                    <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setGuestLearningGrade('99')}
+                        className={`py-1.5 px-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                          guestLearningGrade === '99'
+                            ? 'bg-sky-500 text-white border-sky-300 shadow'
+                            : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
+                        }`}
+                      >
+                        {t.explorerAllBooks}
+                      </button>
+                      {GRADE_OPTIONS.filter((g) => !g.isGuest && !g.isTeacher).map((g) => (
+                        <button
+                          type="button"
+                          key={g.id}
+                          onClick={() => setGuestLearningGrade(g.id)}
+                          className={`py-1.5 px-1 rounded-xl text-[11px] font-black border cursor-pointer transition-all ${
+                            guestLearningGrade === g.id
+                              ? 'bg-emerald-500 text-white border-emerald-300 shadow'
+                              : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          }`}
+                        >
+                          {lang === 'zh-TW' ? g.shortZh : (g.shortEn || g.en)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 登入畫面快速匯入繼承碼 */}
+                  <div className="pt-1 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSaveCodeStatusMsg(null);
+                        setShowLoginSaveImport((prev) => !prev);
+                      }}
+                      className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                    >
+                      {t.saveCodeHaveCodeToggle}
+                    </button>
+                    {showLoginSaveImport && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-slate-900/90 border border-amber-400/40 space-y-2">
+                        <textarea
+                          rows={2}
+                          value={importSaveCodeInput}
+                          onChange={(e) => setImportSaveCodeInput(e.target.value)}
+                          placeholder={t.saveCodeImportPlaceholder}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-[11px] font-mono text-white outline-none focus:border-amber-400 resize-none"
+                        />
+                        {saveCodeStatusMsg && saveCodeStatusMsg.type === 'error' && (
+                          <div className="text-[11px] font-bold text-rose-400 flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{saveCodeStatusMsg.text}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={!importSaveCodeInput.trim()}
+                            onClick={async () => {
+                              const res = await importGuestSaveCode(importSaveCodeInput, lang);
+                              if (res?.ok) {
+                                setImportSaveCodeInput('');
+                                setShowLoginSaveImport(false);
+                                try { confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } }); } catch {}
+                                setIsSwitching(false);
+                                closeModal();
+                              } else {
+                                setSaveCodeStatusMsg({ type: 'error', text: res?.error || 'Import failed' });
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-stone-950 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{t.saveCodeImportConfirm}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {selectedGrade !== '98' && selectedGrade !== '99' && (
                 <>
               {/* 步驟 2: 選擇班級 */}
@@ -1379,7 +1733,9 @@ export const StudentProfileModal = () => {
 
                 <div className="text-right">
                   <span className="text-xs font-black text-slate-700 dark:text-slate-300">
-                    {formatStudentBadge({ grade: selectedGrade, class: selectedClass, seat: selectedSeat }, lang)}
+                    {selectedGrade === '99'
+                      ? `[${validateGuestPrefix(customPrefix, lang).cleaned || (lang === 'zh-TW' ? DEFAULT_GUEST_PREFIX_ZH : DEFAULT_GUEST_PREFIX_EN)}]`
+                      : formatStudentBadge({ grade: selectedGrade, class: selectedClass, seat: selectedSeat }, lang)}
                   </span>
                 </div>
               </div>
@@ -1387,13 +1743,13 @@ export const StudentProfileModal = () => {
               {/* 步驟 4: 學生暱稱與趣味抽取 */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-black text-slate-700 dark:text-slate-300">
+                  <label className="text-xs font-black text-slate-200">
                     {t.nicknameLabel}
                   </label>
                   <button
                     type="button"
                     onClick={handleRandomNickname}
-                    className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
+                    className="text-[11px] font-bold text-amber-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Dices className="w-3.5 h-3.5" />
                     {t.randomNicknameBtn}
@@ -1428,14 +1784,14 @@ export const StudentProfileModal = () => {
                   type="submit"
                   variant="emerald"
                   size="lg"
-                  disabled={isLoading || isTeacherBusy || Boolean(nicknameError)}
+                  disabled={isLoading || isTeacherBusy || Boolean(nicknameError) || (selectedGrade === '99' && Boolean(prefixError))}
                   icon={Sparkles}
                   className="w-full shadow-lg"
                 >
                   {isLoading
                     ? '正在連結雲端漫遊檔案...'
                     : selectedGrade === '99'
-                    ? '開始訪客體驗 🚀 (免選班級座號)'
+                    ? t.explorerLaunchBtn
                     : selectedGrade === '98'
                     ? '以教師一般角色登入 🏫'
                     : t.roamingLaunchBtn}

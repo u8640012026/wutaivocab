@@ -248,9 +248,12 @@ export const parseStudentFormat = (entry, lang = 'zh-TW') => {
   }
 
   if (isGuestStudent(entry)) {
-    const rawNick = entry.name || entry.nickname || '訪客勇士';
-    const cleanNick = rawNick.replace(/^\[訪客\]\s*/, '').trim() || '訪客勇士';
-    return { nickname: cleanNick, badge: '[訪客]', full: `${cleanNick} [訪客]` };
+    const rawNick = String(entry.name || entry.nickname || '').trim();
+    const prefixMatch = rawNick.match(/^\[([^\][]+)\]\s*(.*)$/);
+    const defaultPrefix = lang === 'zh-TW' ? '旅人' : 'Scout';
+    const customPrefix = prefixMatch ? prefixMatch[1].trim() : (entry.custom_prefix || defaultPrefix);
+    const cleanNick = (prefixMatch ? prefixMatch[2].trim() : rawNick) || '探索勇士';
+    return { nickname: cleanNick, badge: `[${customPrefix}]`, full: `[${customPrefix}] ${cleanNick}` };
   }
 
   let rawName = String(entry.name || entry.nickname || '').trim();
@@ -287,7 +290,7 @@ export const parseStudentFormat = (entry, lang = 'zh-TW') => {
   // 3. 回退學生自帶 badge
   if (!badge) {
     const fallbackB = formatStudentBadge(entry, lang);
-    if (fallbackB && fallbackB !== '[訪客]' && fallbackB !== '訪客') {
+    if (fallbackB && !fallbackB.startsWith('[') && fallbackB !== '訪客' && fallbackB !== 'Guest') {
       badge = `(${fallbackB.replace(/\s+/g, '')})`;
     }
   }

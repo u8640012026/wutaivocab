@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-12（英語教學館教具區三大工具擴充：單元轉盤、`Phonics Jump!`、`Say The Word On Beat` ＋ Word Arena iPad 按鈕修正 ＋ 手機／鷹眼神探／3D 書局修正 ＋ `AGENTS.md` 強制開工 SOP）  
+> **最後整理**：2026-12-12（階段 1 校外探索自訂前綴 3 中＝6 英 ＋ 跨裝置繼承碼 ＋ Worker AI IP 限流上線；英語教學館教具區三大工具擴充 ＋ Word Arena iPad 按鈕修正 ＋ `AGENTS.md` 強制開工 SOP）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,12 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-12 階段 1 零成本對外開放（校外自訂前綴 `3 中＝6 英` ＋ 學習年級 ＋ 跨裝置存檔繼承碼 ＋ Worker AI 伺服端 IP 限流）**：
+  1. **校外自訂前綴與學習年級 (`studentIdHelper.js` / `StudentContext.jsx` / `StudentProfileModal.jsx` / `LeaderboardView.jsx` / `Lobby.jsx` / `dailyAdventureHelper.js` / `supabase.js` / `I18nContext.jsx`)**：保留 `999999` 純本機隔離與全部防過載護欄（3D 10 席／5 分鐘、對戰限 `#1` 房、AI 跳過 Gemini），開放自訂 `[前綴]`（嚴限 `6` 顯示單位＝3 中文字或 6 英數字，預設 `[旅人]`/`[Scout]`，擋下 `教師`/`霧臺`/`4甲`/`G4A` 等本校師生冒充前綴與不雅詞）並可自選學習年級（`全冊`或`1~6 年級`）；排行榜維持可上榜且以 `[自訂前綴] 暱稱` 明確區隔本校生（`uploadScore` 強制 `<= 20` 字保護 DB 約束）。
+  2. **跨裝置存檔繼承碼 (`guestSaveCodeHelper.js` / `StudentContext.jsx` / `StudentProfileModal.jsx`)**：純前端 `WT1-<base64url>.<fnv1a8>` 匯出／匯入，零 Supabase 負擔即可攜帶前綴、暱稱、學習年級、頭像／外框、金幣、積分、背包與八冊秘典星星，含校驗碼與竄改／超額防禦；於校外通行證工具列與登入表單皆可直接匯入。
+  3. **Worker `/api/ai-npc` 伺服端 IP＋身分雙軌限流 (`workers/wutai-town-do/src/index.js` / `npcAiCatalog.js` / `NpcAiChatModal.jsx`)**：DO SQLite 新增 `ai_npc_rate_limit` 表並於伺服端重驗正式生 6 碼；校外訪客限每 IP `5 次/分`、`15 次/日`＋每裝置 `3 次/日`，本校生限每座號 `20 次/日`＋每 IP `30 次/分`、`250 次/日`（兼顧校園 NAT 共用 IP），回傳 HTTP `429` 並由前端友善雙語提示。*(註：Worker 端限流須於本機執行 `npx wrangler deploy` 部署 `workers/wutai-town-do` 後正式生效)*。
+  4. **驗證通過**：`node --check workers/wutai-town-do/src/index.js`、`node scripts/test_guest_stage1.mjs`、`npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`（14 款遊戲 × 4 身分 100% 通過）。
 
 - **2026-12-12 Word Arena iPad 選項按鈕狀態殘留修正（`805f367`）**：
   - 修正 `src/games/wordArena/WordArenaGame.jsx` 與 `WordArena2v2View.jsx` 換題後 iPad 觸控殘留 hover／pressed 樣式問題。

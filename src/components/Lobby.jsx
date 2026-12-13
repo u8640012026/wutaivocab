@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useI18n } from '../context/I18nContext';
 import { useStudent } from '../context/StudentContext';
 import { useTheme } from '../context/ThemeContext';
-import { formatStudentBadge } from '../utils/studentIdHelper';
+import { formatStudentBadge, getEffectiveLearningGrade } from '../utils/studentIdHelper';
 import { soundEngine } from '../services/audio';
 import { useEasterEgg } from '../hooks/useEasterEgg';
 import { PowerUpCodexModal } from '../games/memory/PowerUpCodexModal';
@@ -228,7 +228,7 @@ export const Lobby = ({
 
   // ── 低年級字母模式：'upper' | 'lower' | 'mixed' ──
   const [alphaMode, setAlphaMode] = useState(() => (
-    parseInt(currentStudent?.grade, 10) === 2 ? 'lower' : 'upper'
+    parseInt(getEffectiveLearningGrade(currentStudent), 10) === 2 ? 'lower' : 'upper'
   ));
 
   // ── 密室逃脫選定主題 ──
@@ -293,10 +293,8 @@ export const Lobby = ({
 
   // ── 學生年級判定 (1~6，預設 3) ──
   const studentGradeNum = useMemo(() => {
-    if (currentStudent?.grade) {
-      const g = parseInt(currentStudent.grade, 10);
-      if (g >= 1 && g <= 6) return g;
-    }
+    const g = parseInt(getEffectiveLearningGrade(currentStudent), 10);
+    if (g >= 1 && g <= 6) return g;
     return 3;
   }, [currentStudent]);
 

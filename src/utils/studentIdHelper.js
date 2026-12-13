@@ -3,15 +3,90 @@
  * 6-Digit Composite Student Code: [Grade 2D][Class 2D][Seat 2D] (e.g. 040209)
  */
 
+import { containsProfanity } from '../services/profanityFilter.js';
+
+export const GUEST_PREFIX_MAX_UNITS = 6;
+export const DEFAULT_GUEST_PREFIX_ZH = '旅人';
+export const DEFAULT_GUEST_PREFIX_EN = 'Scout';
+export const GUEST_PREFIX_PRESETS = {
+  zh: ['旅人', '探索者', '校外生', '訪客'],
+  en: ['Scout', 'Rover', 'Guest', 'Hero']
+};
+
+const RESERVED_PREFIX_TERMS = [
+  '教師', '老師', '校長', '管理', '官方', '系統', '霧臺', '霧台', '導師', '主任',
+  'teacher', 'teach', 'admin', 'staff', 'mod', 'wutai', 'system', 'sys', 'boss'
+];
+
+export const getPrefixDisplayUnits = (str) => {
+  let units = 0;
+  for (const ch of String(str || '')) {
+    const cp = ch.codePointAt(0) || 0;
+    units += cp <= 0x7f ? 1 : 2;
+  }
+  return units;
+};
+
+export const sanitizeGuestPrefix = (raw) => {
+  const stripped = String(raw || '')
+    .trim()
+    .replace(/[\]()（）【】「」『』<>/\\|\s\p{Cc}[]/gu, '');
+  let out = '';
+  let units = 0;
+  for (const ch of stripped) {
+    const cp = ch.codePointAt(0) || 0;
+    const charUnits = cp <= 0x7f ? 1 : 2;
+    if (units + charUnits > GUEST_PREFIX_MAX_UNITS) break;
+    out += ch;
+    units += charUnits;
+  }
+  return out;
+};
+
+export const validateGuestPrefix = (raw, lang = 'zh-TW') => {
+  const cleaned = sanitizeGuestPrefix(raw);
+  const units = getPrefixDisplayUnits(cleaned);
+  if (!cleaned) {
+    return { valid: true, cleaned: '', units: 0, error: '' };
+  }
+  if (containsProfanity(cleaned)) {
+    return {
+      valid: false,
+      cleaned,
+      units,
+      error: lang === 'zh-TW'
+        ? '前綴包含不適合課堂的字詞，請換一個喔！'
+        : 'Please choose a classroom-friendly prefix.'
+    };
+  }
+  const norm = cleaned.normalize('NFKC').toLowerCase();
+  const isReservedTerm = RESERVED_PREFIX_TERMS.some((term) => norm.includes(term));
+  const isClassPattern =
+    /^[0-9一二三四五六]+[年班甲乙丙他號]/.test(norm) ||
+    /^g[1-6]([abc0-9]|$)/i.test(norm) ||
+    /^\d{4,6}$/.test(norm);
+  if (isReservedTerm || isClassPattern) {
+    return {
+      valid: false,
+      cleaned,
+      units,
+      error: lang === 'zh-TW'
+        ? '此前綴保留給本校師生使用，請改用其他自訂前綴！'
+        : 'This prefix is reserved for school students & staff. Please pick another.'
+    };
+  }
+  return { valid: true, cleaned, units, error: '' };
+};
+
 export const GRADE_OPTIONS = [
-  { id: '01', zh: '一年級', en: 'Grade 1', shortZh: '1年', books: ['g1', '1', 'abc'], descZh: '一年級字母啟蒙樂園' },
-  { id: '02', zh: '二年級', en: 'Grade 2', shortZh: '2年', books: ['g2', '2', 'abc'], descZh: '二年級字母進階樂園' },
-  { id: '03', zh: '三年級', en: 'Grade 3', shortZh: '3年', books: ['1', '2'], descZh: '三年級第1~2冊綜合' },
-  { id: '04', zh: '四年級', en: 'Grade 4', shortZh: '4年', books: ['3', '4'], descZh: '四年級第3~4冊進階' },
-  { id: '05', zh: '五年級', en: 'Grade 5', shortZh: '5年', books: ['5', '6'], descZh: '五年級第5~6冊高年級' },
-  { id: '06', zh: '六年級', en: 'Grade 6', shortZh: '6年', books: ['7', '8', '9'], descZh: '六年級第7~8冊畢業會考與國一先修' },
-  { id: '98', zh: '教師體驗', en: 'Teacher Role', shortZh: '教師', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isTeacher: true, descZh: '教師一般登入角色（無特權，須另進後台驗證密碼）' },
-  { id: '99', zh: '訪客體驗', en: 'Guest Mode', shortZh: '訪客', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isGuest: true, descZh: '全校自由體驗與遊客試玩' }
+  { id: '01', zh: '一年級', en: 'Grade 1', shortZh: '1年', shortEn: 'G1', books: ['g1', '1', 'abc'], descZh: '一年級字母啟蒙樂園' },
+  { id: '02', zh: '二年級', en: 'Grade 2', shortZh: '2年', shortEn: 'G2', books: ['g2', '2', 'abc'], descZh: '二年級字母進階樂園' },
+  { id: '03', zh: '三年級', en: 'Grade 3', shortZh: '3年', shortEn: 'G3', books: ['1', '2'], descZh: '三年級第1~2冊綜合' },
+  { id: '04', zh: '四年級', en: 'Grade 4', shortZh: '4年', shortEn: 'G4', books: ['3', '4'], descZh: '四年級第3~4冊進階' },
+  { id: '05', zh: '五年級', en: 'Grade 5', shortZh: '5年', shortEn: 'G5', books: ['5', '6'], descZh: '五年級第5~6冊高年級' },
+  { id: '06', zh: '六年級', en: 'Grade 6', shortZh: '6年', shortEn: 'G6', books: ['7', '8', '9'], descZh: '六年級第7~8冊畢業會考與國一先修' },
+  { id: '98', zh: '教師體驗', en: 'Teacher Role', shortZh: '教師', shortEn: 'Teacher', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isTeacher: true, descZh: '教師一般登入角色（無特權，須另進後台驗證密碼）' },
+  { id: '99', zh: '校外探索', en: 'Explorer Mode', shortZh: '校外', shortEn: 'Explore', books: ['g1', 'g2', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'abc'], isGuest: true, descZh: '校外自由探索（可自訂前綴、暱稱與年級）' }
 ];
 
 export const CLASS_OPTIONS = [
@@ -86,7 +161,8 @@ export const isTeacherRoleStudent = (studentOrId) => {
   if (typeof studentOrId === 'object') {
     const sId = String(studentOrId.student_id || studentOrId.id || '');
     const grade = String(studentOrId.grade || '');
-    return sId.startsWith('98') || grade === '98';
+    const name = String(studentOrId.name || studentOrId.nickname || '').trim();
+    return sId.startsWith('98') || grade === '98' || /^\[(?:教師|Teacher)\]/i.test(name);
   }
   return String(studentOrId).startsWith('98');
 };
@@ -99,6 +175,7 @@ export const isTeacherRoleStudent = (studentOrId) => {
 export const isGuestStudent = (studentOrId) => {
   if (!studentOrId) return true;
   if (typeof studentOrId === 'object') {
+    if (isTeacherRoleStudent(studentOrId)) return false;
     const sId = String(studentOrId.student_id || studentOrId.id || '');
     const name = String(studentOrId.nickname || studentOrId.name || '');
     const grade = String(studentOrId.grade || '');
@@ -109,7 +186,8 @@ export const isGuestStudent = (studentOrId) => {
       grade === '99' ||
       grade === '00' ||
       name.includes('訪客') ||
-      name.includes('Guest')
+      name.includes('Guest') ||
+      /^\[[^\][]+\]\s*/.test(name.trim())
     );
   }
   const str = String(studentOrId);
@@ -124,18 +202,35 @@ export const isNonRegularStudent = (studentOrId) => {
   return isGuestStudent(studentOrId) || isTeacherRoleStudent(studentOrId);
 };
 
+export const getGuestPrefix = (student, lang = 'zh-TW') => {
+  const raw = student?.custom_prefix || student?.daily_quest?._guest_prefix || '';
+  const res = validateGuestPrefix(raw, lang);
+  if (res.valid && res.cleaned) return res.cleaned;
+  return lang === 'zh-TW' ? DEFAULT_GUEST_PREFIX_ZH : DEFAULT_GUEST_PREFIX_EN;
+};
+
+export const getEffectiveLearningGrade = (student) => {
+  if (!student) return '99';
+  if (isGuestStudent(student)) {
+    const lg = pad2(student.learning_grade || student.daily_quest?._learning_grade || '99');
+    return /^0[1-6]$/.test(lg) ? lg : '99';
+  }
+  return pad2(student.grade);
+};
+
 export const formatStudentDisplayName = (student, lang = 'zh-TW') => {
-  if (!student) return lang === 'zh-TW' ? '訪客學生' : 'Guest Student';
+  if (!student) return lang === 'zh-TW' ? '探索學生' : 'Explorer Student';
   const sId = String(student.student_id || '');
   const isTeacher = isTeacherRoleStudent(student);
   const isGuest = sId === '999999' || pad2(student.grade) === '99';
-  const nickname = student.nickname || (lang === 'zh-TW' ? (isTeacher ? '老師' : isGuest ? '訪客勇士' : '好學生') : (isTeacher ? 'Teacher' : isGuest ? 'Guest' : 'Learner'));
+  const nickname = student.nickname || (lang === 'zh-TW' ? (isTeacher ? '老師' : isGuest ? '探索勇士' : '好學生') : (isTeacher ? 'Teacher' : isGuest ? 'Explorer' : 'Learner'));
 
   if (isTeacher) {
     return lang === 'zh-TW' ? `[教師] ${nickname}` : `[Teacher] ${nickname}`;
   }
   if (isGuest) {
-    return lang === 'zh-TW' ? `[訪客] ${nickname}` : `[Guest] ${nickname}`;
+    const prefix = getGuestPrefix(student, lang);
+    return `[${prefix}] ${nickname}`;
   }
 
   const gradeObj = GRADE_OPTIONS.find(g => g.id === pad2(student.grade)) || GRADE_OPTIONS[0];
@@ -155,22 +250,24 @@ export const formatStudentDisplayName = (student, lang = 'zh-TW') => {
 
 /**
  * 取得精簡標籤
- * e.g. "4乙 09號", "[教師]", or "[訪客]"
+ * e.g. "4乙 09號", "[教師]", or "[旅人]"
  */
 export const formatStudentBadge = (student, lang = 'zh-TW') => {
-  if (!student) return lang === 'zh-TW' ? '訪客' : 'Guest';
+  if (!student) return lang === 'zh-TW' ? `[${DEFAULT_GUEST_PREFIX_ZH}]` : `[${DEFAULT_GUEST_PREFIX_EN}]`;
   const sId = String(student.student_id || '');
   if (isTeacherRoleStudent(student)) {
     return lang === 'zh-TW' ? '[教師]' : '[Teacher]';
   }
   if (sId === '999999' || pad2(student.grade) === '99' || pad2(student.grade) === '00') {
-    return lang === 'zh-TW' ? '[訪客]' : '[Guest]';
+    return `[${getGuestPrefix(student, lang)}]`;
   }
   const gradeObj = GRADE_OPTIONS.find(g => g.id === pad2(student.grade));
   const classObj = CLASS_OPTIONS.find(c => c.id === pad2(student.classNum || student.class));
   const seatNum = parseInt(student.seat, 10) || 0;
 
-  if (!gradeObj || gradeObj.id === '00' || gradeObj.id === '99' || gradeObj.id === '98') return lang === 'zh-TW' ? '[訪客]' : '[Guest]';
+  if (!gradeObj || gradeObj.id === '00' || gradeObj.id === '99' || gradeObj.id === '98') {
+    return `[${getGuestPrefix(student, lang)}]`;
+  }
   const seatText = seatNum > 0 ? `${seatNum}號` : '';
   return `${gradeObj.shortZh}${classObj ? classObj.shortZh : ''} ${seatText}`.trim();
 };
@@ -276,9 +373,14 @@ export const parseLeaderboardIdentity = (rawName = '') => {
   const str = String(rawName || '').trim();
   if (!str) return null;
 
-  const guestMatch = str.match(/^\[(?:訪客|Guest)\]\s*(.*)$/i);
+  const teacherMatch = str.match(/^\[(?:教師|Teacher)\]\s*(.*)$/i);
+  if (teacherMatch) {
+    return { kind: 'teacher', nickname: teacherMatch[1].trim() };
+  }
+
+  const guestMatch = str.match(/^\[([^\][]+)\]\s*(.*)$/);
   if (guestMatch) {
-    return { kind: 'guest', nickname: guestMatch[1].trim() };
+    return { kind: 'guest', prefix: guestMatch[1].trim(), nickname: guestMatch[2].trim() };
   }
 
   const zhFormal = str.match(

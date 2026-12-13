@@ -85,10 +85,10 @@ export function NpcAiChatModal({ npcId, onClose }) {
           id: `limit-${Date.now()}`,
           role: 'assistant',
           en: isGuestUser
-            ? `Guest trial limit reached (${dailyLimit}/${dailyLimit}). Log in with your student ID for 20 chats/day!`
+            ? `Explorer trial limit reached (${dailyLimit}/${dailyLimit}). Log in with your school student ID for 20 chats/day!`
             : "You practiced a lot today! Let's chat again tomorrow!",
           zh: isGuestUser
-            ? `訪客體驗對話已達上限（${dailyLimit}/${dailyLimit}），登入學生座號即可解鎖每日 20 次喔！`
+            ? `校外探索體驗對話已達上限（${dailyLimit}/${dailyLimit}），明天再來或登入本校學生座號即可解鎖每日 20 次喔！`
             : `今日免費 AI 對話已達上限（${dailyLimit} 次），明天再來找我聊天喔！`,
           showZh: true,
         },
@@ -120,7 +120,9 @@ export function NpcAiChatModal({ npcId, onClose }) {
       studentGrade,
     });
 
-    consumeLocalAiChatQuota(studentId);
+    if (!(res?.rateLimited && res?.rateLimitReason === 'burst')) {
+      consumeLocalAiChatQuota(studentId);
+    }
     setRemainingQuota(getRemainingAiChatsToday(studentId));
     setIsSending(false);
 

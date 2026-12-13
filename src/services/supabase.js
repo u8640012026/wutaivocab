@@ -272,10 +272,19 @@ export const uploadScore = async ({ mode, book, name, score, time }) => {
   let cleanName = (name || '').trim();
   if (!cleanName) return false;
 
-  // 拒絕不雅名稱寫入資料庫
+  // 拒絕不雅名稱寫入資料庫（保留安全外部前綴，僅替換不雅暱稱）
   if (containsProfanity(cleanName)) {
-    cleanName = '文明好學生';
+    const bracketMatch = cleanName.match(/^\[([^\][]+)\]\s*(.*)$/);
+    if (bracketMatch) {
+      const safePrefix = containsProfanity(bracketMatch[1]) ? '旅人' : bracketMatch[1].trim();
+      cleanName = `[${safePrefix}] 文明好學生`;
+    } else {
+      cleanName = '文明好學生';
+    }
   }
+
+  cleanName = cleanName.slice(0, 20).trim();
+  if (!cleanName) return false;
 
   const actualBook = (book && book !== 'null' && book !== 'undefined') ? String(book) : 'abc';
 

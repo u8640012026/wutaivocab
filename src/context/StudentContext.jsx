@@ -33,7 +33,13 @@ import {
   getTagPropById,
   pickRandomTagPropItem
 } from '../games/world3d/tagPropsCatalog';
-import { hydrateGrimoireFromProfile } from '../utils/grimoireHelper';
+import {
+  hydrateGrimoireFromProfile,
+  getStudentGrimoireData,
+  getStudentGrimoireHistory,
+  replaceLocalGrimoire
+} from '../utils/grimoireHelper';
+import { encodeGuestSaveCode, decodeGuestSaveCode } from '../utils/guestSaveCodeHelper';
 import { mergeDailyQuestPreservingMeta } from '../services/accountTransferHelper';
 import {
   DAILY_ADVENTURE_TASK_COUNT,
@@ -50,7 +56,9 @@ import {
   isBookInOwnGrade,
   getRandomFunNickname,
   isTeacherRoleStudent,
-  isSharedTeacherAccount
+  isSharedTeacherAccount,
+  validateGuestPrefix,
+  DEFAULT_GUEST_PREFIX_ZH
 } from '../utils/studentIdHelper';
 import { isSuperuserSession, clearTeacherVerification } from '../services/teacherAuthService';
 import {
@@ -106,9 +114,12 @@ const getLocalTeacherProfileConfig = (targetId) => {
     return {
       studentId: '999999',
       grade: '99',
+      class: '99',
       seat: '99',
       storageKey: GUEST_LOCAL_PROFILE_KEY,
-      defaultNick: '神秘訪客勇士',
+      defaultNick: '探索勇士',
+      defaultPrefix: DEFAULT_GUEST_PREFIX_ZH,
+      defaultLearningGrade: '99',
       initialCoins: 0
     };
   }
@@ -116,6 +127,7 @@ const getLocalTeacherProfileConfig = (targetId) => {
   return {
     studentId: isSuper ? '980000' : '980001',
     grade: '98',
+    class: '00',
     seat: isSuper ? '00' : '01',
     storageKey: isSuper ? SUPERUSER_LOCAL_PROFILE_KEY : TEACHER_LOCAL_PROFILE_KEY,
     defaultNick: isSuper ? '超級使用者' : '共用教師',
@@ -130,6 +142,21 @@ const loadLocalTeacherProfile = (fallbackNick = '共用教師', targetId = '9800
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
+        if (cfg.studentId === '999999') {
+          const prefixCheck = validateGuestPrefix(parsed.custom_prefix || parsed.daily_quest?._guest_prefix || '');
+          const normalizedPrefix = (prefixCheck.valid && prefixCheck.cleaned) ? prefixCheck.cleaned : DEFAULT_GUEST_PREFIX_ZH;
+          const rawLg = String(parsed.learning_grade || parsed.daily_quest?._learning_grade || '99').padStart(2, '0');
+          const normalizedLg = /^0[1-6]$/.test(rawLg) ? rawLg : '99';
+          return {
+            ...parsed,
+            student_id: cfg.studentId,
+            grade: cfg.grade,
+            class: '99',
+            seat: cfg.seat,
+            custom_prefix: normalizedPrefix,
+            learning_grade: normalizedLg
+          };
+        }
         return { ...parsed, student_id: cfg.studentId, grade: cfg.grade, seat: cfg.seat };
       }
     }
@@ -137,8 +164,11 @@ const loadLocalTeacherProfile = (fallbackNick = '共用教師', targetId = '9800
   return {
     student_id: cfg.studentId,
     grade: cfg.grade,
-    class: '00',
+    class: cfg.class,
     seat: cfg.seat,
+    ...(cfg.studentId === '999999'
+      ? { custom_prefix: cfg.defaultPrefix, learning_grade: cfg.defaultLearningGrade }
+      : {}),
     nickname: fallbackNick || cfg.defaultNick,
     avatar_id: localStorage.getItem(`wutai_avatar_${cfg.studentId}`) || 'boy_scout',
     avatar_frame: localStorage.getItem(`wutai_frame_${cfg.studentId}`) || 'frame_slate',
@@ -187,7 +217,7 @@ export const StudentProvider = ({ children }) => {
           // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離儲存，絕不寫入公開 student_profiles
           if (isIsolatedLocalAccount(lastId)) {
             if (!isCancelled) {
-              const fallbackNick = lastId === '980000' ? '超級使用者' : lastId === '999999' ? '神秘訪客勇士' : '共用教師';
+              const fallbackNick = lastId === '980000' ? '超級使用者' : lastId === '999999' ? '探索勇士' : '共用教師';
               const localTeacher = loadLocalTeacherProfile(fallbackNick, lastId);
               const avatarId = localStorage.getItem(`wutai_avatar_${lastId}`) || localTeacher.avatar_id || 'boy_scout';
               const frameId = localStorage.getItem(`wutai_frame_${lastId}`) || localTeacher.avatar_frame || 'frame_slate';
@@ -270,7 +300,15 @@ export const StudentProvider = ({ children }) => {
   /**
    * 登入 / 切換座號雲端漫遊身分
    */
-  const loginStudent = useCallback(async ({ grade, classNum, seat, nickname, explicitStudentId = null }) => {
+  const loginStudent = useCallback(async ({
+    grade,
+    classNum,
+    seat,
+    nickname,
+    explicitStudentId = null,
+    customPrefix = '',
+    learningGrade = ''
+  }) => {
     const loginGen = ++sessionGenRef.current;
     setSessionGen(loginGen);
     setTownWallet(null);
@@ -294,22 +332,39 @@ export const StudentProvider = ({ children }) => {
         cleanNick = '文明好學生';
       }
 
-      // 共用教師帳號 (980001) 與 980000 超級使用者採本機隔離設定檔，絕不寫入公開 student_profiles
+      // 共用教師帳號 (980001)、980000 超級使用者與 999999 校外探索者採本機隔離設定檔，絕不寫入公開 student_profiles
       if (isIsolatedLocalAccount(studentId)) {
         const cfg = getLocalTeacherProfileConfig(studentId);
         const existingLocal = loadLocalTeacherProfile(cleanNick, studentId);
         const localAvatar = localStorage.getItem(`wutai_avatar_${studentId}`) || existingLocal.avatar_id || 'boy_scout';
         const localFrame = localStorage.getItem(`wutai_frame_${studentId}`) || existingLocal.avatar_frame || 'frame_slate';
+        let guestExtra = {};
+        if (studentId === '999999') {
+          const prefixCheck = validateGuestPrefix(customPrefix);
+          const resolvedPrefix = (prefixCheck.valid && prefixCheck.cleaned)
+            ? prefixCheck.cleaned
+            : (existingLocal.custom_prefix || DEFAULT_GUEST_PREFIX_ZH);
+          const lgStr = String(learningGrade || '').trim().padStart(2, '0');
+          const resolvedLg = /^0[1-6]$/.test(lgStr)
+            ? lgStr
+            : (String(learningGrade) === '99' ? '99' : (existingLocal.learning_grade || '99'));
+          guestExtra = {
+            class: '99',
+            custom_prefix: resolvedPrefix,
+            learning_grade: resolvedLg
+          };
+        }
         const teacherProfile = {
           ...existingLocal,
           student_id: studentId,
           grade: cfg.grade,
-          class: '00',
+          class: studentId === '999999' ? '99' : '00',
           seat: cfg.seat,
           nickname: cleanNick,
           avatar_id: localAvatar,
           avatar_frame: localFrame,
-          semester_id: existingLocal.semester_id || getCurrentSemesterId()
+          semester_id: existingLocal.semester_id || getCurrentSemesterId(),
+          ...guestExtra
         };
         saveLocalTeacherProfile(teacherProfile);
         setCurrentStudent(teacherProfile);
@@ -1285,6 +1340,40 @@ export const StudentProvider = ({ children }) => {
     });
   }, [currentStudent, persistDailyAdventureState]);
 
+  const exportGuestSaveCode = useCallback(() => {
+    if (!currentStudent || currentStudent.student_id !== '999999') return '';
+    return encodeGuestSaveCode({
+      profile: currentStudent,
+      grimoireProgress: getStudentGrimoireData('999999'),
+      grimoireHistory: getStudentGrimoireHistory('999999')
+    });
+  }, [currentStudent]);
+
+  const importGuestSaveCode = useCallback(async (rawCode, lang = 'zh-TW') => {
+    const res = decodeGuestSaveCode(rawCode, lang);
+    if (!res?.ok) {
+      return { ok: false, error: res?.error || 'Invalid save code' };
+    }
+    const loginGen = ++sessionGenRef.current;
+    setSessionGen(loginGen);
+    setTownWallet(null);
+    setTownEntryTicket('');
+    setHasTransferPin(false);
+    saveStoredTownTicket(null, null);
+    clearTeacherVerification();
+
+    const imported = res.profile;
+    saveLocalTeacherProfile(imported);
+    try {
+      localStorage.setItem('wutai_avatar_999999', imported.avatar_id || 'boy_scout');
+      localStorage.setItem('wutai_frame_999999', imported.avatar_frame || 'frame_slate');
+      localStorage.setItem(LAST_STUDENT_ID_KEY, '999999');
+    } catch (e) {}
+    replaceLocalGrimoire('999999', res.grimoireProgress || {}, res.grimoireHistory || []);
+    setCurrentStudent(imported);
+    return { ok: true, student: imported, summary: res.summary };
+  }, []);
+
   const value = {
     currentStudent,
     isLoggedIn: Boolean(currentStudent),
@@ -1294,6 +1383,8 @@ export const StudentProvider = ({ children }) => {
     closeModal: () => setIsModalOpen(false),
     loginStudent,
     logoutStudent,
+    exportGuestSaveCode,
+    importGuestSaveCode,
     updateAvatar,
     avatarId: currentStudent?.avatar_id || 'boy_scout',
     avatarFrame: currentStudent?.avatar_frame || 'frame_slate',
