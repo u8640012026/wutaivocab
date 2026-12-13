@@ -1577,7 +1577,7 @@ async function run() {
   }
   console.log('  ✓ Interactive gameplay clicks verified for sentence, quiz-listening, quiz-choice, spelling, memory, meteor, swipe, mole');
 
-  // 5D-hoops. 籃球神射手 (hoops) 3D 畫布與拖曳蓄力投籃互動驗證（3-6 年級 4 框 ＋ 1 年級 3 框）
+  // 5D-hoops. 籃球神射手 (hoops) 2x2 街機與向上甩投互動驗證（3-6 年級 4 框 ＋ 1 年級 3 框）
   for (const hoopsCase of [
     { label: 'G3 4-hoop', query: 'grade=3&book=1&variant=frenzy' },
     { label: 'G1 3-hoop abc', query: 'grade=1&book=abc&variant=classic' }
@@ -1588,20 +1588,31 @@ async function run() {
     await new Promise(r => setTimeout(r, 450));
     const hoopsCheck = await client.evaluate(`
       (async () => {
+        let startBtn = null;
+        for (let i = 0; i < 30; i++) {
+          startBtn = document.querySelector('[data-hoops-start="true"]');
+          if (startBtn) break;
+          await new Promise(r => setTimeout(r, 150));
+        }
+        if (startBtn) {
+          startBtn.click();
+          await new Promise(r => setTimeout(r, 250));
+        }
         const pf = document.querySelector('[data-hoops-playfield="true"]');
         if (!pf) return { ok: false, reason: 'missing playfield' };
         const rect = pf.getBoundingClientRect();
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.65;
-        pf.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: cx, clientY: cy, pointerId: 1, button: 0 }));
-        await new Promise(r => setTimeout(r, 260));
-        pf.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: cx + 20, clientY: cy, pointerId: 1 }));
-        await new Promise(r => setTimeout(r, 120));
-        pf.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: cx + 20, clientY: cy, pointerId: 1 }));
-        await new Promise(r => setTimeout(r, 250));
+        const cx = rect.left + rect.width * 0.42;
+        const startY = rect.top + rect.height * 0.80;
+        const endY = rect.top + rect.height * 0.36;
+        pf.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: cx, clientY: startY, pointerId: 1, button: 0 }));
+        await new Promise(r => setTimeout(r, 80));
+        pf.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: cx - 18, clientY: endY, pointerId: 1 }));
+        await new Promise(r => setTimeout(r, 50));
+        pf.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: cx - 18, clientY: endY, pointerId: 1 }));
+        await new Promise(r => setTimeout(r, 300));
         const txt = document.body.innerText || '';
         return {
-          ok: !txt.includes('畫面載入遇到小插曲') && txt.includes('籃球神射手'),
+          ok: !txt.includes('畫面載入遇到小插曲') && txt.includes('籃球神射手') && !document.querySelector('[data-hoops-start="true"]'),
           hasCanvas: Boolean(pf.querySelector('canvas')),
           snippet: txt.slice(0, 200)
         };
@@ -1611,7 +1622,7 @@ async function run() {
       failures.push({ target: `Hoop Master (${hoopsCase.label})`, details: hoopsCheck, exceptions: client.exceptions });
     }
   }
-  console.log('  ✓ Hoop Master (hoops): G3 4-hoop & G1 3-hoop interactive charge-and-shoot verified');
+  console.log('  ✓ Hoop Master (hoops): G3 2x2 & G1 2+1 upright cabinet flick verified');
 
   // 5D-2. 課本題庫手機漸進手風琴：依序選冊別 → 範圍 → 題型 → 題數，操作不得被覆蓋。
   client.exceptions = [];

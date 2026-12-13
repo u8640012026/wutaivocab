@@ -1376,6 +1376,41 @@ class SoundEngine {
     } catch (e) {}
   }
 
+  hoopCoinStart() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      this.playTone(987.77, 'square', 0.06, 0.14); // B5 coin
+      setTimeout(() => this.playTone(1318.51, 'square', 0.18, 0.14), 60); // E6 coin
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        setTimeout(() => this.playTone(freq, 'triangle', 0.12, 0.15), 160 + idx * 55);
+      });
+    } catch (e) {}
+  }
+
+  hoopGateClack() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      this.playTone(130, 'triangle', 0.06, 0.24);
+      setTimeout(() => this.playTone(220, 'square', 0.045, 0.12), 35);
+    } catch (e) {}
+  }
+
+  hoopBonusChime(streak = 3) {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const shift = Math.min(Math.max(Number(streak) || 3, 2), 10) * 35;
+      [659.25, 830.61, 987.77, 1318.51].forEach((freq, idx) => {
+        setTimeout(() => this.playTone(freq + shift, 'sine', 0.12, 0.14), idx * 45);
+      });
+    } catch (e) {}
+  }
+
   // ── 背景音樂介面橋接 (向後完全相容原程式調用) ──
   startSceneBgm(sceneId = 'home') {
     bgmManager.playScene(sceneId);

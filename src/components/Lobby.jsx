@@ -2187,7 +2187,7 @@ export const Lobby = ({
                                     : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
                                 }`}
                               >
-                                {lang === 'en' ? '🏀 Classic Hoops' : '🏀 經典靜止框'}
+                                {lang === 'en' ? '🏀 Classic 45s' : '🏀 經典 45s (後15s移動)'}
                               </button>
                               <button
                                 type="button"
@@ -2198,7 +2198,7 @@ export const Lobby = ({
                                     : isDark ? 'bg-slate-800 text-slate-300 hover:text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
                                 }`}
                               >
-                                {lang === 'en' ? '🔥 Frenzy Moving' : '🔥 狂熱機關框'}
+                                {lang === 'en' ? '🔥 Frenzy 60s' : '🔥 狂熱 60s (末15s彩蛋)'}
                               </button>
                             </>
                           )}

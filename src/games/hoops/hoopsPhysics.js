@@ -1,57 +1,115 @@
-// Pure 3D ballistic, aim preview, hoop motion, and guided quick-bounce physics
-// Structured with shooters[] / balls[] support for future 2P & multiplayer expansion.
+// Pure 3D ballistic & hand-trajectory flick physics for Hoop Master v2.0
+// Upright commercial arcade cabinet with 2x2 (Grades 3-6) and 2+1 (Grades 1-2) multi-hoop layouts.
 
-export const HAND_Z = 4.6;
-export const HAND_Y = 0.85;
-export const HAND_X_LIMIT = 3.2;
+export const CLASSIC_SECONDS = 45;
+export const FRENZY_SECONDS = 60;
+export const FLICK_COOLDOWN_SEC = 0.13;
+export const BALL_RADIUS = 0.26;
+export const BALL_TROUGH_Z = 3.45;
+export const BALL_TROUGH_Y = 0.72;
 
-export const HOOP_BASE_Y = 3.05;
-export const HOOP_BASE_Z = -2.4;
-export const BALL_RADIUS = 0.28;
-
-export const TARGET_Z_MIN = -0.2;  // power = 0 (too short)
-export const TARGET_Z_MAX = -4.6;  // power = 1 (deep / off backboard)
-
-export const SHOT_FLIGHT_SEC = 0.48;
-export const AUTO_RELOAD_SEC = 0.38;
+export const SHOT_FLIGHT_SWISH_SEC = 0.41;
+export const SHOT_FLIGHT_BANK_SEC = 0.39;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-export function getHoopLayout(hoopCount = 4) {
-  if (hoopCount === 3) {
-    return {
-      xs: [-2.45, 0, 2.45],
-      rimRadius: 0.56,
-      boardWidth: 1.85,
-      boardHeight: 1.28,
-      slideAmp: 0.24,
-    };
-  }
-  return {
-    xs: [-3.0, -1.0, 1.0, 3.0],
-    rimRadius: 0.48,
-    boardWidth: 1.62,
-    boardHeight: 1.18,
-    slideAmp: 0.22,
-  };
+export function getMatchDuration(variant = 'classic') {
+  return variant === 'frenzy' ? FRENZY_SECONDS : CLASSIC_SECONDS;
 }
 
-export function createInitialHoops(hoopCount = 4) {
-  const layout = getHoopLayout(hoopCount);
-  return layout.xs.map((baseX, index) => ({
-    index,
-    baseX,
-    baseY: HOOP_BASE_Y,
-    baseZ: HOOP_BASE_Z,
-    x: baseX,
-    y: HOOP_BASE_Y,
-    z: HOOP_BASE_Z,
+/**
+ * 2x2 layout (4 hoops) for Grades 3-6, 2+1 inverted triangle (3 hoops) for Grades 1-2.
+ * Compact x within [-1.06, +1.06] fits cleanly inside an upright commercial arcade cabinet.
+ */
+export function getHoopLayout(hoopCount = 4) {
+  if (hoopCount === 3) {
+    return [
+      {
+        index: 0,
+        row: 'top',
+        baseX: -1.04,
+        baseY: 4.06,
+        baseZ: -2.14,
+        rimRadius: 0.47,
+        boardWidth: 1.72,
+        boardHeight: 1.18,
+      },
+      {
+        index: 1,
+        row: 'top',
+        baseX: 1.04,
+        baseY: 4.06,
+        baseZ: -2.14,
+        rimRadius: 0.47,
+        boardWidth: 1.72,
+        boardHeight: 1.18,
+      },
+      {
+        index: 2,
+        row: 'bottom',
+        baseX: 0,
+        baseY: 2.30,
+        baseZ: -1.42,
+        rimRadius: 0.54,
+        boardWidth: 1.92,
+        boardHeight: 1.24,
+      },
+    ];
+  }
+
+  return [
+    {
+      index: 0,
+      row: 'top',
+      baseX: -1.04,
+      baseY: 4.08,
+      baseZ: -2.16,
+      rimRadius: 0.43,
+      boardWidth: 1.62,
+      boardHeight: 1.12,
+    },
+    {
+      index: 1,
+      row: 'top',
+      baseX: 1.04,
+      baseY: 4.08,
+      baseZ: -2.16,
+      rimRadius: 0.43,
+      boardWidth: 1.62,
+      boardHeight: 1.12,
+    },
+    {
+      index: 2,
+      row: 'bottom',
+      baseX: -1.04,
+      baseY: 2.30,
+      baseZ: -1.42,
+      rimRadius: 0.45,
+      boardWidth: 1.66,
+      boardHeight: 1.14,
+    },
+    {
+      index: 3,
+      row: 'bottom',
+      baseX: 1.04,
+      baseY: 2.30,
+      baseZ: -1.42,
+      rimRadius: 0.45,
+      boardWidth: 1.66,
+      boardHeight: 1.14,
+    },
+  ];
+}
+
+export function createInitialHoops(hoopCount = 4, goldBonusIndex = -1) {
+  return getHoopLayout(hoopCount).map((cfg) => ({
+    ...cfg,
+    x: cfg.baseX,
+    y: cfg.baseY,
+    z: cfg.baseZ,
     scale: 1,
-    rimRadius: layout.rimRadius,
-    boardWidth: layout.boardWidth,
-    boardHeight: layout.boardHeight,
-    slideAmp: layout.slideAmp,
+    isGoldBonus: cfg.index === goldBonusIndex,
     netSwayX: 0,
     netSwayZ: 0,
     netPop: 0,
@@ -61,38 +119,61 @@ export function createInitialHoops(hoopCount = 4) {
 }
 
 /**
- * Pure pose computation at any timestamp so aim preview & release collision stay deterministic.
+ * Stage pacing:
+ * - classic (45s): 45s..15s static; 15s..0s gentle horizontal sway
+ * - frenzy (60s): 60s..30s static; 30s..15s counter-sway; 15s..0s fast sway + size breathing + gold bonus hoop
  */
 export function computeHoopPoseAtTime(hoop, elapsedSec, timeLeft, variant = 'classic') {
-  if (variant !== 'frenzy' || timeLeft > 42) {
+  const goldScale = hoop.isGoldBonus ? 1.16 : 1.0;
+  const moveStart = 15; // Classic moves in final 15s (30s static)
+  const isFrenzy = variant === 'frenzy';
+
+  if ((!isFrenzy && timeLeft > moveStart) || (isFrenzy && timeLeft > 30)) {
     return {
       x: hoop.baseX,
       y: hoop.baseY,
       z: hoop.baseZ,
-      scale: 1,
-      rimRadius: hoop.rimRadius,
+      scale: goldScale,
     };
   }
 
-  const ramp = clamp((42 - timeLeft) / 8, 0, 1); // smooth activation over 8s
-  const isFever = timeLeft <= 15;
-  const speedMul = isFever ? 1.28 : 1.0;
+  const rowDir = hoop.row === 'top' ? 1 : -1;
 
-  // Synchronized horizontal sway prevents adjacent hoops from overlapping
-  const slideX = Math.sin(elapsedSec * 1.45 * speedMul) * hoop.slideAmp * ramp;
-  // Staggered depth creates near/far shooting variety (testing power arc)
-  const depthZ = Math.sin(elapsedSec * 1.05 * speedMul + hoop.index * 1.65) * 0.68 * ramp;
-  // Gentle vertical bob
-  const bobY = Math.cos(elapsedSec * 1.2 * speedMul + hoop.index * 1.1) * 0.10 * ramp;
-  // Size breathing (0.86x ~ 1.14x)
-  const scale = 1 + Math.sin(elapsedSec * 1.6 * speedMul + hoop.index * 2.1) * 0.14 * ramp;
+  if (!isFrenzy) {
+    // Classic final 15s: gentle left-right sway
+    const ramp = clamp((15 - timeLeft) / 3, 0, 1);
+    const slideX = Math.sin(elapsedSec * 1.65) * 0.22 * rowDir * ramp;
+    return {
+      x: hoop.baseX + slideX,
+      y: hoop.baseY,
+      z: hoop.baseZ,
+      scale: goldScale,
+    };
+  }
+
+  // Frenzy mode: 30s..15s mild counter-sway -> final 15s faster sway + size breathing
+  if (timeLeft > 15) {
+    const ramp = clamp((30 - timeLeft) / 3, 0, 1);
+    const slideX = Math.sin(elapsedSec * 1.75) * 0.25 * rowDir * ramp;
+    return {
+      x: hoop.baseX + slideX,
+      y: hoop.baseY,
+      z: hoop.baseZ,
+      scale: goldScale,
+    };
+  }
+
+  const frenzyRamp = clamp((15 - timeLeft) / 2.5, 0, 1);
+  const slideX = Math.sin(elapsedSec * 2.25) * 0.30 * rowDir * frenzyRamp;
+  const bobY = Math.cos(elapsedSec * 1.8 + hoop.index * 1.4) * 0.07 * frenzyRamp;
+  const breathe = 1 + Math.sin(elapsedSec * 2.4 + hoop.index * 1.7) * 0.13 * frenzyRamp;
+  const scale = clamp(breathe * goldScale, 0.86, 1.24);
 
   return {
     x: hoop.baseX + slideX,
     y: hoop.baseY + bobY,
-    z: hoop.baseZ + depthZ,
+    z: hoop.baseZ,
     scale,
-    rimRadius: hoop.rimRadius * scale,
   };
 }
 
@@ -111,33 +192,11 @@ export function updateHoopsMotion(hoops, elapsedSec, timeLeft, variant = 'classi
       }
     }
 
-    // Damped spring decay for net sway & vertical pop
-    const damp = Math.exp(-7.5 * dt);
+    const damp = Math.exp(-8.5 * dt);
     hoop.netSwayX *= damp;
     hoop.netSwayZ *= damp;
-    hoop.netPop *= Math.exp(-9.0 * dt);
+    hoop.netPop *= Math.exp(-10.0 * dt);
   }
-}
-
-/**
- * Smooth back-and-forth oscillation power in [0, 1].
- * Uses cosine easing so sweet spots feel crisp and predictable.
- */
-export function computePowerFromCharge(chargeElapsedSec, variant = 'classic', isFever = false) {
-  const halfCycle = variant === 'frenzy' ? (isFever ? 0.64 : 0.74) : 0.92;
-  const fullCycle = halfCycle * 2;
-  const phase = (Math.max(0, chargeElapsedSec) % fullCycle) / halfCycle; // [0, 2)
-  const linearTri = phase <= 1 ? phase : 2 - phase; // 0 -> 1 -> 0
-  // Smooth ease near endpoints while keeping crisp mid-bar traversal
-  return 0.5 - 0.5 * Math.cos(linearTri * Math.PI);
-}
-
-export function powerToTargetZ(power) {
-  return lerp(TARGET_Z_MIN, TARGET_Z_MAX, clamp(power, 0, 1));
-}
-
-export function targetZToPower(z) {
-  return clamp((z - TARGET_Z_MIN) / (TARGET_Z_MAX - TARGET_Z_MIN), 0, 1);
 }
 
 export function evalShotParabola(startPos, endPos, arcLift, u) {
@@ -149,85 +208,86 @@ export function evalShotParabola(startPos, endPos, arcLift, u) {
 }
 
 /**
- * Computes 3D aiming arc points + breathing landing reticle on rim plane + nearest hoop sweet band.
+ * Map a hand-trajectory upward flick to one of the 2x2 (or 2+1) hoops,
+ * compute trajectory precision, and return a 3D preview arc.
  */
-export function computeAimPreview({ handX, power, hoops = [] }) {
-  const safePower = clamp(power, 0, 1);
-  const startPos = { x: handX, y: HAND_Y + 0.36, z: HAND_Z - 0.25 };
-  const targetZ = powerToTargetZ(safePower);
-  const endPos = { x: handX, y: HOOP_BASE_Y, z: targetZ };
-  const arcLift = lerp(1.95, 3.45, safePower);
+export function resolveFlickGesture({
+  startNormX = 0.5,
+  startNormY = 0.8,
+  currNormX = 0.5,
+  currNormY = 0.5,
+  durationSec = 0.14,
+  hoops = [],
+}) {
+  const dy = startNormY - currNormY;
+  const dx = currNormX - startNormX;
+
+  if (dy < 0.028 || hoops.length === 0) {
+    return { ready: false, targetHoopIndex: -1, arcPoints: [] };
+  }
+
+  const velocity = dy / clamp(durationSec, 0.045, 0.65);
+  const projX = clamp(currNormX + dx * 0.42, 0.04, 0.96);
+  const liftScore = dy * 2.15 + clamp(velocity, 0, 3.4) * 0.14;
+  const isUpper = currNormY < 0.49 || liftScore >= 0.55;
+  const isRight = projX >= 0.5;
+
+  let targetHoopIndex = 0;
+  if (hoops.length === 3) {
+    if (isUpper) {
+      targetHoopIndex = isRight ? 1 : 0;
+    } else {
+      targetHoopIndex = 2;
+    }
+  } else {
+    if (isUpper) {
+      targetHoopIndex = isRight ? 1 : 0;
+    } else {
+      targetHoopIndex = isRight ? 3 : 2;
+    }
+  }
+
+  const targetHoop = hoops[targetHoopIndex] || hoops[0];
+
+  // Precision error controls Swish vs Bank-in vs Rim-out
+  // Natural smooth flicks fall generously inside [0, 0.85] -> high make rate!
+  const laneCenterX = hoops.length === 3 && !isUpper ? 0.5 : isRight ? 0.72 : 0.28;
+  const lateralErr = Math.abs(projX - laneCenterX) / 0.24;
+  const targetLift = isUpper ? 0.74 : 0.34;
+  const verticalErr = Math.abs(clamp(liftScore, 0.1, 1.2) - targetLift) / 0.46;
+  const precisionErr = clamp(lateralErr * 0.52 + verticalErr * 0.48, 0, 1.35);
+
+  // Origin inside player's trough near startNormX
+  const originX = clamp((startNormX - 0.5) * 3.1, -1.55, 1.55);
+  const startPos = { x: originX, y: BALL_TROUGH_Y + 0.18, z: BALL_TROUGH_Z - 0.1 };
+  const endPos = { x: targetHoop.x, y: targetHoop.y, z: targetHoop.z };
+  const arcLift = isUpper ? 1.85 : 1.55;
 
   const arcPoints = [];
-  const steps = 18;
+  const steps = 15;
   for (let i = 0; i <= steps; i += 1) {
-    const u = i / steps;
-    arcPoints.push(evalShotParabola(startPos, endPos, arcLift, u));
+    arcPoints.push(evalShotParabola(startPos, endPos, arcLift, i / steps));
   }
-
-  let bestHoop = null;
-  let bestDist = Infinity;
-  let nearestXDist = Infinity;
-  let nearestXHoop = null;
-
-  for (const h of hoops) {
-    const effectiveRimR = h.rimRadius * (h.scale || 1);
-    const dx = endPos.x - h.x;
-    const dz = endPos.z - h.z;
-    const d = Math.hypot(dx, dz);
-    if (d < bestDist) {
-      bestDist = d;
-      bestHoop = { hoop: h, effectiveRimR, dx, dz, dist: d };
-    }
-    const absDx = Math.abs(dx);
-    if (absDx < nearestXDist) {
-      nearestXDist = absDx;
-      nearestXHoop = { hoop: h, effectiveRimR };
-    }
-  }
-
-  let status = 'miss';
-  if (bestHoop) {
-    if (bestHoop.dist <= bestHoop.effectiveRimR * 0.64) {
-      status = 'swish';
-    } else if (bestHoop.dist <= bestHoop.effectiveRimR * 1.28) {
-      status = 'friendly';
-    }
-  }
-
-  const refHoop = nearestXHoop?.hoop || hoops[0] || { z: HOOP_BASE_Z, rimRadius: 0.48, scale: 1 };
-  const sweetCenterPower = targetZToPower(refHoop.z);
-  const refR = (refHoop.rimRadius || 0.48) * (refHoop.scale || 1);
-  const zSpan = Math.abs(TARGET_Z_MAX - TARGET_Z_MIN);
-  const swishHalfWidth = (refR * 0.64) / zSpan;
-  const friendlyHalfWidth = (refR * 1.28) / zSpan;
 
   return {
+    ready: true,
+    targetHoopIndex,
+    precisionErr,
+    startPos,
     arcPoints,
-    reticle: {
-      x: endPos.x,
-      y: refHoop.y || HOOP_BASE_Y,
-      z: endPos.z,
-      status, // 'swish' | 'friendly' | 'miss'
-      targetHoopIndex: bestHoop && bestHoop.dist <= bestHoop.effectiveRimR * 1.5 ? bestHoop.hoop.index : -1,
-    },
-    sweetBand: {
-      center: sweetCenterPower,
-      swishHalfWidth,
-      friendlyHalfWidth,
-    },
   };
 }
 
 /**
- * Create a newly launched basketball with deterministic guided physics so bounces never exceed 0.22s.
+ * Create a fast-flying multi-ball shot locked onto its launch question & target hoop.
  */
-export function createShotBall({
+export function createFlickShotBall({
   id,
   shooterIndex = 0,
   questionId,
-  handX,
-  power,
+  targetWasCorrectAtLaunch,
+  isGoldBonusHoop = false,
+  gesture,
   hoops,
   elapsedSec,
   timeLeft,
@@ -235,82 +295,74 @@ export function createShotBall({
   isFireball = false,
   isMoneyBall = false,
 }) {
-  const safePower = clamp(power, 0, 1);
-  const startPos = { x: handX, y: HAND_Y + 0.36, z: HAND_Z - 0.25 };
-  const targetZ = powerToTargetZ(safePower);
-  const endPos = { x: handX, y: HOOP_BASE_Y, z: targetZ };
-  const arcLift = lerp(1.95, 3.45, safePower);
+  const hoopIdx = gesture.targetHoopIndex;
+  const targetHoop = hoops[hoopIdx] || hoops[0];
+  const err = gesture.precisionErr ?? 0.35;
 
-  // Evaluate against predicted mid-arrival hoop pose so releasing when reticle is green feels fair
-  const checkTime = elapsedSec + SHOT_FLIGHT_SEC * 0.45;
-  const checkTimeLeft = Math.max(0, timeLeft - SHOT_FLIGHT_SEC * 0.45);
-
-  let matched = null;
-  let minDist = Infinity;
-
-  for (const h of hoops) {
-    const pose = computeHoopPoseAtTime(h, checkTime, checkTimeLeft, variant);
-    const dist = Math.hypot(endPos.x - pose.x, endPos.z - pose.z);
-    if (dist < minDist) {
-      minDist = dist;
-      matched = { hoop: h, pose, dist };
-    }
+  // Generous arcade hit window: <= 0.54 swish, <= 0.94 quick guided bank-in, > 0.94 rim out
+  let outcome = 'swish';
+  if (err > 0.94) {
+    outcome = 'rim_out';
+  } else if (err > 0.54) {
+    outcome = 'bank_in';
   }
 
-  let outcome = 'airball';
+  const flightDuration = outcome === 'swish' ? SHOT_FLIGHT_SWISH_SEC : SHOT_FLIGHT_BANK_SEC;
+  const arrivalPose = computeHoopPoseAtTime(
+    targetHoop,
+    elapsedSec + flightDuration * 0.55,
+    Math.max(0, timeLeft - flightDuration * 0.55),
+    variant
+  );
+
+  const startPos = { ...gesture.startPos };
+  const arcLift = targetHoop.row === 'top' ? 1.88 : 1.54;
+  let endPos = { x: arrivalPose.x, y: arrivalPose.y, z: arrivalPose.z };
   let bounceDuration = 0;
   let bounceMid = null;
-  let targetHoopIndex = -1;
   let hitBackboard = false;
 
-  if (matched) {
-    const { hoop, pose, dist } = matched;
-    const r = pose.rimRadius;
-    if (dist <= r * 0.64) {
-      outcome = 'swish';
-      targetHoopIndex = hoop.index;
-      // Gently center entry into the exact rim center for crisp visual swish
-      endPos.x = lerp(endPos.x, pose.x, 0.55);
-      endPos.z = lerp(endPos.z, pose.z, 0.55);
-      endPos.y = pose.y;
-    } else if (dist <= r * 1.28) {
-      outcome = 'bank_in';
-      targetHoopIndex = hoop.index;
-      // Guided quick 1-2 hop into rim center, total bounce capped at 0.18s..0.22s
-      hitBackboard = endPos.z < pose.z - r * 0.42;
-      bounceDuration = hitBackboard ? 0.18 : 0.22;
-      const bounceApexY = pose.y + (hitBackboard ? 0.34 : 0.42);
-      bounceMid = {
-        x: (endPos.x + pose.x) * 0.5,
-        y: bounceApexY,
-        z: (endPos.z + pose.z) * 0.5,
-      };
-      endPos.y = pose.y + (hitBackboard ? 0.24 : 0.08);
-    } else if (dist <= r * 1.80) {
-      outcome = 'rim_out';
-      targetHoopIndex = hoop.index;
-      bounceDuration = 0.22;
-      const dx = endPos.x - pose.x;
-      const dz = endPos.z - pose.z;
-      const norm = Math.hypot(dx, dz) || 1;
-      bounceMid = {
-        x: endPos.x + (dx / norm) * 0.65,
-        y: pose.y + 0.55,
-        z: endPos.z + (dz / norm) * 0.85,
-      };
-      endPos.y = pose.y + 0.05;
-    }
+  if (outcome === 'bank_in') {
+    hitBackboard = true;
+    bounceDuration = 0.17;
+    const offX = (startPos.x >= arrivalPose.x ? 1 : -1) * 0.18;
+    endPos = {
+      x: arrivalPose.x + offX,
+      y: arrivalPose.y + 0.24,
+      z: arrivalPose.z - 0.34,
+    };
+    bounceMid = {
+      x: arrivalPose.x + offX * 0.45,
+      y: arrivalPose.y + 0.36,
+      z: arrivalPose.z - 0.12,
+    };
+  } else if (outcome === 'rim_out') {
+    bounceDuration = 0.20;
+    const offX = (startPos.x >= arrivalPose.x ? 1 : -1) * (targetHoop.rimRadius * 0.95);
+    endPos = {
+      x: arrivalPose.x + offX,
+      y: arrivalPose.y + 0.06,
+      z: arrivalPose.z + 0.32,
+    };
+    bounceMid = {
+      x: arrivalPose.x + offX * 1.45,
+      y: arrivalPose.y + 0.52,
+      z: arrivalPose.z + 0.85,
+    };
   }
 
   return {
     id,
     shooterIndex,
     questionId,
+    targetHoopIndex: hoopIdx,
+    targetWasCorrectAtLaunch: Boolean(targetWasCorrectAtLaunch),
+    isGoldBonusHoop: Boolean(isGoldBonusHoop),
     startPos,
     endPos,
     arcLift,
-    outcome, // 'swish' | 'bank_in' | 'rim_out' | 'airball'
-    targetHoopIndex,
+    flightDuration,
+    outcome,
     hitBackboard,
     bounceDuration,
     bounceMid,
@@ -321,7 +373,7 @@ export function createShotBall({
     pos: { ...startPos },
     rotX: 0,
     rotZ: 0,
-    spinSpeed: lerp(-10, -14, safePower),
+    spinSpeed: -14,
     vx: 0,
     vy: 0,
     vz: 0,
@@ -330,9 +382,6 @@ export function createShotBall({
   };
 }
 
-/**
- * Step a flying/returning basketball and emit discrete gameplay events.
- */
 export function stepShotBall(ball, hoops, dt) {
   const events = [];
   if (ball.phase === 'done') return events;
@@ -344,7 +393,8 @@ export function stepShotBall(ball, hoops, dt) {
   const targetHoop = ball.targetHoopIndex >= 0 ? hoops[ball.targetHoopIndex] : null;
 
   if (ball.phase === 'flight') {
-    const u = clamp(ball.phaseTime / SHOT_FLIGHT_SEC, 0, 1);
+    const dur = ball.flightDuration || SHOT_FLIGHT_SWISH_SEC;
+    const u = clamp(ball.phaseTime / dur, 0, 1);
     const p = evalShotParabola(ball.startPos, ball.endPos, ball.arcLift, u);
     ball.pos.x = p.x;
     ball.pos.y = p.y;
@@ -364,35 +414,17 @@ export function stepShotBall(ball, hoops, dt) {
           isSwish: true,
           hoopIndex: ball.targetHoopIndex,
           questionId: ball.questionId,
+          targetWasCorrectAtLaunch: ball.targetWasCorrectAtLaunch,
+          isGoldBonusHoop: ball.isGoldBonusHoop,
+          isMoneyBall: ball.isMoneyBall,
           ballId: ball.id,
         });
-      } else if (ball.outcome === 'bank_in') {
+      } else {
         ball.phase = 'bounce';
         ball.phaseTime = 0;
         events.push({
           type: ball.hitBackboard ? 'bank_tap' : 'rim_tap',
           hoopIndex: ball.targetHoopIndex,
-          ballId: ball.id,
-        });
-      } else if (ball.outcome === 'rim_out') {
-        ball.phase = 'bounce';
-        ball.phaseTime = 0;
-        events.push({
-          type: 'rim_tap',
-          hoopIndex: ball.targetHoopIndex,
-          ballId: ball.id,
-        });
-      } else {
-        // Airball falls past rim down onto the return ramp
-        ball.phase = 'ramp_return';
-        ball.phaseTime = 0;
-        ball.resolved = true;
-        ball.vx = (ball.pos.x - 0) * 0.2;
-        ball.vy = -4.2;
-        ball.vz = 1.4;
-        events.push({
-          type: 'missed',
-          questionId: ball.questionId,
           ballId: ball.id,
         });
       }
@@ -401,51 +433,50 @@ export function stepShotBall(ball, hoops, dt) {
   }
 
   if (ball.phase === 'bounce') {
-    const dur = Math.max(0.12, ball.bounceDuration || 0.2);
+    const dur = Math.max(0.12, ball.bounceDuration || 0.17);
     const u = clamp(ball.phaseTime / dur, 0, 1);
+    const p0 = ball.endPos;
+    const mid = ball.bounceMid || p0;
 
     if (ball.outcome === 'bank_in' && targetHoop) {
-      // Guided quick 1-2 hop straight to live hoop center
-      const p0 = ball.endPos;
       const p2 = { x: targetHoop.x, y: targetHoop.y, z: targetHoop.z };
-      const mid = ball.bounceMid || { x: (p0.x + p2.x) * 0.5, y: p2.y + 0.36, z: (p0.z + p2.z) * 0.5 };
-      const oneMinus = 1 - u;
-      ball.pos.x = oneMinus * oneMinus * p0.x + 2 * oneMinus * u * mid.x + u * u * p2.x;
-      ball.pos.y = oneMinus * oneMinus * p0.y + 2 * oneMinus * u * mid.y + u * u * p2.y;
-      ball.pos.z = oneMinus * oneMinus * p0.z + 2 * oneMinus * u * mid.z + u * u * p2.z;
+      const omt = 1 - u;
+      ball.pos.x = omt * omt * p0.x + 2 * omt * u * mid.x + u * u * p2.x;
+      ball.pos.y = omt * omt * p0.y + 2 * omt * u * mid.y + u * u * p2.y;
+      ball.pos.z = omt * omt * p0.z + 2 * omt * u * mid.z + u * u * p2.z;
 
       if (u >= 1) {
         ball.phase = 'net_drop';
         ball.phaseTime = 0;
         ball.resolved = true;
         targetHoop.netPop = 0.85;
-        targetHoop.netSwayX = (p0.x - p2.x) * 0.6;
-        targetHoop.netSwayZ = (p0.z - p2.z) * 0.5;
+        targetHoop.netSwayX = (p0.x - p2.x) * 0.5;
+        targetHoop.netSwayZ = -0.25;
         events.push({
           type: 'scored',
           isSwish: false,
           hoopIndex: ball.targetHoopIndex,
           questionId: ball.questionId,
+          targetWasCorrectAtLaunch: ball.targetWasCorrectAtLaunch,
+          isGoldBonusHoop: ball.isGoldBonusHoop,
+          isMoneyBall: ball.isMoneyBall,
           ballId: ball.id,
         });
       }
     } else {
-      // Rim out: crisp outward bounce onto ramp
-      const p0 = ball.endPos;
-      const mid = ball.bounceMid || { x: p0.x, y: p0.y + 0.45, z: p0.z + 0.8 };
-      const p2 = { x: mid.x + (mid.x - p0.x) * 0.6, y: 1.55, z: mid.z + 0.9 };
-      const oneMinus = 1 - u;
-      ball.pos.x = oneMinus * oneMinus * p0.x + 2 * oneMinus * u * mid.x + u * u * p2.x;
-      ball.pos.y = oneMinus * oneMinus * p0.y + 2 * oneMinus * u * mid.y + u * u * p2.y;
-      ball.pos.z = oneMinus * oneMinus * p0.z + 2 * oneMinus * u * mid.z + u * u * p2.z;
+      const p2 = { x: mid.x + (mid.x - p0.x) * 0.45, y: 1.55, z: mid.z + 0.75 };
+      const omt = 1 - u;
+      ball.pos.x = omt * omt * p0.x + 2 * omt * u * mid.x + u * u * p2.x;
+      ball.pos.y = omt * omt * p0.y + 2 * omt * u * mid.y + u * u * p2.y;
+      ball.pos.z = omt * omt * p0.z + 2 * omt * u * mid.z + u * u * p2.z;
 
       if (u >= 1) {
         ball.phase = 'ramp_return';
         ball.phaseTime = 0;
         ball.resolved = true;
-        ball.vx = (mid.x - p0.x) * 1.4;
-        ball.vy = -3.8;
-        ball.vz = 2.6;
+        ball.vx = (mid.x - p0.x) * 1.1;
+        ball.vy = -3.6;
+        ball.vz = 2.8;
         events.push({
           type: 'missed',
           questionId: ball.questionId,
@@ -457,45 +488,69 @@ export function stepShotBall(ball, hoops, dt) {
   }
 
   if (ball.phase === 'net_drop') {
-    const dropDur = 0.18;
+    const dropDur = 0.16;
     const u = clamp(ball.phaseTime / dropDur, 0, 1);
-    const hoopY = targetHoop ? targetHoop.y : HOOP_BASE_Y;
     const hoopX = targetHoop ? targetHoop.x : ball.pos.x;
+    const hoopY = targetHoop ? targetHoop.y : 2.3;
     const hoopZ = targetHoop ? targetHoop.z : ball.pos.z;
     ball.pos.x = lerp(ball.pos.x, hoopX, 0.35);
     ball.pos.z = lerp(ball.pos.z, hoopZ, 0.35);
-    ball.pos.y = lerp(hoopY, 1.35, u * u);
+    ball.pos.y = lerp(hoopY, 1.38, u * u);
 
     if (u >= 1) {
       ball.phase = 'ramp_return';
       ball.phaseTime = 0;
-      ball.vx = 0;
-      ball.vy = 0;
-      ball.vz = 4.2;
+      ball.vx = -ball.pos.x * 0.25;
+      ball.vy = -1.2;
+      ball.vz = 4.6;
     }
     return events;
   }
 
   if (ball.phase === 'ramp_return') {
     ball.vy -= 14.0 * dt;
-    ball.pos.x = clamp(ball.pos.x + ball.vx * dt, -3.5, 3.5);
+    ball.pos.x = clamp(ball.pos.x + ball.vx * dt, -1.95, 1.95);
     ball.pos.y += ball.vy * dt;
     ball.pos.z += ball.vz * dt;
 
-    // Sloped arcade ball return floor surface + BALL_RADIUS
-    const rampY = lerp(1.13, 0.47, clamp((ball.pos.z - (-2.4)) / 7.0, 0, 1)) + BALL_RADIUS;
+    // Sloped ramp deck inside upright cabinet: z=-2.5 -> y=1.38+R, z=3.6 -> y=0.52+R
+    const rampY = lerp(1.38, 0.52, clamp((ball.pos.z - (-2.5)) / 6.1, 0, 1)) + BALL_RADIUS;
     if (ball.pos.y < rampY) {
       ball.pos.y = rampY;
-      ball.vy = Math.abs(ball.vy) > 1.8 ? Math.abs(ball.vy) * 0.25 : 0;
-      ball.vz = Math.max(ball.vz, 5.2);
-      ball.spinSpeed = 12;
+      ball.vy = Math.abs(ball.vy) > 1.8 ? Math.abs(ball.vy) * 0.22 : 0;
+      ball.vz = Math.max(ball.vz, 5.4);
+      ball.spinSpeed = 13;
     }
 
-    if (ball.pos.z >= HAND_Z + 1.4 || ball.phaseTime > 1.2) {
+    if (ball.pos.z >= BALL_TROUGH_Z + 0.55 || ball.phaseTime > 1.1) {
       ball.phase = 'done';
     }
     return events;
   }
 
   return events;
+}
+
+/**
+ * Steep combo bonus ladder so reading & hitting consecutive correct hoops
+ * scores 6x+ higher than blind rapid-fire flicking.
+ */
+export function computeArcadePoints({
+  streak = 1,
+  isSwish = false,
+  isGoldBonusHoop = false,
+  isMoneyBall = false,
+  isBuzzerBeater = false,
+}) {
+  let base = 20;
+  if (streak === 2) base = 40;
+  else if (streak === 3) base = 80;
+  else if (streak === 4) base = 120;
+  else if (streak === 5) base = 180;
+  else if (streak >= 6) base = 250 + (streak - 6) * 30;
+
+  const swishBonus = isSwish ? 50 : 0;
+  const goldBonus = isGoldBonusHoop ? 120 : 0;
+  const subtotal = (base + swishBonus + goldBonus) * (isMoneyBall ? 2 : 1);
+  return subtotal + (isBuzzerBeater ? 100 : 0);
 }

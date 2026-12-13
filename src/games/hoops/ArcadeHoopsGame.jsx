@@ -4,13 +4,14 @@ import {
   ArrowLeft,
   RotateCcw,
   Volume2,
+  VolumeX,
   Sun,
   Moon,
   Flame,
   Trophy,
   Sparkles,
   Globe,
-  Target,
+  Coins,
 } from 'lucide-react';
 import { useStudent } from '../../context/StudentContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -20,21 +21,33 @@ import { GamePreloader } from '../../components/ui/GamePreloader';
 import { HonorSubmissionCard } from '../../components/HonorSubmissionCard';
 import { HoopsCanvas3D } from './HoopsCanvas3D';
 import { buildHoopsQuestion, resolveHoopsScope } from './hoopsQuestionEngine';
+import { createHoopsAudioController } from './hoopsAudioEngine';
 import {
-  AUTO_RELOAD_SEC,
-  HAND_X_LIMIT,
+  BALL_TROUGH_Y,
+  BALL_TROUGH_Z,
+  FLICK_COOLDOWN_SEC,
+  computeArcadePoints,
+  createFlickShotBall,
   createInitialHoops,
-  createShotBall,
+  getMatchDuration,
+  resolveFlickGesture,
 } from './hoopsPhysics';
 
-const MATCH_SECONDS = 60;
 const HOOPS_ASSETS = [
   '/assets/hoops/arena_bg_day.webp',
-  '/assets/hoops/arena_bg_night.webp',
+  '/assets/hoops/arcade_hall_night.webp',
+  '/assets/hoops/cabinet_lcd_bg.webp',
+  '/assets/hoops/cabinet_chassis_decal.webp',
+  '/assets/hoops/cabinet_ramp_deck.webp',
   '/assets/hoops/hoops_spotlight.webp',
 ];
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+const computeNextBonusPreview = (combo) => {
+  const nextStreak = combo + 1;
+  return computeArcadePoints({ streak: nextStreak, isSwish: false });
+};
 
 export const ArcadeHoopsGame = ({
   words = [],
@@ -62,16 +75,15 @@ export const ArcadeHoopsGame = ({
     initialVariant === 'frenzy' ? 'frenzy' : 'classic'
   );
   const [isPreloading, setIsPreloading] = useState(true);
-  const [gameState, setGameState] = useState('playing'); // 'playing' | 'buzzer_wait' | 'gameover'
-  const [timeLeft, setTimeLeft] = useState(MATCH_SECONDS);
+  const [gameState, setGameState] = useState('idle'); // 'idle' | 'playing' | 'buzzer_wait' | 'gameover'
+  const [timeLeft, setTimeLeft] = useState(() => getMatchDuration(initialVariant));
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [shotsTaken, setShotsTaken] = useState(0);
   const [shotsMade, setShotsMade] = useState(0);
   const [swishCount, setSwishCount] = useState(0);
-  const [isChargingUi, setIsChargingUi] = useState(false);
-  const [isCancelHover, setIsCancelHover] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => Boolean(soundEngine.isMuted));
   const [bannerMsg, setBannerMsg] = useState(null); // { text, tone }
 
   const [question, setQuestion] = useState(() =>
@@ -85,7 +97,7 @@ export const ArcadeHoopsGame = ({
     })
   );
 
-  // Authoritative gameplay refs (prevents side effects inside setState updaters)
+  // Authoritative refs (zero side effects inside setState updaters)
   const scoreRef = useRef(0);
   const comboRef = useRef(0);
   const maxComboRef = useRef(0);
@@ -94,57 +106,63 @@ export const ArcadeHoopsGame = ({
   const swishCountRef = useRef(0);
   const questionIndexRef = useRef(0);
   const questionRef = useRef(question);
-  const timeLeftRef = useRef(MATCH_SECONDS);
-  const gameStateRef = useRef('playing');
+  const timeLeftRef = useRef(getMatchDuration(initialVariant));
+  const gameStateRef = useRef('idle');
   const isPreloadingRef = useRef(true);
   const variantRef = useRef(variant);
+
   const bannerTimerRef = useRef(null);
   const nextQTimerRef = useRef(null);
   const buzzerTimerRef = useRef(null);
   const questionLockedRef = useRef(false);
   const ballIdCounterRef = useRef(1);
-  const keysHeldRef = useRef({ left: false, right: false });
-  const activePointerIdRef = useRef(null);
+  const lastFlickAtRef = useRef(0);
+  const activeFlicksRef = useRef(new Map());
   const playfieldRef = useRef(null);
-  const cancelStripRef = useRef(null);
+  const audioCtrlRef = useRef(null);
 
-  const hudRefs = useRef({
-    fillEl: null,
-    needleEl: null,
-    swishZoneEl: null,
-    friendlyZoneEl: null,
-    statusBadgeEl: null,
-  });
-
-  // Shared 60fps simulation ref consumed by HoopsCanvas3D
   const simRef = useRef({
-    handX: 0,
-    isCharging: false,
-    chargeElapsed: 0,
-    power: 0.5,
-    reloadTimer: 0,
-    followThroughTimer: 0,
     elapsedSec: 0,
-    timeLeft: MATCH_SECONDS,
-    variant: variantRef.current,
-    gameState: 'playing',
-    isPreloading: true,
+    timeLeft: getMatchDuration(initialVariant),
+    score: 0,
+    nextBonus: 20,
     combo: 0,
-    hoops: createInitialHoops(question.hoopCount),
+    variant: variantRef.current,
+    gameState: 'idle',
+    isPreloading: true,
+    hoops: createInitialHoops(question.hoopCount, -1),
     balls: [],
-    lastReticleStatus: 'miss',
-    lastTargetHoopIndex: -1,
+    chaseWaves: [],
+    isDragging: false,
+    grabbedPos: null,
+    flickPreview: null,
   });
 
   questionRef.current = question;
   variantRef.current = variant;
   simRef.current.variant = variant;
   simRef.current.timeLeft = timeLeft;
+  simRef.current.score = score;
+  simRef.current.combo = combo;
+  simRef.current.nextBonus = computeNextBonusPreview(combo);
   simRef.current.gameState = gameState;
   simRef.current.isPreloading = isPreloading;
-  simRef.current.combo = combo;
 
-  const showBanner = useCallback((text, tone = 'gold', durationMs = 1100) => {
+  // Initialize & dispose BGM/Beat Analyzer controller
+  useEffect(() => {
+    const ctrl = createHoopsAudioController();
+    audioCtrlRef.current = ctrl;
+    const duckTimer = setInterval(() => {
+      ctrl.updateDucking(soundEngine.isMuted);
+    }, 150);
+    return () => {
+      clearInterval(duckTimer);
+      ctrl.dispose();
+      audioCtrlRef.current = null;
+    };
+  }, []);
+
+  const showBanner = useCallback((text, tone = 'gold', durationMs = 950) => {
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     setBannerMsg({ text, tone });
     bannerTimerRef.current = setTimeout(() => {
@@ -157,8 +175,15 @@ export const ArcadeHoopsGame = ({
     soundEngine.speak(qObj.audioText);
   }, []);
 
+  // Pick a shimmering Gold Bonus Hoop (+120) 40% of the time during Frenzy final 15s (always on the correct answer!)
+  const resolveGoldBonusIndex = useCallback((qObj) => {
+    if (variantRef.current !== 'frenzy' || timeLeftRef.current > 15) return -1;
+    if (Math.random() > 0.40) return -1;
+    return qObj?.options?.findIndex((o) => o.isCorrect) ?? -1;
+  }, []);
+
   const advanceQuestion = useCallback(
-    (delayMs = 420) => {
+    (delayMs = 180) => {
       if (nextQTimerRef.current) clearTimeout(nextQTimerRef.current);
       nextQTimerRef.current = setTimeout(() => {
         if (gameStateRef.current !== 'playing') return;
@@ -175,13 +200,14 @@ export const ArcadeHoopsGame = ({
         questionLockedRef.current = false;
         setQuestion(nextQ);
 
-        // Rebuild hoops only if hoopCount changed (3 vs 4), otherwise preserve smooth motion
+        const goldIdx = resolveGoldBonusIndex(nextQ);
         if (simRef.current.hoops.length !== nextQ.hoopCount) {
-          simRef.current.hoops = createInitialHoops(nextQ.hoopCount);
+          simRef.current.hoops = createInitialHoops(nextQ.hoopCount, goldIdx);
         } else {
-          simRef.current.hoops.forEach((h) => {
+          simRef.current.hoops.forEach((h, idx) => {
             h.flashState = null;
             h.flashTimer = 0;
+            h.isGoldBonus = idx === goldIdx;
           });
         }
 
@@ -190,18 +216,16 @@ export const ArcadeHoopsGame = ({
             if (gameStateRef.current === 'playing' && questionRef.current?.id === nextQ.id) {
               speakPrompt(nextQ);
             }
-          }, 120);
+          }, 90);
         }
       }, delayMs);
     },
-    [words, settings, qualifyingBook, currentStudent?.grade, speakPrompt]
+    [words, settings, qualifyingBook, currentStudent?.grade, resolveGoldBonusIndex, speakPrompt]
   );
 
-  // Sync first question & 3/4 hoop count when URL scope or async DB words finish loading before first shot
+  // Sync first question & 2x2 / 2+1 hoop count if URL scope or DB words finish loading while idle
   useEffect(() => {
-    if (shotsTakenRef.current > 0 || questionIndexRef.current > 0 || gameStateRef.current !== 'playing') {
-      return;
-    }
+    if (gameStateRef.current !== 'idle' || shotsTakenRef.current > 0) return;
     const syncedQ = buildHoopsQuestion({
       words,
       settings,
@@ -213,7 +237,7 @@ export const ArcadeHoopsGame = ({
     questionRef.current = syncedQ;
     setQuestion(syncedQ);
     if (simRef.current.hoops.length !== syncedQ.hoopCount) {
-      simRef.current.hoops = createInitialHoops(syncedQ.hoopCount);
+      simRef.current.hoops = createInitialHoops(syncedQ.hoopCount, -1);
     }
   }, [scope, words, settings, qualifyingBook, currentStudent?.grade]);
 
@@ -223,16 +247,6 @@ export const ArcadeHoopsGame = ({
     setIsPreloading(false);
   }, []);
 
-  // Speak initial question once preloader finishes
-  useEffect(() => {
-    if (!isPreloading && gameState === 'playing' && questionRef.current?.autoSpeak) {
-      const t = setTimeout(() => speakPrompt(questionRef.current), 180);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-  }, [isPreloading, gameState, speakPrompt]);
-
-  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
@@ -245,22 +259,24 @@ export const ArcadeHoopsGame = ({
     if (gameStateRef.current === 'gameover') return;
     gameStateRef.current = 'gameover';
     simRef.current.gameState = 'gameover';
-    simRef.current.isCharging = false;
-    setIsChargingUi(false);
-    setIsCancelHover(false);
+    simRef.current.isDragging = false;
+    simRef.current.flickPreview = null;
+    activeFlicksRef.current.clear();
+    audioCtrlRef.current?.stop();
     setGameState('gameover');
 
-    if (scoreRef.current >= 250) {
+    soundEngine.hoopGateClack();
+    if (scoreRef.current >= 200) {
       soundEngine.win();
       try {
-        confetti({ particleCount: 55, spread: 75, origin: { y: 0.55 } });
+        confetti({ particleCount: 60, spread: 80, origin: { y: 0.55 } });
       } catch {}
     } else {
       soundEngine.hoopBuzzer();
     }
   }, []);
 
-  // Countdown timer
+  // Countdown shot clock
   useEffect(() => {
     if (isPreloading || gameState !== 'playing') return undefined;
     const timer = setInterval(() => {
@@ -268,6 +284,15 @@ export const ArcadeHoopsGame = ({
       timeLeftRef.current = next;
       simRef.current.timeLeft = next;
       setTimeLeft(next);
+
+      if (next === 15) {
+        audioCtrlRef.current?.setSprintRate(true);
+        showBanner(
+          isEn ? 'FINAL 15s! MONEY BALL 2X!' : '最後 15 秒！黃金彩球 2 倍分！',
+          'gold',
+          1300
+        );
+      }
 
       if (next > 0 && next <= 10) {
         soundEngine.countdownTensionTick(next);
@@ -281,306 +306,177 @@ export const ArcadeHoopsGame = ({
         if (hasLiveShot) {
           gameStateRef.current = 'buzzer_wait';
           simRef.current.gameState = 'buzzer_wait';
-          simRef.current.isCharging = false;
-          setIsChargingUi(false);
+          simRef.current.isDragging = false;
+          simRef.current.flickPreview = null;
           setGameState('buzzer_wait');
+          soundEngine.hoopGateClack();
           buzzerTimerRef.current = setTimeout(() => {
             finishGame();
-          }, 850);
+          }, 780);
         } else {
           finishGame();
         }
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [isPreloading, gameState, finishGame]);
+  }, [isPreloading, gameState, finishGame, isEn, showBanner]);
 
-  // Handle ball impact / scoring events from 3D physics
+  // Handle in-flight & active ball scoring with anti-spam combo logic
   const handleShotEvent = useCallback(
     (ev) => {
       if (ev.type === 'rim_tap' || ev.type === 'bank_tap') {
         soundEngine.hoopRimClang();
         return;
       }
-
       if (ev.type === 'missed') {
+        // Missed rim shots never deduct score or break combo
         return;
       }
+      if (ev.type !== 'scored') return;
 
-      if (ev.type === 'scored') {
-        const curQ = questionRef.current;
-        if (!curQ || ev.questionId !== curQ.id || questionLockedRef.current) {
-          return;
-        }
-        questionLockedRef.current = true;
-        const opt = curQ.options[ev.hoopIndex];
-        const isCorrect = Boolean(opt?.isCorrect);
-        const hoop = simRef.current.hoops[ev.hoopIndex];
+      const curQ = questionRef.current;
+      const hoop = simRef.current.hoops[ev.hoopIndex];
 
-        if (isCorrect) {
-          const nextCombo = comboRef.current + 1;
-          comboRef.current = nextCombo;
-          simRef.current.combo = nextCombo;
-          setCombo(nextCombo);
-
-          if (nextCombo > maxComboRef.current) {
-            maxComboRef.current = nextCombo;
-            setMaxCombo(nextCombo);
-          }
-
+      // ── Case B: In-flight ball from a previous question that just transitioned ──
+      if (!curQ || ev.questionId !== curQ.id || questionLockedRef.current) {
+        if (ev.targetWasCorrectAtLaunch) {
+          // Fair follow-up ball that was genuinely aimed at the previous correct hoop!
+          const followPts = 10;
+          scoreRef.current += followPts;
+          setScore(scoreRef.current);
           shotsMadeRef.current += 1;
           setShotsMade(shotsMadeRef.current);
-
-          if (ev.isSwish) {
-            swishCountRef.current += 1;
-            setSwishCount(swishCountRef.current);
-          }
-
-          const basePts = ev.isSwish ? 150 : 100;
-          const comboMul = nextCombo >= 5 ? 1.5 : nextCombo >= 3 ? 1.2 : 1.0;
-          const isMoney = timeLeftRef.current <= 15;
-          const moneyMul = isMoney ? 2 : 1;
-          const isBuzzerBeater = gameStateRef.current === 'buzzer_wait';
-          const earned = Math.round(basePts * comboMul * moneyMul) + (isBuzzerBeater ? 100 : 0);
-
-          scoreRef.current += earned;
-          setScore(scoreRef.current);
-
-          if (hoop) {
-            hoop.flashState = 'correct';
-            hoop.flashTimer = 0.55;
-          }
-
-          if (ev.isSwish) {
-            soundEngine.hoopSwish(nextCombo);
-          } else {
-            soundEngine.hoopBankIn();
-          }
-
-          if (curQ.audioText && !soundEngine.isMuted) {
-            setTimeout(() => soundEngine.speak(curQ.audioText), 130);
-          }
-
-          const tag = isBuzzerBeater
-            ? isEn
-              ? `BUZZER BEATER! +${earned}`
-              : `壓哨絕殺！+${earned}`
-            : ev.isSwish
-            ? isEn
-              ? `SWISH! +${earned}`
-              : `空心刷網！+${earned}`
-            : `+${earned}`;
-          showBanner(tag, ev.isSwish ? 'swish' : 'gold', 950);
-
-          if (isBuzzerBeater) {
-            if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
-            setTimeout(() => finishGame(), 480);
-          } else {
-            advanceQuestion(420);
-          }
+          simRef.current.chaseWaves.push({ progress: 0, laps: 1, color: 'emerald' });
+          soundEngine.hoopBankIn();
+          showBanner(isEn ? 'Follow-up +10!' : '追擊進框 +10！', 'gold', 700);
         } else {
-          // Wrong backboard scored
+          // Stray blind-flick ball aimed at a wrong hoop still breaks combo!
           comboRef.current = 0;
           simRef.current.combo = 0;
           setCombo(0);
           soundEngine.hoopBuzzer();
-
           if (hoop) {
             hoop.flashState = 'wrong';
-            hoop.flashTimer = 0.72;
+            hoop.flashTimer = 0.45;
           }
-          const correctIdx = curQ.options.findIndex((o) => o.isCorrect);
-          if (correctIdx >= 0 && simRef.current.hoops[correctIdx]) {
-            simRef.current.hoops[correctIdx].flashState = 'reveal';
-            simRef.current.hoops[correctIdx].flashTimer = 0.72;
-          }
+          showBanner(isEn ? 'Stray Miss! Combo Reset' : '盲甩中錯框！連擊歸零', 'wrong', 850);
+        }
+        return;
+      }
 
-          showBanner(
-            isEn ? `Oops! Answer: ${curQ.answerLabel}` : `投錯框囉！正解：${curQ.answerLabel}`,
-            'wrong',
-            900
-          );
+      // ── Case A: Matches active question ──
+      const opt = curQ.options[ev.hoopIndex];
+      const isCorrect = Boolean(opt?.isCorrect);
 
-          if (gameStateRef.current === 'buzzer_wait') {
-            if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
-            setTimeout(() => finishGame(), 450);
-          } else {
-            advanceQuestion(740);
-          }
+      if (isCorrect) {
+        questionLockedRef.current = true;
+        const nextCombo = comboRef.current + 1;
+        comboRef.current = nextCombo;
+        simRef.current.combo = nextCombo;
+        setCombo(nextCombo);
+
+        if (nextCombo > maxComboRef.current) {
+          maxComboRef.current = nextCombo;
+          setMaxCombo(nextCombo);
+        }
+
+        shotsMadeRef.current += 1;
+        setShotsMade(shotsMadeRef.current);
+        if (ev.isSwish) {
+          swishCountRef.current += 1;
+          setSwishCount(swishCountRef.current);
+        }
+
+        const isBuzzer = gameStateRef.current === 'buzzer_wait';
+        const earned = computeArcadePoints({
+          streak: nextCombo,
+          isSwish: ev.isSwish,
+          isGoldBonusHoop: ev.isGoldBonusHoop,
+          isMoneyBall: ev.isMoneyBall,
+          isBuzzerBeater: isBuzzer,
+        });
+
+        scoreRef.current += earned;
+        setScore(scoreRef.current);
+
+        if (hoop) {
+          hoop.flashState = 'correct';
+          hoop.flashTimer = 0.35;
+        }
+        simRef.current.chaseWaves.push({
+          progress: 0,
+          laps: ev.isSwish ? 2 : 1,
+          color: ev.isSwish ? 'gold' : 'emerald',
+        });
+
+        if (ev.isSwish) soundEngine.hoopSwish(nextCombo);
+        else soundEngine.hoopBankIn();
+        if (nextCombo >= 3 || ev.isGoldBonusHoop) {
+          soundEngine.hoopBonusChime(nextCombo);
+        }
+
+        if (curQ.audioText && !soundEngine.isMuted) {
+          setTimeout(() => soundEngine.speak(curQ.audioText), 90);
+        }
+
+        const tag = isBuzzer
+          ? isEn
+            ? `BUZZER BEATER! +${earned}`
+            : `壓哨絕殺！+${earned}`
+          : ev.isSwish
+          ? isEn
+            ? `SWISH x${nextCombo}! +${earned}`
+            : `空心 x${nextCombo}！+${earned}`
+          : isEn
+          ? `NICE x${nextCombo}! +${earned}`
+          : `連對 x${nextCombo}！+${earned}`;
+        showBanner(tag, ev.isSwish ? 'swish' : 'gold', 850);
+
+        if (isBuzzer) {
+          if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
+          setTimeout(() => finishGame(), 420);
+        } else {
+          advanceQuestion(180);
+        }
+      } else {
+        // Wrong hoop: NO score deduction, NO lock, just reset combo & keep playing!
+        comboRef.current = 0;
+        simRef.current.combo = 0;
+        setCombo(0);
+        soundEngine.hoopBuzzer();
+
+        if (hoop) {
+          hoop.flashState = 'wrong';
+          hoop.flashTimer = 0.50;
+        }
+        showBanner(
+          isEn ? 'Wrong Hoop! Combo Reset' : '投錯框！連擊歸零（繼續投！）',
+          'wrong',
+          800
+        );
+
+        if (gameStateRef.current === 'buzzer_wait') {
+          if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
+          setTimeout(() => finishGame(), 350);
         }
       }
     },
     [advanceQuestion, finishGame, isEn, showBanner]
   );
 
-  // Release current charged basketball
-  const releaseShot = useCallback(() => {
-    const sim = simRef.current;
-    if (!sim.isCharging) return;
-    sim.isCharging = false;
-    setIsChargingUi(false);
-    setIsCancelHover(false);
-
-    if (gameStateRef.current !== 'playing' || isPreloadingRef.current) return;
-    if (sim.reloadTimer > 0) return;
-
-    const ball = createShotBall({
-      id: `ball-${ballIdCounterRef.current++}`,
-      shooterIndex: 0,
-      questionId: questionRef.current?.id,
-      handX: sim.handX,
-      power: sim.power,
-      hoops: sim.hoops,
-      elapsedSec: sim.elapsedSec,
-      timeLeft: timeLeftRef.current,
-      variant: variantRef.current,
-      isFireball: comboRef.current >= 3,
-      isMoneyBall: timeLeftRef.current <= 15,
-    });
-
-    sim.balls.push(ball);
-    sim.followThroughTimer = 0.16;
-    sim.reloadTimer = AUTO_RELOAD_SEC;
-
-    shotsTakenRef.current += 1;
-    setShotsTaken(shotsTakenRef.current);
-    soundEngine.hoopRelease();
-  }, []);
-
-  const startCharge = useCallback(() => {
-    if (gameStateRef.current !== 'playing' || isPreloadingRef.current) return;
-    const sim = simRef.current;
-    if (sim.reloadTimer > 0) return;
-    if (!sim.isCharging) {
-      sim.isCharging = true;
-      sim.chargeElapsed = 0;
-      sim.power = 0;
-      setIsChargingUi(true);
-    }
-  }, []);
-
-  const cancelCharge = useCallback(() => {
-    const sim = simRef.current;
-    sim.isCharging = false;
-    setIsChargingUi(false);
-    setIsCancelHover(false);
-  }, []);
-
-  const mapClientXToHandX = useCallback((clientX) => {
-    const el = playfieldRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const norm = clamp((clientX - rect.left) / rect.width, 0.06, 0.94);
-    const mapped = ((norm - 0.5) / 0.44) * HAND_X_LIMIT;
-    simRef.current.handX = clamp(mapped, -HAND_X_LIMIT, HAND_X_LIMIT);
-  }, []);
-
-  const isInsideCancelStrip = useCallback((clientY) => {
-    const strip = cancelStripRef.current;
-    if (!strip) return false;
-    const rect = strip.getBoundingClientRect();
-    return clientY >= rect.top - 4;
-  }, []);
-
-  const handlePointerDown = (e) => {
-    if (gameStateRef.current !== 'playing' || isPreloading) return;
-    if (e.button !== undefined && e.button !== 0) return;
-    activePointerIdRef.current = e.pointerId;
-    try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    } catch {}
-    mapClientXToHandX(e.clientX);
-    startCharge();
-  };
-
-  const handlePointerMove = (e) => {
-    if (gameStateRef.current !== 'playing' || isPreloading) return;
-    const isTouchOrActive =
-      e.pointerType !== 'mouse' || activePointerIdRef.current === e.pointerId;
-    if (e.pointerType === 'mouse' || isTouchOrActive) {
-      mapClientXToHandX(e.clientX);
-    }
-    if (simRef.current.isCharging && activePointerIdRef.current === e.pointerId) {
-      setIsCancelHover(isInsideCancelStrip(e.clientY));
-    }
-  };
-
-  const handlePointerUp = (e) => {
-    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
-      return;
-    }
-    activePointerIdRef.current = null;
-    if (simRef.current.isCharging && isInsideCancelStrip(e.clientY)) {
-      cancelCharge();
-    } else {
-      releaseShot();
-    }
-  };
-
-  // Keyboard support (Left/Right/A/D to aim, hold Space/Up/W to charge & release to shoot)
-  useEffect(() => {
-    let rafId = 0;
-    let lastT = performance.now();
-    const stepKeys = (now) => {
-      const dt = Math.min(0.05, (now - lastT) / 1000);
-      lastT = now;
-      if (gameStateRef.current === 'playing' && !isPreloadingRef.current) {
-        const dir = (keysHeldRef.current.right ? 1 : 0) - (keysHeldRef.current.left ? 1 : 0);
-        if (dir !== 0) {
-          simRef.current.handX = clamp(
-            simRef.current.handX + dir * 4.8 * dt,
-            -HAND_X_LIMIT,
-            HAND_X_LIMIT
-          );
-        }
-      }
-      rafId = requestAnimationFrame(stepKeys);
-    };
-    rafId = requestAnimationFrame(stepKeys);
-
-    const onKeyDown = (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-        keysHeldRef.current.left = true;
-      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-        keysHeldRef.current.right = true;
-      } else if ((e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') && !e.repeat) {
-        e.preventDefault();
-        startCharge();
-      }
-    };
-
-    const onKeyUp = (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-        keysHeldRef.current.left = false;
-      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-        keysHeldRef.current.right = false;
-      } else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
-        e.preventDefault();
-        releaseShot();
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [startCharge, releaseShot]);
-
-  const restartRound = useCallback(
-    (nextVariant = variantRef.current) => {
+  const startRound = useCallback(
+    (selectedVariant = variantRef.current) => {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
       if (nextQTimerRef.current) clearTimeout(nextQTimerRef.current);
       if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
 
-      soundEngine.click();
-      variantRef.current = nextVariant;
-      setVariant(nextVariant);
+      const cleanVariant = selectedVariant === 'frenzy' ? 'frenzy' : 'classic';
+      const duration = getMatchDuration(cleanVariant);
+
+      variantRef.current = cleanVariant;
+      setVariant(cleanVariant);
       try {
-        localStorage.setItem('wutai_hoops_variant', nextVariant);
+        localStorage.setItem('wutai_hoops_variant', cleanVariant);
       } catch {}
 
       scoreRef.current = 0;
@@ -590,9 +486,10 @@ export const ArcadeHoopsGame = ({
       shotsMadeRef.current = 0;
       swishCountRef.current = 0;
       questionIndexRef.current = 0;
-      timeLeftRef.current = MATCH_SECONDS;
+      timeLeftRef.current = duration;
       gameStateRef.current = 'playing';
       questionLockedRef.current = false;
+      activeFlicksRef.current.clear();
 
       const freshQ = buildHoopsQuestion({
         words,
@@ -605,22 +502,20 @@ export const ArcadeHoopsGame = ({
       questionRef.current = freshQ;
 
       simRef.current = {
-        handX: 0,
-        isCharging: false,
-        chargeElapsed: 0,
-        power: 0.5,
-        reloadTimer: 0,
-        followThroughTimer: 0,
         elapsedSec: 0,
-        timeLeft: MATCH_SECONDS,
-        variant: nextVariant,
+        timeLeft: duration,
+        score: 0,
+        nextBonus: 20,
+        combo: 0,
+        variant: cleanVariant,
         gameState: 'playing',
         isPreloading: false,
-        combo: 0,
-        hoops: createInitialHoops(freshQ.hoopCount),
+        hoops: createInitialHoops(freshQ.hoopCount, -1),
         balls: [],
-        lastReticleStatus: 'miss',
-        lastTargetHoopIndex: -1,
+        chaseWaves: [{ progress: 0, laps: 1, color: 'gold' }],
+        isDragging: false,
+        grabbedPos: null,
+        flickPreview: null,
       };
 
       setQuestion(freshQ);
@@ -630,21 +525,164 @@ export const ArcadeHoopsGame = ({
       setShotsTaken(0);
       setShotsMade(0);
       setSwishCount(0);
-      setTimeLeft(MATCH_SECONDS);
-      setGameState('playing');
-      setIsChargingUi(false);
-      setIsCancelHover(false);
+      setTimeLeft(duration);
       setBannerMsg(null);
+      setGameState('playing');
+
+      soundEngine.hoopCoinStart();
+      setTimeout(() => soundEngine.hoopGateClack(), 140);
+      audioCtrlRef.current?.setSprintRate(false);
+      audioCtrlRef.current?.start(soundEngine.isMuted);
 
       if (freshQ.autoSpeak) {
-        setTimeout(() => speakPrompt(freshQ), 180);
+        setTimeout(() => {
+          if (gameStateRef.current === 'playing') speakPrompt(freshQ);
+        }, 280);
       }
     },
     [words, settings, qualifyingBook, currentStudent?.grade, speakPrompt]
   );
 
+  // ── Pure Hand-Trajectory Flick Controls (100% mouse & touch identical, zero keyboard shortcuts) ──
+  const getNormCoords = useCallback((clientX, clientY) => {
+    const el = playfieldRef.current;
+    if (!el) return { x: 0.5, y: 0.5 };
+    const rect = el.getBoundingClientRect();
+    return {
+      x: clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+      y: clamp((clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+    };
+  }, []);
+
+  const handlePointerDown = (e) => {
+    if (gameStateRef.current !== 'playing' || isPreloading) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {}
+    const norm = getNormCoords(e.clientX, e.clientY);
+    activeFlicksRef.current.set(e.pointerId, {
+      startNormX: norm.x,
+      startNormY: norm.y,
+      currNormX: norm.x,
+      currNormY: norm.y,
+      startTimeMs: performance.now(),
+    });
+    simRef.current.isDragging = true;
+    simRef.current.grabbedPos = {
+      x: clamp((norm.x - 0.5) * 3.1, -1.55, 1.55),
+      y: BALL_TROUGH_Y + 0.14,
+      z: BALL_TROUGH_Z - 0.1,
+    };
+    simRef.current.flickPreview = null;
+  };
+
+  const handlePointerMove = (e) => {
+    if (gameStateRef.current !== 'playing' || isPreloading) return;
+    const flick = activeFlicksRef.current.get(e.pointerId);
+    if (!flick) return;
+
+    const norm = getNormCoords(e.clientX, e.clientY);
+    flick.currNormX = norm.x;
+    flick.currNormY = norm.y;
+
+    const durSec = (performance.now() - flick.startTimeMs) / 1000;
+    const gesture = resolveFlickGesture({
+      startNormX: flick.startNormX,
+      startNormY: flick.startNormY,
+      currNormX: flick.currNormX,
+      currNormY: flick.currNormY,
+      durationSec: durSec,
+      hoops: simRef.current.hoops,
+    });
+
+    const liftY = clamp((flick.startNormY - norm.y) * 1.4, 0, 0.55);
+    simRef.current.grabbedPos = {
+      x: clamp((norm.x - 0.5) * 3.2, -1.65, 1.65),
+      y: BALL_TROUGH_Y + 0.14 + liftY,
+      z: BALL_TROUGH_Z - liftY * 1.1,
+    };
+    simRef.current.flickPreview = gesture.ready ? gesture : null;
+  };
+
+  const handlePointerUp = (e) => {
+    const flick = activeFlicksRef.current.get(e.pointerId);
+    if (!flick) return;
+    activeFlicksRef.current.delete(e.pointerId);
+
+    const hasMore = activeFlicksRef.current.size > 0;
+    if (!hasMore) {
+      simRef.current.isDragging = false;
+      simRef.current.grabbedPos = null;
+      simRef.current.flickPreview = null;
+    }
+
+    if (gameStateRef.current !== 'playing' || isPreloadingRef.current) return;
+
+    const norm = getNormCoords(e.clientX, e.clientY);
+    const nowSec = performance.now() / 1000;
+    if (nowSec - lastFlickAtRef.current < FLICK_COOLDOWN_SEC) return;
+
+    const durSec = (performance.now() - flick.startTimeMs) / 1000;
+    const gesture = resolveFlickGesture({
+      startNormX: flick.startNormX,
+      startNormY: flick.startNormY,
+      currNormX: norm.x,
+      currNormY: norm.y,
+      durationSec: durSec,
+      hoops: simRef.current.hoops,
+    });
+
+    if (!gesture.ready) return;
+
+    lastFlickAtRef.current = nowSec;
+    const curQ = questionRef.current;
+    const targetOpt = curQ?.options?.[gesture.targetHoopIndex];
+    const targetHoop = simRef.current.hoops[gesture.targetHoopIndex];
+
+    const ball = createFlickShotBall({
+      id: `ball-${ballIdCounterRef.current++}`,
+      shooterIndex: 0,
+      questionId: curQ?.id,
+      targetWasCorrectAtLaunch: Boolean(targetOpt?.isCorrect),
+      isGoldBonusHoop: Boolean(targetHoop?.isGoldBonus),
+      gesture,
+      hoops: simRef.current.hoops,
+      elapsedSec: simRef.current.elapsedSec,
+      timeLeft: timeLeftRef.current,
+      variant: variantRef.current,
+      isFireball: comboRef.current >= 3,
+      isMoneyBall: timeLeftRef.current <= 15,
+    });
+
+    if (simRef.current.balls.length >= 8) {
+      simRef.current.balls.shift();
+    }
+    simRef.current.balls.push(ball);
+    shotsTakenRef.current += 1;
+    setShotsTaken(shotsTakenRef.current);
+    soundEngine.hoopRelease();
+  };
+
+  const handlePointerCancel = (e) => {
+    activeFlicksRef.current.delete(e.pointerId);
+    if (activeFlicksRef.current.size === 0) {
+      simRef.current.isDragging = false;
+      simRef.current.grabbedPos = null;
+      simRef.current.flickPreview = null;
+    }
+  };
+
+  const toggleAudioMute = () => {
+    const nextMuted = soundEngine.toggleMute();
+    setIsMuted(nextMuted);
+    audioCtrlRef.current?.updateDucking(nextMuted);
+  };
+
+  const matchDuration = getMatchDuration(variant);
   const accuracyPct = shotsTaken > 0 ? Math.round((shotsMade / shotsTaken) * 100) : 0;
-  const isFever = timeLeft <= 15 && gameState === 'playing';
+  const isFinal10 = gameState === 'playing' && timeLeft <= 10;
+  const isFinal15 = gameState === 'playing' && timeLeft <= 15;
   const honorBook = scope.isAlphabetMode ? 'abc' : qualifyingBook || '1';
 
   return (
@@ -653,51 +691,56 @@ export const ArcadeHoopsGame = ({
         isDark ? 'bg-slate-950 text-white' : 'bg-sky-200 text-slate-900'
       }`}
     >
-      {/* Preloader */}
       {isPreloading && (
         <GamePreloader
           assetUrls={HOOPS_ASSETS}
-          title={isEn ? 'Entering Hoop Master Arena...' : '正在進入《籃球神射手》街機館...'}
+          title={isEn ? 'Powering Up Arcade Cabinet...' : '正在啟動《籃球神射手》電子機台...'}
           minDurationMs={1200}
           onComplete={handlePreloaderComplete}
         />
       )}
 
-      {/* 3D Hybrid Basketball Court */}
+      {/* Fullscreen Playfield */}
       <div
         ref={playfieldRef}
         data-hoops-playfield="true"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={cancelCharge}
-        className="relative flex-1 w-full h-full touch-none cursor-crosshair"
+        onPointerCancel={handlePointerCancel}
+        className="relative flex-1 w-full h-full touch-none cursor-grab active:cursor-grabbing"
       >
         <HoopsCanvas3D
           simRef={simRef}
           question={question}
           isDark={isDark}
-          hudRefs={hudRefs}
+          audioCtrlRef={audioCtrlRef}
           onShotEvent={handleShotEvent}
         />
 
-        {/* Top Zero-Clutter Arcade HUD */}
+        {/* Final 10s Breathing Red Edge Alert */}
+        {isFinal10 && (
+          <div className="pointer-events-none fixed inset-0 z-10 border-4 sm:border-8 border-rose-500/75 shadow-[inset_0_0_55px_rgba(244,63,94,0.65)] animate-pulse" />
+        )}
+
+        {/* Top Minimal Arcade Header (mobile single-row, zero overlap) */}
         <header
           onPointerDown={(e) => e.stopPropagation()}
-          className={`relative z-20 flex items-center justify-between gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 border-b backdrop-blur-md ${
+          className={`relative z-20 flex items-center justify-between gap-1.5 px-2.5 sm:px-4 py-1.5 border-b backdrop-blur-md ${
             isDark
               ? 'bg-slate-950/75 border-white/15 text-white'
               : 'bg-white/80 border-slate-300/80 text-slate-900'
           }`}
         >
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => {
                 soundEngine.click();
+                audioCtrlRef.current?.stop();
                 onBack?.();
               }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black transition active:scale-95 cursor-pointer ${
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-black transition active:scale-95 cursor-pointer ${
                 isDark
                   ? 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-white/15'
                   : 'bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 shadow-xs'
@@ -708,14 +751,10 @@ export const ArcadeHoopsGame = ({
               <span className="hidden sm:inline">{isEn ? 'Lobby' : '大廳'}</span>
             </button>
 
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Target className="w-4 h-4 text-orange-500 shrink-0 hidden sm:block" />
-              <span className="font-heading font-black text-sm sm:text-base truncate">
-                {isEn ? 'Hoop Master' : '籃球神射手'}
-              </span>
-            </div>
+            <span className="font-heading font-black text-sm sm:text-base truncate">
+              {isEn ? 'Hoop Master' : '籃球神射手'}
+            </span>
 
-            {/* Classic / Frenzy Switcher */}
             <div
               className={`hidden sm:flex items-center p-0.5 rounded-xl border text-[11px] font-black ${
                 isDark ? 'bg-slate-900/90 border-white/15' : 'bg-slate-100 border-slate-300'
@@ -723,7 +762,7 @@ export const ArcadeHoopsGame = ({
             >
               <button
                 type="button"
-                onClick={() => restartRound('classic')}
+                onClick={() => startRound('classic')}
                 className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
                   variant === 'classic'
                     ? 'bg-amber-500 text-slate-950 shadow-xs'
@@ -732,11 +771,11 @@ export const ArcadeHoopsGame = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {isEn ? 'Classic' : '經典靜止'}
+                {isEn ? 'Classic 45s' : '經典 45s'}
               </button>
               <button
                 type="button"
-                onClick={() => restartRound('frenzy')}
+                onClick={() => startRound('frenzy')}
                 className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
                   variant === 'frenzy'
                     ? 'bg-rose-500 text-white shadow-xs'
@@ -745,68 +784,53 @@ export const ArcadeHoopsGame = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {isEn ? 'Frenzy' : '狂熱機關'}
+                {isEn ? 'Frenzy 60s' : '狂熱 60s'}
               </button>
             </div>
           </div>
 
-          {/* Center Scoreboard & Shot Clock */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            <div
-              className={`px-2.5 sm:px-3 py-1 rounded-xl font-mono font-black text-sm sm:text-base border ${
-                timeLeft <= 10
-                  ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
-                  : isFever
-                  ? 'bg-amber-500 text-slate-950 border-amber-200'
-                  : isDark
-                  ? 'bg-slate-900/90 text-cyan-300 border-cyan-500/40'
-                  : 'bg-slate-900 text-amber-300 border-slate-700'
-              }`}
-            >
-              {timeLeft}s
-            </div>
-
-            <div
-              className={`px-2.5 sm:px-3 py-1 rounded-xl font-mono font-black text-sm sm:text-base border ${
-                isDark
-                  ? 'bg-slate-900/90 text-amber-300 border-amber-500/40'
-                  : 'bg-amber-50 text-amber-900 border-amber-300'
-              }`}
-            >
-              {score}
-            </div>
-
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {combo >= 2 && (
-              <div className="flex items-center gap-0.5 px-2 py-1 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-white text-xs sm:text-sm font-black shadow-md animate-bounce">
+              <div className="flex items-center gap-0.5 px-2 py-0.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-500 text-white text-xs font-black shadow-md animate-pulse">
                 <Flame className="w-3.5 h-3.5" />
                 <span>x{combo}</span>
               </div>
             )}
-          </div>
 
-          {/* Right Utilities: Mode Switch (mobile), Restart, Theme, Lang */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => restartRound(variant === 'classic' ? 'frenzy' : 'classic')}
+              onClick={() => startRound(variant === 'classic' ? 'frenzy' : 'classic')}
               className={`sm:hidden px-2 py-1 rounded-lg text-[11px] font-black border cursor-pointer ${
                 variant === 'frenzy'
                   ? 'bg-rose-500 text-white border-rose-300'
                   : 'bg-amber-500 text-slate-950 border-amber-300'
               }`}
             >
-              {variant === 'frenzy' ? (isEn ? 'Frenzy' : '狂熱') : isEn ? 'Classic' : '經典'}
+              {variant === 'frenzy' ? '60s' : '45s'}
             </button>
 
             <button
               type="button"
-              onClick={() => restartRound(variant)}
+              onClick={toggleAudioMute}
+              className={`p-1.5 rounded-xl border transition active:scale-95 cursor-pointer ${
+                isDark
+                  ? 'bg-slate-800/90 hover:bg-slate-700 border-white/15 text-cyan-300'
+                  : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
+              }`}
+              title={isMuted ? (isEn ? 'Unmute' : '開啟聲音') : isEn ? 'Mute' : '靜音'}
+            >
+              {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => startRound(variant)}
               className={`p-1.5 rounded-xl border transition active:scale-95 cursor-pointer ${
                 isDark
                   ? 'bg-slate-800/90 hover:bg-slate-700 border-white/15 text-slate-200'
                   : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700'
               }`}
-              title={isEn ? 'Restart' : '重新開局'}
+              title={isEn ? 'Restart' : '重新投幣開局'}
             >
               <RotateCcw className="w-4 h-4" />
             </button>
@@ -846,162 +870,166 @@ export const ArcadeHoopsGame = ({
           </div>
         </header>
 
-        {/* Top LED Question Board (Compact, never covers 3D backboards) */}
-        <div className="relative z-10 flex flex-col items-center px-3 pt-2 pointer-events-none">
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className={`pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-4 sm:px-6 py-2 sm:py-2.5 rounded-2xl border-2 shadow-xl backdrop-blur-md max-w-[94vw] ${
-              isFever
-                ? 'bg-gradient-to-r from-amber-950/90 via-rose-950/90 to-amber-950/90 border-amber-400 text-white'
-                : isDark
-                ? 'bg-slate-950/85 border-cyan-400/50 text-white'
-                : 'bg-white/90 border-orange-400 text-slate-900'
-            }`}
-          >
-            {question.audioText && (
-              <button
-                type="button"
-                onClick={() => speakPrompt(question)}
-                className="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
-                title={isEn ? 'Listen again' : '重聽發音'}
-              >
-                <Volume2 className="w-5 h-5" />
-              </button>
-            )}
-
-            <div className="min-w-0 text-center sm:text-left">
-              <div className="text-lg sm:text-2xl font-black tracking-wide leading-tight truncate">
-                {question.promptMain}
-              </div>
-              <div
-                className={`hidden sm:block text-[11px] font-bold ${
-                  isDark || isFever ? 'text-cyan-200/90' : 'text-slate-600'
-                }`}
-              >
-                {isEn ? question.promptSubEn : question.promptSubZh}
-              </div>
-            </div>
-
-            {isFever && (
-              <span className="shrink-0 px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-[10px] sm:text-xs font-black uppercase tracking-wider animate-pulse">
-                {isEn ? 'MONEY BALL 2X' : '彩球 2X'}
-              </span>
-            )}
-          </div>
-
-          {/* Floating Shot Feedback Toast */}
-          {bannerMsg && (
+        {/* Compact Top Question Prompt Pill (sits above the 3D LED Crown without blocking hoops) */}
+        {gameState !== 'idle' && (
+          <div className="relative z-10 flex flex-col items-center px-2 pt-1.5 pointer-events-none">
             <div
-              className={`mt-2 px-4 py-1.5 rounded-full text-sm sm:text-base font-black shadow-lg border animate-bounce ${
-                bannerMsg.tone === 'swish'
-                  ? 'bg-emerald-500 text-white border-emerald-200'
-                  : bannerMsg.tone === 'wrong'
-                  ? 'bg-rose-600 text-white border-rose-200'
-                  : 'bg-amber-500 text-slate-950 border-amber-200'
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`pointer-events-auto flex items-center gap-2 px-3.5 sm:px-5 py-1.5 rounded-2xl border-2 shadow-xl backdrop-blur-md max-w-[95vw] ${
+                isFinal15
+                  ? 'bg-gradient-to-r from-amber-950/90 via-rose-950/90 to-amber-950/90 border-amber-400 text-white'
+                  : isDark
+                  ? 'bg-slate-950/90 border-cyan-400/60 text-white'
+                  : 'bg-white/95 border-orange-400 text-slate-900'
               }`}
             >
-              {bannerMsg.text}
+              {question.audioText && (
+                <button
+                  type="button"
+                  onClick={() => speakPrompt(question)}
+                  className="shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
+                  title={isEn ? 'Listen again' : '重聽發音'}
+                >
+                  <Volume2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+              )}
+
+              <div className="min-w-0 text-center sm:text-left">
+                <div className="text-base sm:text-xl font-black tracking-wide leading-tight truncate">
+                  {question.promptMain}
+                </div>
+                <div
+                  className={`hidden sm:block text-[11px] font-bold ${
+                    isDark || isFinal15 ? 'text-cyan-200/90' : 'text-slate-600'
+                  }`}
+                >
+                  {isEn ? question.promptSubEn : question.promptSubZh}
+                </div>
+              </div>
+
+              {isFinal15 && (
+                <span className="shrink-0 px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-[10px] sm:text-xs font-black uppercase animate-pulse">
+                  2X
+                </span>
+              )}
             </div>
-          )}
-        </div>
 
-        {/* Right-Edge Dynamic Vertical Power Bar (updates smoothly at 60fps via refs) */}
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute right-2.5 sm:right-5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 pointer-events-none"
-        >
-          <span
-            className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-              isDark ? 'bg-slate-950/75 text-rose-300' : 'bg-white/85 text-rose-600'
-            }`}
-          >
-            {isEn ? 'DEEP' : '遠'}
-          </span>
-
-          <div
-            ref={(el) => {
-              hudRefs.current.statusBadgeEl = el;
-            }}
-            className={`relative w-6 sm:w-7 h-44 sm:h-56 rounded-full overflow-hidden border-2 shadow-xl backdrop-blur-sm ${
-              isDark ? 'bg-slate-950/80 border-white/25' : 'bg-slate-900/75 border-white/70'
-            }`}
-          >
-            {/* Friendly bounce zone */}
-            <div
-              ref={(el) => {
-                hudRefs.current.friendlyZoneEl = el;
-              }}
-              className="absolute left-0 right-0 bg-lime-400/35 border-y border-lime-300/50 transition-none"
-              style={{ bottom: '36%', height: '28%' }}
-            />
-            {/* Swish center zone */}
-            <div
-              ref={(el) => {
-                hudRefs.current.swishZoneEl = el;
-              }}
-              className="absolute left-0 right-0 bg-emerald-400/70 border-y border-emerald-200 transition-none"
-              style={{ bottom: '43%', height: '14%' }}
-            />
-            {/* Current charge fill */}
-            <div
-              ref={(el) => {
-                hudRefs.current.fillEl = el;
-              }}
-              className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-amber-500/80 via-yellow-300/85 to-rose-500/85 opacity-80"
-              style={{ height: '50%' }}
-            />
-            {/* Crisp needle indicator */}
-            <div
-              ref={(el) => {
-                hudRefs.current.needleEl = el;
-              }}
-              className="absolute left-0 right-0 h-2 bg-white shadow-[0_0_8px_#fff] rounded-full"
-              style={{ bottom: 'calc(50% - 4px)' }}
-            />
+            {bannerMsg && (
+              <div
+                className={`mt-1.5 px-3.5 py-1 rounded-full text-xs sm:text-sm font-black shadow-lg border animate-bounce ${
+                  bannerMsg.tone === 'swish'
+                    ? 'bg-emerald-500 text-white border-emerald-200'
+                    : bannerMsg.tone === 'wrong'
+                    ? 'bg-rose-600 text-white border-rose-200'
+                    : 'bg-amber-500 text-slate-950 border-amber-200'
+                }`}
+              >
+                {bannerMsg.text}
+              </div>
+            )}
           </div>
+        )}
 
-          <span
-            className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-              isDark ? 'bg-slate-950/75 text-sky-300' : 'bg-white/85 text-sky-700'
-            }`}
+        {/* Idle Attract-Mode Start Overlay (Unlocks Web Audio BGM & Drops Ball Gate!) */}
+        {gameState === 'idle' && !isPreloading && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-20 flex flex-col items-center justify-end pb-5 sm:pb-8 px-4 pointer-events-none"
           >
-            {isEn ? 'SHORT' : '近'}
-          </span>
-        </div>
-
-        {/* Bottom Aim/Charge Guide & Slide-to-Cancel Strip */}
-        {gameState === 'playing' && !isPreloading && (
-          <div className="absolute bottom-2 inset-x-0 z-10 flex flex-col items-center gap-1.5 px-3 pointer-events-none">
             <div
-              className={`px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-black backdrop-blur-md border shadow-md ${
-                isChargingUi
-                  ? 'bg-emerald-500/90 text-white border-emerald-200'
-                  : isDark
-                  ? 'bg-slate-950/75 text-slate-200 border-white/15'
+              className={`pointer-events-auto w-full max-w-sm rounded-3xl p-3.5 sm:p-5 border-2 shadow-2xl backdrop-blur-md text-center ${
+                isDark
+                  ? 'bg-slate-950/90 border-cyan-400/60 text-white'
+                  : 'bg-white/95 border-orange-400 text-slate-900'
+              }`}
+            >
+              <div
+                className={`text-xs font-black uppercase tracking-widest mb-1 ${
+                  isDark ? 'text-cyan-400' : 'text-orange-600'
+                }`}
+              >
+                {isEn
+                  ? question?.hoopCount === 3
+                    ? '2+1 UPRIGHT ARCADE BASKETBALL'
+                    : '2×2 UPRIGHT ARCADE BASKETBALL'
+                  : question?.hoopCount === 3
+                  ? '2+1 電子霓虹街機投籃機'
+                  : '2×2 電子霓虹街機投籃機'}
+              </div>
+              <h2 className="text-xl sm:text-2xl font-heading font-black mb-1.5">
+                {isEn ? 'Flick Up to Shoot!' : '往上甩球連環開投！'}
+              </h2>
+              <p className={`text-xs font-bold mb-3 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                {isEn
+                  ? 'Swipe toward any hoop (short=bottom, fast/high=top). Chain streaks for huge bonus!'
+                  : '朝籃框向上滑甩（輕甩投下排、高甩投上排），連對狂飆倍數加分！'}
+              </p>
+
+              {/* Mode Selector */}
+              <div className="grid grid-cols-2 gap-2 mb-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setVariant('classic');
+                    setTimeLeft(getMatchDuration('classic'));
+                  }}
+                  className={`py-2 px-2.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                    variant === 'classic'
+                      ? 'bg-amber-500 text-slate-950 border-amber-200 shadow-md'
+                      : isDark
+                      ? 'bg-slate-900 text-slate-300 border-white/15'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {isEn ? '🏀 Classic 45s' : '🏀 經典 45 秒'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.click();
+                    setVariant('frenzy');
+                    setTimeLeft(getMatchDuration('frenzy'));
+                  }}
+                  className={`py-2 px-2.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                    variant === 'frenzy'
+                      ? 'bg-rose-500 text-white border-rose-200 shadow-md'
+                      : isDark
+                      ? 'bg-slate-900 text-slate-300 border-white/15'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {isEn ? '🔥 Frenzy 60s' : '🔥 狂熱 60 秒'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-hoops-start="true"
+                onClick={() => startRound(variant)}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:from-amber-300 hover:to-rose-400 text-white font-heading font-black text-base sm:text-lg shadow-[0_0_25px_rgba(249,115,22,0.7)] border-2 border-amber-200 flex items-center justify-center gap-2 transition active:scale-95 cursor-pointer animate-pulse"
+              >
+                <Coins className="w-5 h-5" />
+                <span>{isEn ? 'INSERT COIN • START' : '投入代幣 • 開始投籃！'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Minimal Flick Hint */}
+        {gameState === 'playing' && !isPreloading && (
+          <div className="pointer-events-none absolute bottom-2 inset-x-0 z-10 flex justify-center px-3">
+            <div
+              className={`px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-black backdrop-blur-md border shadow ${
+                isDark
+                  ? 'bg-slate-950/75 text-cyan-200 border-cyan-400/35'
                   : 'bg-white/85 text-slate-800 border-slate-300'
               }`}
             >
-              {isChargingUi
-                ? isEn
-                  ? 'Charging... Release to Shoot!'
-                  : '蓄力中⋯對準綠點放開出手！'
-                : isEn
-                ? 'Drag/Move to Aim • Hold & Release to Shoot'
-                : '左右移動瞄準 • 按住蓄力，放開投籃！'}
+              {isEn
+                ? 'Swipe Up Toward Any Hoop • Rapid Multi-Ball Enabled!'
+                : '手指／滑鼠朝目標向上滑甩即可連環出手（輕甩下排 • 高甩上排）'}
             </div>
-
-            {isChargingUi && (
-              <div
-                ref={cancelStripRef}
-                className={`px-4 py-1 rounded-full text-[11px] font-black border transition ${
-                  isCancelHover
-                    ? 'bg-rose-600 text-white border-rose-200 scale-105'
-                    : 'bg-slate-950/75 text-slate-300 border-white/20'
-                }`}
-              >
-                {isEn ? '✕ Drag here to Cancel' : '✕ 滑至最底放開可取消'}
-              </div>
-            )}
           </div>
         )}
       </div>
@@ -1015,7 +1043,7 @@ export const ArcadeHoopsGame = ({
           <div
             className={`w-full max-w-md rounded-3xl p-5 sm:p-6 border shadow-2xl ${
               isDark
-                ? 'bg-slate-900/95 border-amber-400/35 text-white'
+                ? 'bg-slate-900/95 border-amber-400/40 text-white'
                 : 'bg-white/95 border-orange-300 text-slate-900'
             }`}
           >
@@ -1024,16 +1052,16 @@ export const ArcadeHoopsGame = ({
                 <Trophy className="w-8 h-8 text-white" />
               </div>
               <h2 className="text-2xl font-heading font-black">
-                {isEn ? 'Hoop Master Complete!' : '🏀 投籃挑戰完成！'}
+                {isEn ? 'Hoop Master Complete!' : '🏀 街機投籃結算！'}
               </h2>
               <p className={`text-xs font-bold mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {variant === 'frenzy'
                   ? isEn
-                    ? 'Frenzy Arcade Mode • 60s'
-                    : '狂熱機關模式 • 60 秒街機挑戰'
+                    ? `Frenzy Arcade • ${matchDuration}s`
+                    : `狂熱機關模式 • ${matchDuration} 秒`
                   : isEn
-                  ? 'Classic Hoops Mode • 60s'
-                  : '經典靜止模式 • 60 秒街機挑戰'}
+                  ? `Classic Arcade • ${matchDuration}s`
+                  : `經典街機模式 • ${matchDuration} 秒`}
               </p>
             </div>
 
@@ -1062,7 +1090,7 @@ export const ArcadeHoopsGame = ({
               </div>
               <div>
                 <div className={`text-[10px] font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  {isEn ? 'Max Combo' : '最高連擊'}
+                  {isEn ? 'Max Combo' : '最高連對'}
                 </div>
                 <div className="text-xl font-mono font-black text-rose-500">{maxCombo}</div>
               </div>
@@ -1078,7 +1106,7 @@ export const ArcadeHoopsGame = ({
               mode={scope.isAlphabetMode ? 'hoops-abc' : 'hoops-vocab'}
               book={honorBook}
               score={score}
-              time={MATCH_SECONDS}
+              time={matchDuration}
               correctCount={shotsMade}
               totalCount={Math.max(shotsTaken, 1)}
               rangeText={
@@ -1103,6 +1131,7 @@ export const ArcadeHoopsGame = ({
                 type="button"
                 onClick={() => {
                   soundEngine.click();
+                  audioCtrlRef.current?.stop();
                   onBack?.();
                 }}
                 className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 border transition active:scale-95 cursor-pointer ${
@@ -1116,11 +1145,11 @@ export const ArcadeHoopsGame = ({
               </button>
               <button
                 type="button"
-                onClick={() => restartRound(variant)}
-                className="py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 shadow-lg transition active:scale-95 cursor-pointer"
+                onClick={() => startRound(variant)}
+                className="py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white shadow-lg transition active:scale-95 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{isEn ? 'Play Again' : '再玩一次'}</span>
+                <span>{isEn ? 'Play Again' : '再投一局'}</span>
               </button>
             </div>
           </div>
