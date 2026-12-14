@@ -301,6 +301,7 @@ async function generateSpotlight(bgSrc, spotlightOut) {
 async function main() {
   const manifest = {
     background: '/assets/srpg/lakeside_bg.webp',
+    prepBackground: '/assets/srpg/prep-camp-background.webp',
     spotlight: '/assets/srpg/srpg_spotlight.webp',
     portraits: {},
     sprites: {},

@@ -30,7 +30,10 @@ import {
   manhattan,
   tileKey
 } from './isoMath.js';
-import { SRPG_STAGES } from './srpgRoster.js';
+import { SRPG_STAGES, SRPG_UNIT_TEMPLATES } from './srpgRoster.js';
+import { SrpgPrepCamp } from './SrpgPrepCamp.jsx';
+import { SrpgBossIntroBanner } from './SrpgBossIntroBanner.jsx';
+import { SrpgTutorialCoach } from './SrpgTutorialCoach.jsx';
 import {
   COMBO_ATK_BONUS,
   COMBO_ATK_THRESHOLD,
@@ -63,7 +66,47 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
   const { isDark, toggleTheme } = useTheme();
   const { currentStudent, srpgUnlocked, unlockSrpgPartner, addCoins, addQuestPoints } = useStudent();
 
-  const stage = SRPG_STAGES.lakeside_meadow;
+  const studentIdKey = currentStudent?.student_id || 'guest';
+  const [activeStageId, setActiveStageId] = useState('lakeside_meadow');
+  const stage = SRPG_STAGES[activeStageId] || SRPG_STAGES.lakeside_meadow;
+  const isTutorialStage = Boolean(stage.isTutorial);
+  const lineupStorageKey = `wutai_srpg_lineup_${studentIdKey}`;
+  const tutorialStorageKey = `wutai_srpg_tutorial_done_${studentIdKey}`;
+
+  const [tutorialDone, setTutorialDone] = useState(() => {
+    try {
+      return localStorage.getItem(tutorialStorageKey) === '1';
+    } catch (e) {
+      return false;
+    }
+  });
+  const [tutorialIntroStep, setTutorialIntroStep] = useState(0);
+  const [showBossIntro, setShowBossIntro] = useState(false);
+
+  const [lineup, setLineup] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(lineupStorageKey) || 'null');
+      if (Array.isArray(saved) && saved.length > 0) {
+        const valid = saved.filter((id) => {
+          const tpl = SRPG_UNIT_TEMPLATES[id];
+          return tpl && (tpl.defaultUnlocked || srpgUnlocked?.includes(id));
+        });
+        if (valid.length > 0) return valid.slice(0, stage.maxDeploy || 5);
+      }
+    } catch (e) {}
+    return ['blade', 'singer'];
+  });
+
+  const handleChangeLineup = useCallback(
+    (nextLineup) => {
+      const sanitized = Array.isArray(nextLineup) ? nextLineup.slice(0, stage.maxDeploy || 5) : [];
+      setLineup(sanitized);
+      try {
+        localStorage.setItem(lineupStorageKey, JSON.stringify(sanitized));
+      } catch (e) {}
+    },
+    [lineupStorageKey, stage.maxDeploy]
+  );
 
   const scope = useMemo(
     () =>
@@ -482,6 +525,12 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     }
 
     scheduleTimer(() => {
+      // In Stage 0 Tutorial Camp, enemy dummy holds position so drills stay deterministic
+      if (snap.stageId === 'tutorial_camp') {
+        setBattleState((prev) => finalizeUnitTurn(prev, aiUnit.uid, aiUnit.facing));
+        return;
+      }
+
       const plan = chooseAiTurn(snap, aiUnit.uid);
       if (!plan) {
         setBattleState((prev) => finalizeUnitTurn(prev, aiUnit.uid, aiUnit.facing));
@@ -533,17 +582,29 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
 
     if (battleState.phase === 'victory') {
       soundEngine.win();
-      const totalCoins = battleState.matchCoins + 15;
+      if (isTutorialStage) {
+        try {
+          localStorage.setItem(tutorialStorageKey, '1');
+        } catch (e) {}
+        setTutorialDone(true);
+        addCoins?.(10);
+        return;
+      }
+      const baseCoins = battleState.matchCoins + 15;
+      const isEliteSquad = lineup.length > 0 && lineup.length <= 2;
+      const totalCoins = isEliteSquad ? Math.round(baseCoins * 1.2) : baseCoins;
       if (totalCoins > 0) addCoins?.(totalCoins);
       addQuestPoints?.(20);
-      unlockSrpgPartner?.(stage.unlockReward, { stageId: stage.id })
-        .then((res) => {
-          if (res?.newlyUnlocked) {
-            setNewlyUnlockedId(stage.unlockReward);
-            soundEngine.powerUp();
-          }
-        })
-        .catch(() => {});
+      if (stage.unlockReward) {
+        unlockSrpgPartner?.(stage.unlockReward, { stageId: stage.id })
+          .then((res) => {
+            if (res?.newlyUnlocked) {
+              setNewlyUnlockedId(stage.unlockReward);
+              soundEngine.powerUp();
+            }
+          })
+          .catch(() => {});
+      }
     } else {
       soundEngine.wrong();
       if (battleState.matchCoins > 0) {
@@ -558,7 +619,10 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     addQuestPoints,
     unlockSrpgPartner,
     stage.unlockReward,
-    stage.id
+    stage.id,
+    lineup.length,
+    isTutorialStage,
+    tutorialStorageKey
   ]);
 
   const handleTileActivate = useCallback(
@@ -729,16 +793,88 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     setQuizFeedback(null);
     setPreviewTile(null);
     setActiveEffects([]);
-    setBattleState(createBattleState({ stageId: 'lakeside_meadow', mode: '1p' }));
+    setBattleState(
+      createBattleState({
+        stageId: 'lakeside_meadow',
+        mode: '1p',
+        lineup: lineup.length > 0 ? lineup : ['blade', 'singer']
+      })
+    );
     setHasStarted(true);
-  }, [clearAllTimers]);
+  }, [clearAllTimers, lineup]);
 
   const handleStartBattle = useCallback(() => {
     soundEngine.init();
     soundEngine.powerUp();
+    usedWordIdsRef.current.clear();
+    settledMatchRef.current = false;
+    quizLockedRef.current = false;
+    aiRunningTurnRef.current = '';
     matchStartMsRef.current = Date.now();
+    setActiveStageId('lakeside_meadow');
+    setNewlyUnlockedId(null);
+    setActiveQuiz(null);
+    setQuizFeedback(null);
+    setPreviewTile(null);
+    setActiveEffects([]);
+    setBattleState(
+      createBattleState({
+        stageId: 'lakeside_meadow',
+        mode: '1p',
+        lineup: lineup.length > 0 ? lineup : ['blade', 'singer']
+      })
+    );
+    setShowBossIntro(Boolean(SRPG_STAGES.lakeside_meadow?.bossIntro));
+    setHasStarted(true);
+  }, [lineup]);
+
+  const handleStartTutorialBattle = useCallback(() => {
+    soundEngine.init();
+    soundEngine.powerUp();
+    usedWordIdsRef.current.clear();
+    settledMatchRef.current = false;
+    quizLockedRef.current = false;
+    aiRunningTurnRef.current = '';
+    matchStartMsRef.current = Date.now();
+    setActiveStageId('tutorial_camp');
+    setTutorialIntroStep(0);
+    setShowBossIntro(false);
+    setNewlyUnlockedId(null);
+    setActiveQuiz(null);
+    setQuizFeedback(null);
+    setPreviewTile(null);
+    setActiveEffects([]);
+    setBattleState(
+      createBattleState({
+        stageId: 'tutorial_camp',
+        mode: '1p'
+      })
+    );
     setHasStarted(true);
   }, []);
+
+  const handleDismissTutorialPrompt = useCallback(() => {
+    try {
+      localStorage.setItem(tutorialStorageKey, '1');
+    } catch (e) {}
+    setTutorialDone(true);
+  }, [tutorialStorageKey]);
+
+  const handleSkipTutorial = useCallback(() => {
+    clearAllTimers();
+    stopSpeech();
+    handleDismissTutorialPrompt();
+    setActiveStageId('lakeside_meadow');
+    setHasStarted(false);
+  }, [clearAllTimers, handleDismissTutorialPrompt]);
+
+  const handleProceedToStage1 = useCallback(() => {
+    clearAllTimers();
+    stopSpeech();
+    handleDismissTutorialPrompt();
+    setActiveStageId('lakeside_meadow');
+    handleStartBattle();
+  }, [clearAllTimers, handleDismissTutorialPrompt, handleStartBattle]);
 
   // Hover inspection info chip
   const inspectTile = previewTile || cursorTile;
@@ -806,6 +942,30 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     ? 'abc'
     : settings?.qualifyingBook || (scope.bookRaw && scope.bookRaw !== 'all' ? scope.bookRaw : null);
 
+  if (!hasStarted) {
+    return (
+      <SrpgPrepCamp
+        stage={SRPG_STAGES.lakeside_meadow}
+        lineup={lineup}
+        onChangeLineup={handleChangeLineup}
+        unlockedIds={srpgUnlocked || []}
+        onStartBattle={handleStartBattle}
+        onStartTutorial={handleStartTutorialBattle}
+        tutorialDone={tutorialDone}
+        onDismissTutorialPrompt={handleDismissTutorialPrompt}
+        onBack={() => {
+          soundEngine.click();
+          stopSpeech();
+          onBack?.();
+        }}
+        isEn={isEn}
+        onToggleLang={() => setLang(isEn ? 'zh' : 'en')}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+      />
+    );
+  }
+
   return (
     <div
       data-srpg-root="true"
@@ -813,8 +973,33 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-stone-900 text-stone-100'
       }`}
     >
+      {/* ── Boss Intro Loading / Transition Banner (Stage 1+) ── */}
+      {!isTutorialStage && showBossIntro && !isEnded && (
+        <SrpgBossIntroBanner
+          bossIntro={stage.bossIntro}
+          isEn={isEn}
+          onClose={() => setShowBossIntro(false)}
+        />
+      )}
+
+      {/* ── Stage 0 Interactive Tutorial Coach ── */}
+      {isTutorialStage && !isEnded && (
+        <SrpgTutorialCoach
+          introStep={tutorialIntroStep}
+          onNextIntro={() => setTutorialIntroStep((s) => Math.min(3, s + 1))}
+          onSkipTutorial={handleSkipTutorial}
+          battleState={battleState}
+          activeUnit={activeUnit}
+          isEn={isEn}
+        />
+      )}
+
       {/* ── Top Compact Rukai HUD Bar ── */}
-      <header className="shrink-0 z-20 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-1.5 bg-gradient-to-r from-stone-950 via-red-950/90 to-stone-950 border-b-2 border-amber-500/50 shadow-md">
+      <header
+        className={`shrink-0 z-20 flex items-center justify-between gap-2 px-2.5 sm:px-4 py-1.5 bg-gradient-to-r from-stone-950 via-red-950/90 to-stone-950 border-b-2 border-amber-500/50 shadow-md ${
+          isTutorialStage && tutorialIntroStep === 0 ? 'ring-2 ring-emerald-400 animate-pulse' : ''
+        }`}
+      >
         {/* Left: Back + Title */}
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -961,7 +1146,11 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
       {/* ── Responsive Split Workspace: Left Battlefield + Right Command/Quiz Panel (Desktop/iPad) | Top/Bottom (Mobile) ── */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         {/* ── Main Battlefield Canvas ── */}
-        <main className="relative flex-1 min-w-0 min-h-0">
+        <main
+          className={`relative flex-1 min-w-0 min-h-0 ${
+            isTutorialStage && tutorialIntroStep === 1 ? 'ring-4 ring-inset ring-sky-400/90' : ''
+          }`}
+        >
         <SrpgCanvas
           state={battleState}
           isDark={isDark}
@@ -1055,71 +1244,15 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
             )}
           </div>
         )}
-
-        {/* Pre-Battle Intro Modal (Centered above fold, guarantees Start button visible) */}
-        {!hasStarted && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm">
-            <div className="w-full max-w-md rounded-3xl bg-gradient-to-b from-stone-900/95 to-stone-950/95 border-2 border-amber-400/60 p-4 sm:p-6 shadow-2xl text-center space-y-3">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-black">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Wutai Tactics • Stage 1' : '霧臺守護戰棋 • 第一關'}</span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black text-white">
-                {isEn ? stage.titleEn : stage.titleZh}
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-                {isEn ? stage.subtitleEn : stage.subtitleZh}
-              </p>
-
-              <div className="grid grid-cols-3 gap-2 py-1 text-left">
-                <div className="p-2 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[11px] font-black text-sky-300">
-                    {isEn ? '1. Move' : '1. 走位無壓'}
-                  </div>
-                  <div className="text-[10px] text-stone-300 mt-0.5">
-                    {isEn ? 'No timer on move' : '藍格走位不限時'}
-                  </div>
-                </div>
-                <div className="p-2 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[11px] font-black text-amber-300">
-                    {isEn ? '2. Quiz 20s' : '2. 20秒答題'}
-                  </div>
-                  <div className="text-[10px] text-stone-300 mt-0.5">
-                    {isEn ? 'Wrong = rest' : '答錯原地休息'}
-                  </div>
-                </div>
-                <div className="p-2 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[11px] font-black text-rose-300">
-                    {isEn ? '3. Face' : '3. 選朝向'}
-                  </div>
-                  <div className="text-[10px] text-stone-300 mt-0.5">
-                    {isEn ? 'Backstab +50%' : '背擊 +50% 免反擊'}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-srpg-start="true"
-                onClick={handleStartBattle}
-                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white font-black text-base shadow-lg shadow-amber-500/30 active:scale-98 transition cursor-pointer"
-              >
-                {isEn ? 'Start Battle' : '開始戰鬥'}
-              </button>
-            </div>
-          </div>
-        )}
       </main>
 
       {/* ── Right Command & Quiz Panel (Desktop/iPad) / Bottom Fixed Panel (Mobile) ── */}
-      <aside className="shrink-0 z-20 w-full h-[196px] md:h-auto md:w-80 lg:w-[340px] bg-stone-950/95 border-t-2 md:border-t-0 md:border-l-2 border-amber-500/40 px-3 py-2.5 md:p-4 flex flex-col justify-center overflow-y-auto">
+      <aside
+        className={`shrink-0 z-20 w-full h-[196px] md:h-auto md:w-80 lg:w-[340px] bg-stone-950/95 border-t-2 md:border-t-0 md:border-l-2 border-amber-500/40 px-3 py-2.5 md:p-4 flex flex-col justify-center overflow-y-auto ${
+          isTutorialStage && tutorialIntroStep === 2 ? 'ring-4 ring-inset ring-amber-400/90' : ''
+        }`}
+      >
         <div className="w-full space-y-3">
-          {!hasStarted && (
-            <div className="text-center text-xs text-stone-400 font-bold">
-              {isEn ? 'Prepare for battle on Lakeside Meadow!' : '點擊左側「開始戰鬥」守護湖畔草原！'}
-            </div>
-          )}
-
           {/* MOVE PHASE */}
           {hasStarted && !isEnded && battleState.phase === 'move' && activeUnit && (
             <div className="space-y-2.5">
@@ -1472,9 +1605,15 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
         <div className="fixed inset-0 z-40 flex items-center justify-center p-3 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
           <div className="w-full max-w-lg rounded-3xl bg-stone-900 border-2 border-amber-400/60 p-4 sm:p-6 shadow-2xl space-y-4 my-auto">
             <div className="text-center space-y-1">
-              <div className="text-3xl">{battleState.phase === 'victory' ? '🏆' : '🌿'}</div>
+              <div className="text-3xl">
+                {isTutorialStage ? '🎓' : battleState.phase === 'victory' ? '🏆' : '🌿'}
+              </div>
               <h2 className="text-xl sm:text-2xl font-black text-white">
-                {battleState.phase === 'victory'
+                {isTutorialStage
+                  ? isEn
+                    ? 'Training Camp Complete!'
+                    : '新手訓練營通關！'
+                  : battleState.phase === 'victory'
                   ? isEn
                     ? 'Lakeside Meadow Secured!'
                     : '湖畔草原守護勝利！'
@@ -1483,13 +1622,17 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
                   : '先撤退整隊再戰！'}
               </h2>
               <p className="text-xs text-stone-300">
-                {isEn
+                {isTutorialStage
+                  ? isEn
+                    ? 'You mastered front/side counter, healing & backstab (+10 Coins)!'
+                    : '已掌握正面/側面反擊、補血救援與背後必殺（獎勵 ＋10 金幣）！'
+                  : isEn
                   ? `Quiz: ${battleState.correctCount}/${battleState.answeredCount} • Best Streak: ${battleState.bestStreak}`
                   : `英文答對：${battleState.correctCount}/${battleState.answeredCount} 題 • 最高連對：${battleState.bestStreak}`}
               </p>
             </div>
 
-            {battleState.phase === 'victory' && (newlyUnlockedId || srpgUnlocked?.includes('sambar')) && (
+            {!isTutorialStage && battleState.phase === 'victory' && (newlyUnlockedId || srpgUnlocked?.includes('sambar')) && (
               <div className="p-3 rounded-2xl bg-amber-500/20 border border-amber-400/60 flex items-center gap-3">
                 <img
                   src="/assets/srpg/portraits/sambar.webp"
@@ -1535,16 +1678,18 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
               </div>
             )}
 
-            <HonorSubmissionCard
-              mode={scope.isAlphabetMode ? 'srpg-abc' : 'srpg-vocab'}
-              book={honorBook}
-              score={finalScore}
-              time={matchElapsedSec}
-              correctCount={battleState.correctCount}
-              totalCount={Math.max(1, battleState.answeredCount)}
-              rangeText={isEn ? stage.titleEn : stage.titleZh}
-              reviewWords={battleState.wrongWords}
-            />
+            {!isTutorialStage && (
+              <HonorSubmissionCard
+                mode={scope.isAlphabetMode ? 'srpg-abc' : 'srpg-vocab'}
+                book={honorBook}
+                score={finalScore}
+                time={matchElapsedSec}
+                correctCount={battleState.correctCount}
+                totalCount={Math.max(1, battleState.answeredCount)}
+                rangeText={isEn ? stage.titleEn : stage.titleZh}
+                reviewWords={battleState.wrongWords}
+              />
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -1561,11 +1706,19 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
               </button>
               <button
                 type="button"
-                onClick={handleRestart}
+                onClick={isTutorialStage ? handleProceedToStage1 : handleRestart}
                 className="py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>{isEn ? 'Play Again' : '再戰一局'}</span>
+                <span>
+                  {isTutorialStage
+                    ? isEn
+                      ? 'Start Stage 1'
+                      : '挑戰第一關'
+                    : isEn
+                    ? 'Play Again'
+                    : '再戰一局'}
+                </span>
               </button>
             </div>
           </div>

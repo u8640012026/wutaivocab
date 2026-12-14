@@ -26,7 +26,7 @@ function makeUnit(spawn, index) {
   const isBoss = Boolean(spawn.isBoss);
   const hpMult = isBoss ? 1.35 : 1.0;
   const atkMult = isBoss ? 1.15 : 1.0;
-  const maxHp = Math.round(tpl.maxHp * hpMult);
+  const maxHp = spawn.hpOverride ? spawn.hpOverride : Math.round(tpl.maxHp * hpMult);
   const atk = Math.round(tpl.atk * atkMult);
   return {
     uid: spawn.uid,
@@ -173,7 +173,8 @@ export function getTurnOrderPreview(units, count = 8, activeUid = null) {
 export function createBattleState({
   stageId = 'lakeside_meadow',
   mode = '1p',
-  controllers = null
+  controllers = null,
+  lineup = null
 } = {}) {
   const stage = SRPG_STAGES[stageId] || SRPG_STAGES.lakeside_meadow;
   const resolvedControllers = controllers || {
@@ -181,7 +182,28 @@ export function createBattleState({
     p2: mode === '2p' ? 'human' : 'ai'
   };
 
-  const initialUnits = stage.spawns.map((s, idx) => makeUnit(s, idx));
+  let resolvedSpawns = stage.spawns;
+  if (Array.isArray(lineup) && lineup.length > 0) {
+    const p1Slots = stage.p1Slots || [
+      { col: 1, row: 4, facing: 'ne' },
+      { col: 2, row: 5, facing: 'ne' },
+      { col: 0, row: 5, facing: 'ne' },
+      { col: 1, row: 5, facing: 'ne' },
+      { col: 2, row: 4, facing: 'ne' }
+    ];
+    const p1Spawns = lineup.slice(0, p1Slots.length).map((templateId, idx) => ({
+      uid: `p1_${templateId}_${idx}`,
+      templateId,
+      team: 'p1',
+      col: p1Slots[idx].col,
+      row: p1Slots[idx].row,
+      facing: p1Slots[idx].facing || 'ne'
+    }));
+    const p2Spawns = stage.spawns.filter((s) => s.team !== 'p1');
+    resolvedSpawns = [...p1Spawns, ...p2Spawns];
+  }
+
+  const initialUnits = resolvedSpawns.map((s, idx) => makeUnit(s, idx));
   const { units, activeUid } = advanceToNextUnit(initialUnits);
   const firstUnit = units.find((u) => u.uid === activeUid);
   const firstController = firstUnit ? (firstUnit.controller || resolvedControllers[firstUnit.team]) : 'human';
