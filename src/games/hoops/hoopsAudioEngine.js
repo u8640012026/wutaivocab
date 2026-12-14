@@ -2,7 +2,8 @@
 // Prioritizes custom /audio/bgm/hoops_arcade.mp3 (drop-in ready for Suno/Mixkit/Pixabay CC0 tracks),
 // falling back cleanly to bundled /audio/beats/beat.mp3 + 128 BPM synth pulse if missing or blocked.
 
-const CUSTOM_TRACK_URL = '/audio/bgm/hoops_arcade.mp3';
+const CLASSIC_TRACK_URL = '/audio/bgm/hoops_arcade_classic.mp3';
+const FRENZY_TRACK_URL = '/audio/bgm/hoops_arcade.mp3';
 const FALLBACK_TRACK_URL = '/audio/beats/beat.mp3';
 
 export function createHoopsAudioController() {
@@ -18,31 +19,42 @@ export function createHoopsAudioController() {
   let isMuted = false;
   let isSprint = false;
   let resolvedUrl = null;
-  let resolvePromise = null;
+  const resolvedByVariant = new Map();
+  const resolvePromises = new Map();
 
   let beatIndex = 0;
   let lastBeatTimeMs = 0;
   let smoothedBass = 0;
   let smoothedMid = 0;
 
-  const resolveTrackUrl = async () => {
-    if (resolvedUrl) return resolvedUrl;
-    if (!resolvePromise) {
-      resolvePromise = (async () => {
-        try {
-          const res = await fetch(CUSTOM_TRACK_URL, { method: 'HEAD' });
-          const ct = String(res.headers.get('content-type') || '').toLowerCase();
-          // Guard against Cloudflare Pages SPA returning 200 text/html for missing files
-          if (res.ok && (ct.startsWith('audio/') || ct.includes('octet-stream'))) {
-            resolvedUrl = CUSTOM_TRACK_URL;
-            return resolvedUrl;
-          }
-        } catch {}
-        resolvedUrl = FALLBACK_TRACK_URL;
-        return resolvedUrl;
-      })();
+  const resolveTrackUrl = async (variant = 'classic') => {
+    const key = variant === 'frenzy' ? 'frenzy' : 'classic';
+    if (resolvedByVariant.has(key)) {
+      resolvedUrl = resolvedByVariant.get(key);
+      return resolvedUrl;
     }
-    return resolvePromise;
+    if (!resolvePromises.has(key)) {
+      const candidateUrl = key === 'frenzy' ? FRENZY_TRACK_URL : CLASSIC_TRACK_URL;
+      resolvePromises.set(
+        key,
+        (async () => {
+          try {
+            const res = await fetch(candidateUrl, { method: 'HEAD' });
+            const ct = String(res.headers.get('content-type') || '').toLowerCase();
+            // Guard against Cloudflare Pages SPA returning 200 text/html for missing files
+            if (res.ok && (ct.startsWith('audio/') || ct.includes('octet-stream'))) {
+              resolvedByVariant.set(key, candidateUrl);
+              resolvedUrl = candidateUrl;
+              return candidateUrl;
+            }
+          } catch {}
+          resolvedByVariant.set(key, FALLBACK_TRACK_URL);
+          resolvedUrl = FALLBACK_TRACK_URL;
+          return FALLBACK_TRACK_URL;
+        })()
+      );
+    }
+    return resolvePromises.get(key);
   };
 
   const ensureNodes = (url) => {
@@ -104,12 +116,12 @@ export function createHoopsAudioController() {
     }
   };
 
-  const start = async (muted = false) => {
+  const start = async (muted = false, variant = 'classic') => {
     isMuted = Boolean(muted);
     isStarted = true;
     if (isDisposed) return;
     try {
-      const url = await resolveTrackUrl();
+      const url = await resolveTrackUrl(variant);
       if (isDisposed || !isStarted) return;
       ensureNodes(url);
       if (audioCtx && audioCtx.state === 'suspended') {

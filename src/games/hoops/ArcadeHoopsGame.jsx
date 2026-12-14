@@ -532,7 +532,7 @@ export const ArcadeHoopsGame = ({
       soundEngine.hoopCoinStart();
       setTimeout(() => soundEngine.hoopGateClack(), 140);
       audioCtrlRef.current?.setSprintRate(false);
-      audioCtrlRef.current?.start(soundEngine.isMuted);
+      audioCtrlRef.current?.start(soundEngine.isMuted, cleanVariant);
 
       if (freshQ.autoSpeak) {
         setTimeout(() => {
