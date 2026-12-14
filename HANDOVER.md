@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-14（《霧臺守護戰棋 / Wutai Tactics》第一關湖畔草原路線 A 2D 繪本等角戰棋上線，整合單字館探索解謎 `?view=srpg` 與護照夥伴解鎖）  
+> **最後整理**：2026-12-14（《霧臺守護戰棋》備戰營地／第 0 關中文語音互動教學／Boss 登場橫幅上線 `c043245` ＋《籃球神射手》節拍 BGM 與 3D 霓虹應援彩帶氛圍升級 `676d467`）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -121,6 +121,18 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-14 《霧臺守護戰棋 / Wutai Tactics》備戰營地、第 0 關中文語音互動教學與 Boss 登場橫幅上線（`c043245`）**：
+  1. **備戰營地 (`SrpgPrepCamp.jsx` / `public/assets/srpg/prep-camp-background.webp`)**：
+     - 整合 16:9 水彩繪本備戰底圖（壓縮至 `1600×900` / ~245 KB），上方 5 座原民圖騰石座精準疊加出戰角色立繪、陰影與標籤，下方苧麻蓆顯示英雄池（`SPD / MOV / RNG`、技能與朝向反擊詳情、未解鎖鎖頭提示與敵軍預覽）；支援 `localStorage` 陣容記憶、少派人（≤ 2 人）高手挑戰通關 `+20%` 金幣、中英雙語／日夜版與手機直立自適應。
+  2. **第 0 關「神山訓練營」＋ `zh-TW` 語音引導 (`SrpgTutorialCoach.jsx` / `srpgRoster.js` / `audio.js`)**：
+     - 備戰營地右上角常駐「📖 新手教學」按鈕（首次進入以不擋版面之浮動歡迎條提示，完成或略過後收進按鈕內供反覆練習）；包含備戰選角 2 步、戰場 3 大區域聚光燈（順序條／移動藍格／作答區），以及演練 A（打正/側面會被近戰反擊）、演練 B（吟唱者補血）、演練 C（繞背 `+50%` 免反擊必殺）。
+     - `src/services/audio.js` 新增 `speakChinese()` 支援繁體中文瀏覽器 TTS 引導與重聽按鈕（英文作答 `quiz` 階段自動讓道不搶英文單字發音）。
+  3. **Boss 登場過場橫幅 (`SrpgBossIntroBanner.jsx` / `WutaiSrpgGame.jsx`)**：
+     - 第一關開戰自動播放 3.2 秒「水鹿靈使」登場台詞與十字群補戰術提示（點擊可略過），通過 `lint`（0 errors）、`build` 與 `smoke_test.mjs` 6 階段全量驗證。
+
+- **2026-12-14 《籃球神射手 / Hoop Master》節拍對齊 BGM 與 3D 賽場氛圍升級（`eec807b`、`676d467`）**：
+  - 新增 45s 經典與 60s 狂熱雙節拍對齊 Pixabay BGM 曲目；優化擦板投籃容錯 (`hoopsPhysics.js`)，並於 `HoopsCanvas3D.jsx` 加入夜間霓虹柱脈動、日間應援氣球彈跳、末 10 秒鏡頭微震與進球／結束彩帶粒子爆發 (`confettiBurstSeq`)。
+
 - **2026-12-14 《霧臺守護戰棋 / Wutai Tactics》第一關「湖畔草原」上線（`?view=srpg`，單字館「探索解謎」）**：
   1. **純邏輯戰棋引擎與 Phase 2 戰鬥數值 (`src/games/srpg/{isoMath,srpgRoster,srpgEngine,srpgAi,srpgQuestionEngine}.js`)**：
      - 實作 2:1 等角投影與 `screenToTile` 數學反算、`6×6` BFS 移動與 `findMovePath` 逐格步行路徑、Fire Emblem 藍/淡紅預覽/紅/綠範圍、8 格 CT 輪動條、正面 100% / 側面 +20% / 背面 +50% 傷害與反擊規則（背擊／魔法不反擊）、評分制敵方 AI（集火收頭、側背走位、水鹿範圍補血），並支援單角 `controller: 'ai'` 自動派駐隨機 AI 助戰小兵（山兔或樹蛙）。
@@ -129,7 +141,7 @@
      - 透過 Sharp 管線將 `SRPG/` 與 GPT 動作精靈圖裁邊、歸一化腳底 `pivot`／`bladeTip`／`orb` 錨點並轉壓縮為 52 檔精靈＋5 檔頭像＋背景 WebP (`public/assets/srpg/`)，原始 `SRPG/` 列入 `.gitignore` 僅留本機；實作男勇短衝二連斬兩段跳字、女吟螺旋繞身光粒、水鹿杖頭發光、三角色 `hit` 受擊、格檔音效/閃避左右閃身、`1.16×` 微縮＋前景半透明讓路（`alpha=0.38`）與點擊敵我角色顯示移動範圍。
      - 桌機／橫向 iPad 採「左戰場＋右固定指揮作答欄」、手機直立採「上戰場＋下固定面板」，全程零跳動零捲動；**走位不限時、3 選 1 英語答題才啟動 20 秒倒數**（答錯/超時顯示正解＋`0.78x` 慢速發音並原地休息），支援滑鼠、觸控（確定 OK / 取消 Cancel）與鍵盤（WASD/方向鍵/Enter/Esc/1-3），以及雙語／日夜版。
   3. **系統整合與驗證 (`Lobby.jsx` / `App.jsx` / `StudentContext.jsx` / `LeaderboardView.jsx` / `smoke_test.mjs`)**：
-     - 註冊於單字館「探索解謎」與 `?view=srpg` 直達，通關第一關寫入 `daily_quest._srpg_progress` 先收錄已解鎖水鹿（待後續備戰選角頁串接，訪客 `999999` 本機隔離），並通過 `lint`、`build` 與 `smoke_test.mjs` 6 階段全量驗證。（後續待辦：5 格備戰選角室連動 8 星寶典、第 2–6 關與 1P/2P 對戰）。
+     - 註冊於單字館「探索解謎」與 `?view=srpg` 直達，通關第一關寫入 `daily_quest._srpg_progress` 收錄已解鎖水鹿並於備戰營地解鎖派遣（訪客 `999999` 本機隔離），並通過 `lint`、`build` 與 `smoke_test.mjs` 6 階段全量驗證。（後續待辦：連動 8 星寶典、第 2–6 關與 1P/2P 對戰）。
 
 - **2026-12-13 《籃球神射手 / Hoop Master》v2.0 電子立式 2×2／2+1 商用街機全面改版（`?view=hoops`）**：
   1. **部件化商用機台與節拍連動 LED (`src/games/hoops/{ArcadeHoopsGame,HoopsCanvas3D}.jsx` / `hoopsAudioEngine.js` / `public/assets/hoops/*.webp`)**：
