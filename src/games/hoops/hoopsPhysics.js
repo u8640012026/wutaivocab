@@ -250,11 +250,11 @@ export function resolveFlickGesture({
   const targetHoop = hoops[targetHoopIndex] || hoops[0];
 
   // Precision error controls Swish vs Bank-in vs Rim-out
-  // Natural smooth flicks fall generously inside [0, 0.85] -> high make rate!
+  // Slightly stricter than original while staying forgiving on general direction
   const laneCenterX = hoops.length === 3 && !isUpper ? 0.5 : isRight ? 0.72 : 0.28;
-  const lateralErr = Math.abs(projX - laneCenterX) / 0.24;
+  const lateralErr = Math.abs(projX - laneCenterX) / 0.21;
   const targetLift = isUpper ? 0.74 : 0.34;
-  const verticalErr = Math.abs(clamp(liftScore, 0.1, 1.2) - targetLift) / 0.46;
+  const verticalErr = Math.abs(clamp(liftScore, 0.1, 1.2) - targetLift) / 0.42;
   const precisionErr = clamp(lateralErr * 0.52 + verticalErr * 0.48, 0, 1.35);
 
   // Origin inside player's trough near startNormX
@@ -299,11 +299,11 @@ export function createFlickShotBall({
   const targetHoop = hoops[hoopIdx] || hoops[0];
   const err = gesture.precisionErr ?? 0.35;
 
-  // Generous arcade hit window: <= 0.54 swish, <= 0.94 quick guided bank-in, > 0.94 rim out
+  // Slightly stricter arcade hit window: <= 0.48 swish, <= 0.82 bank-in, > 0.82 rim out
   let outcome = 'swish';
-  if (err > 0.94) {
+  if (err > 0.82) {
     outcome = 'rim_out';
-  } else if (err > 0.54) {
+  } else if (err > 0.48) {
     outcome = 'bank_in';
   }
 

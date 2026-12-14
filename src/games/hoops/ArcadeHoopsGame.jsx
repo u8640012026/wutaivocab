@@ -266,7 +266,13 @@ export const ArcadeHoopsGame = ({
     setGameState('gameover');
 
     soundEngine.hoopGateClack();
-    if (scoreRef.current >= 200) {
+    if (scoreRef.current >= 500) {
+      soundEngine.hoopCrowdCheer();
+      simRef.current.confettiBurstSeq = (simRef.current.confettiBurstSeq || 0) + 1;
+      try {
+        confetti({ particleCount: 90, spread: 95, origin: { y: 0.52 } });
+      } catch {}
+    } else if (scoreRef.current >= 200) {
       soundEngine.win();
       try {
         confetti({ particleCount: 60, spread: 80, origin: { y: 0.55 } });
@@ -287,6 +293,7 @@ export const ArcadeHoopsGame = ({
 
       if (next === 15) {
         audioCtrlRef.current?.setSprintRate(true);
+        simRef.current.confettiBurstSeq = (simRef.current.confettiBurstSeq || 0) + 1;
         showBanner(
           isEn ? 'FINAL 15s! MONEY BALL 2X!' : '最後 15 秒！黃金彩球 2 倍分！',
           'gold',
@@ -413,6 +420,9 @@ export const ArcadeHoopsGame = ({
         else soundEngine.hoopBankIn();
         if (nextCombo >= 3 || ev.isGoldBonusHoop) {
           soundEngine.hoopBonusChime(nextCombo);
+        }
+        if (nextCombo >= 5 && nextCombo % 2 === 1) {
+          simRef.current.confettiBurstSeq = (simRef.current.confettiBurstSeq || 0) + 1;
         }
 
         if (curQ.audioText && !soundEngine.isMuted) {
@@ -718,9 +728,15 @@ export const ArcadeHoopsGame = ({
           onShotEvent={handleShotEvent}
         />
 
-        {/* Final 10s Breathing Red Edge Alert */}
+        {/* Final 10s Full-Screen Breathing Red Tension Vignette */}
         {isFinal10 && (
-          <div className="pointer-events-none fixed inset-0 z-10 border-4 sm:border-8 border-rose-500/75 shadow-[inset_0_0_55px_rgba(244,63,94,0.65)] animate-pulse" />
+          <div
+            className="pointer-events-none fixed inset-0 z-10 border-4 sm:border-8 border-rose-500/80 shadow-[inset_0_0_95px_rgba(244,63,94,0.78)] animate-pulse"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 50%, transparent 56%, rgba(225, 29, 72, 0.28) 100%)',
+            }}
+          />
         )}
 
         {/* Top Minimal Arcade Header (mobile single-row, zero overlap) */}

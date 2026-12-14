@@ -464,18 +464,25 @@ export const HoopsCanvas3D = ({
     // Dual-aspect camera framing:
     // Mobile portrait (< 0.85): pulls pillars edge-to-edge so the upright cabinet fills 85%-90% of the screen!
     // Desktop / tablet landscape: tall centered cabinet flanked by atmospheric arcade hall.
+    const baseCamPos = { x: 0, y: 3.18, z: 9.35 };
     const applyResponsiveCamera = (w, h) => {
       const aspect = Math.max(0.42, w / Math.max(1, h));
       if (aspect < 0.85) {
         camera.fov = 54;
         const fovRad = THREE.MathUtils.degToRad(54);
         const targetZ = Math.max(9.2, 2.66 / (Math.tan(fovRad / 2) * aspect) - 1.40);
+        baseCamPos.x = 0;
+        baseCamPos.y = 3.22;
+        baseCamPos.z = targetZ;
         camera.position.set(0, 3.22, targetZ);
         camera.lookAt(0, 2.74, -0.55);
       } else {
         camera.fov = 50;
         const fovRad = THREE.MathUtils.degToRad(50);
         const minFitZ = Math.max(9.35, 2.70 / (Math.tan(fovRad / 2) * aspect) - 1.35);
+        baseCamPos.x = 0;
+        baseCamPos.y = 3.18;
+        baseCamPos.z = minFitZ;
         camera.position.set(0, 3.18, minFitZ);
         camera.lookAt(0, 2.94, -0.8);
       }
@@ -528,6 +535,126 @@ export const HoopsCanvas3D = ({
     const bgPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(34, 19.125)), bgMat);
     bgPlane.position.set(0, 3.3, -10.5);
     scene.add(bgPlane);
+
+    // ── Night Arcade Flank Wave-Dance Neon Columns ──
+    const nightArcadeLightsGroup = new THREE.Group();
+    nightArcadeLightsGroup.visible = isDarkRef.current;
+    scene.add(nightArcadeLightsGroup);
+    const neonBarGeo = trackGeo(new THREE.BoxGeometry(0.22, 4.6, 0.14));
+    const neonColumns = [];
+    const neonPalette = [0x22d3ee, 0xe879f9, 0xfbbf24, 0x34d399, 0x38bdf8, 0xf472b6];
+    for (const side of [-1, 1]) {
+      for (let idx = 0; idx < 6; idx += 1) {
+        const mat = trackMat(
+          new THREE.MeshBasicMaterial({
+            color: neonPalette[idx % neonPalette.length],
+            transparent: true,
+            opacity: 0.45,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        const col = new THREE.Mesh(neonBarGeo, mat);
+        const xPos = side * (4.6 + idx * 0.92);
+        const zPos = -7.8 - idx * 0.36;
+        col.position.set(xPos, 2.8, zPos);
+        nightArcadeLightsGroup.add(col);
+        neonColumns.push({ mesh: col, mat, idx, side, baseColor: neonPalette[idx % neonPalette.length] });
+      }
+    }
+
+    // ── Day Stadium Flank Cheering Balloons (teardrop Lathe + knot + string) ──
+    const dayCheerGroup = new THREE.Group();
+    dayCheerGroup.visible = !isDarkRef.current;
+    scene.add(dayCheerGroup);
+    const balloonProfile = [
+      new THREE.Vector2(0.01, -0.38),
+      new THREE.Vector2(0.06, -0.34),
+      new THREE.Vector2(0.16, -0.22),
+      new THREE.Vector2(0.28, -0.02),
+      new THREE.Vector2(0.32, 0.14),
+      new THREE.Vector2(0.27, 0.30),
+      new THREE.Vector2(0.15, 0.40),
+      new THREE.Vector2(0.0, 0.43),
+    ];
+    const balloonGeo = trackGeo(new THREE.LatheGeometry(balloonProfile, 16));
+    const knotGeo = trackGeo(new THREE.ConeGeometry(0.055, 0.08, 8));
+    const stringGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.95, 6));
+    const stringMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.72 })
+    );
+    const cheerBalloons = [];
+    const balloonColors = [0xf43f5e, 0xf59e0b, 0x38bdf8, 0x10b981, 0xa855f7];
+    for (const side of [-1, 1]) {
+      for (let idx = 0; idx < 5; idx += 1) {
+        const bGroup = new THREE.Group();
+        const mat = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: balloonColors[(idx + (side > 0 ? 2 : 0)) % balloonColors.length],
+            roughness: 0.16,
+            metalness: 0.08,
+          })
+        );
+        const body = new THREE.Mesh(balloonGeo, mat);
+        const knot = new THREE.Mesh(knotGeo, mat);
+        knot.position.y = -0.41;
+        const str = new THREE.Mesh(stringGeo, stringMat);
+        str.position.y = -0.90;
+        bGroup.add(body, knot, str);
+        const baseX = side * (4.35 + idx * 0.95);
+        const baseY = 1.75 + (idx % 2) * 0.65;
+        const baseZ = -7.2 - idx * 0.38;
+        bGroup.position.set(baseX, baseY, baseZ);
+        dayCheerGroup.add(bGroup);
+        cheerBalloons.push({ mesh: bGroup, baseX, baseY, baseZ, idx, side });
+      }
+    }
+
+    // ── Full-Stadium Confetti Ribbon Pool (for high combo / final 15s / high score) ──
+    const confettiGeo = trackGeo(new THREE.PlaneGeometry(0.16, 0.09));
+    const confettiColors = [0xfde047, 0x22d3ee, 0xf43f5e, 0x4ade80, 0xf97316, 0xe879f9];
+    const confettiPool = Array.from({ length: 64 }, (_, i) => {
+      const mat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: confettiColors[i % confettiColors.length],
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+        })
+      );
+      const mesh = new THREE.Mesh(confettiGeo, mat);
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, mat, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0 };
+    });
+
+    const spawnConfettiBurst = (count = 40) => {
+      let spawned = 0;
+      for (let i = 0; i < confettiPool.length; i += 1) {
+        const c = confettiPool[i];
+        if (c.life > 0) continue;
+        const side = spawned % 2 === 0 ? -1 : 1;
+        c.life = 1.6 + Math.random() * 1.1;
+        c.maxLife = c.life;
+        c.mesh.position.set(
+          side * (2.8 + Math.random() * 2.8),
+          1.4 + Math.random() * 2.4,
+          -3.6 - Math.random() * 2.8
+        );
+        c.vx = -side * (1.2 + Math.random() * 2.4);
+        c.vy = 2.8 + Math.random() * 3.4;
+        c.vz = (Math.random() - 0.5) * 2.2;
+        c.rx = (Math.random() - 0.5) * 10;
+        c.ry = (Math.random() - 0.5) * 10;
+        c.rz = (Math.random() - 0.5) * 10;
+        c.mat.opacity = 1;
+        c.mesh.visible = true;
+        spawned += 1;
+        if (spawned >= count) break;
+      }
+    };
+    let lastConfettiSeq = 0;
 
     // ══════════════════════════════════════════════════════════════
     // MODULAR COMMERCIAL ARCADE CABINET GROUP (2P duplication ready)
@@ -938,6 +1065,8 @@ export const HoopsCanvas3D = ({
       hemiLight.groundColor.setHex(dark ? 0x1e1b4b : 0x78350f);
       hemiLight.intensity = dark ? 1.25 : 1.55;
       keyLight.intensity = dark ? 1.45 : 1.75;
+      nightArcadeLightsGroup.visible = dark;
+      dayCheerGroup.visible = !dark;
     };
 
     const ro = new ResizeObserver(() => {
@@ -1246,6 +1375,71 @@ export const HoopsCanvas3D = ({
         const ratio = p.life / p.maxLife;
         p.mat.opacity = ratio;
         p.mesh.scale.setScalar(0.5 + ratio * 0.85);
+      }
+
+      // Step confetti ribbons
+      for (const c of confettiPool) {
+        if (c.life <= 0) continue;
+        c.life -= dt;
+        if (c.life <= 0) {
+          c.mesh.visible = false;
+          continue;
+        }
+        c.vy -= 4.6 * dt;
+        c.vx *= Math.exp(-1.1 * dt);
+        c.mesh.position.x += c.vx * dt;
+        c.mesh.position.y += c.vy * dt;
+        c.mesh.position.z += c.vz * dt;
+        c.mesh.rotation.x += c.rx * dt;
+        c.mesh.rotation.y += c.ry * dt;
+        c.mesh.rotation.z += c.rz * dt;
+        c.mat.opacity = Math.min(1, (c.life / c.maxLife) * 1.4);
+      }
+
+      // Dynamic Night Wave-Dance Neon / Day Cheering Balloons / Final-10s Camera Beat Shake
+      const curCombo = sim?.combo || 0;
+      const curState = sim?.gameState || 'idle';
+      const isPlayingNow = curState === 'playing' && !sim?.isPreloading;
+      const isFinal10Now = isPlayingNow && (sim?.timeLeft ?? 99) <= 10;
+      const isFinal15Now = isPlayingNow && (sim?.timeLeft ?? 99) <= 15;
+      const waveSpeed = 1 + Math.min(1.8, curCombo * 0.16) + (isFinal15Now ? 0.65 : 0);
+
+      if (sim && (sim.confettiBurstSeq || 0) !== lastConfettiSeq) {
+        lastConfettiSeq = sim.confettiBurstSeq || 0;
+        spawnConfettiBurst(curState === 'gameover' ? 56 : 36);
+      }
+
+      if (dark) {
+        for (const col of neonColumns) {
+          const wave = 0.5 + 0.5 * Math.sin(now * 0.0055 * waveSpeed - col.idx * 0.85);
+          col.mat.opacity = (isFinal10Now ? 0.35 : 0.22) + wave * (0.42 + pulse.bassEnergy * 0.32);
+          col.mesh.scale.y = 0.85 + wave * 0.35 + pulse.bassEnergy * 0.15;
+          if (isFinal10Now) {
+            col.mat.color.setHex(pulse.beatIndex % 2 === 0 ? 0xff2d55 : 0xf59e0b);
+          } else {
+            col.mat.color.setHex(col.baseColor);
+          }
+        }
+      } else {
+        const bounceAmp = 0.22 + (curCombo >= 3 ? 0.24 : 0) + (isFinal15Now ? 0.2 : 0) + pulse.bassEnergy * 0.32;
+        for (const bl of cheerBalloons) {
+          const phase = now * 0.0045 * waveSpeed + bl.idx * 0.95 + (bl.side > 0 ? 0.6 : 0);
+          bl.mesh.position.y = bl.baseY + Math.abs(Math.sin(phase)) * bounceAmp;
+          bl.mesh.rotation.z = Math.sin(phase * 0.7) * 0.16;
+        }
+      }
+
+      if (isFinal10Now) {
+        const shake = pulse.bassEnergy * 0.032;
+        camera.position.x = baseCamPos.x + Math.sin(now * 0.041) * shake;
+        camera.position.y = baseCamPos.y + Math.cos(now * 0.053) * shake;
+        cabinetLight.color.setHex(pulse.beatIndex % 2 === 0 ? 0xff2d55 : 0xf59e0b);
+        cabinetLight.intensity = (dark ? 2.8 : 1.6) + pulse.bassEnergy * 1.4;
+      } else {
+        camera.position.x = lerp(camera.position.x, baseCamPos.x, Math.min(1, dt * 12));
+        camera.position.y = lerp(camera.position.y, baseCamPos.y, Math.min(1, dt * 12));
+        cabinetLight.color.setHex(0x38bdf8);
+        cabinetLight.intensity = dark ? 2.6 : 1.1;
       }
 
       renderer.render(scene, camera);

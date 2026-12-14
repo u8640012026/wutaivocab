@@ -432,7 +432,12 @@ class VoiceManager {
         const lang = customOptions.lang || persona.lang || 'en-US';
         utterance.lang = lang;
 
-        const selectedVoice = this.resolveVoice(persona);
+        const isNonEnLang = typeof customOptions.lang === 'string' && !customOptions.lang.toLowerCase().startsWith('en');
+        const selectedVoice = isNonEnLang
+          ? (this.voices.find((v) => (v.lang || '').toLowerCase() === lang.toLowerCase()) ||
+             this.voices.find((v) => (v.lang || '').toLowerCase().startsWith(lang.split('-')[0].toLowerCase())) ||
+             null)
+          : this.resolveVoice(persona);
         if (selectedVoice) {
           utterance.voice = selectedVoice;
         }
@@ -556,6 +561,8 @@ class VoiceManager {
 
 export const voiceManager = new VoiceManager();
 export const speakEnglish = (text, optionsOrKey) => voiceManager.speak(text, optionsOrKey);
+export const speakChinese = (text, options = {}) =>
+  voiceManager.speak(text, { lang: 'zh-TW', rate: 1.04, ...options });
 export const stopSpeech = () => voiceManager.stop();
 export const getVoiceDiagnostics = (personaKey = 'standard_us') => voiceManager.getVoiceDiagnostics(personaKey);
 
@@ -1407,6 +1414,50 @@ class SoundEngine {
       const shift = Math.min(Math.max(Number(streak) || 3, 2), 10) * 35;
       [659.25, 830.61, 987.77, 1318.51].forEach((freq, idx) => {
         setTimeout(() => this.playTone(freq + shift, 'sine', 0.12, 0.14), idx * 45);
+      });
+    } catch (e) {}
+  }
+
+  hoopCrowdCheer() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      // Filtered noise stadium applause & cheer swell (1.35s)
+      const dur = 1.35;
+      const sampleCount = Math.floor(this.ctx.sampleRate * dur);
+      const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < sampleCount; i += 1) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.08 * white) / 1.08;
+        data[i] = lastOut * 2.2;
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const bandpass = this.ctx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.setValueAtTime(950, now);
+      bandpass.Q.setValueAtTime(0.9, now);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.18);
+      gain.gain.setValueAtTime(0.2, now + 0.65);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noise.connect(bandpass);
+      bandpass.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start(now);
+      noise.stop(now + dur);
+
+      // Celebratory fanfare chord on top
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        setTimeout(() => this.playTone(freq, 'triangle', 0.24, 0.12), idx * 65);
       });
     } catch (e) {}
   }
