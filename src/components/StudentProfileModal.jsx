@@ -237,6 +237,7 @@ export const StudentProfileModal = () => {
           spotter: '👁️',
           maze: '🧭',
           memory: '🎴',
+          srpg: '🛡️',
           mole: '⚡',
           swipe: '🔥',
           meteor: '🚀',

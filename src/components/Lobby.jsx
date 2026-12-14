@@ -17,7 +17,7 @@ import {
   Sparkles, Keyboard, BookOpen, Volume2, Swords,
   Store, RotateCcw, Check, CheckCircle2, ChevronRight,
   Sun, Moon, VolumeX, ShieldCheck, Layers, HelpCircle,
-  X, Zap, Star, AlertCircle, Globe, Target
+  X, Zap, Star, AlertCircle, Globe, Target, Shield
 } from 'lucide-react';
 
 const POSTER_EXPLORE = '/assets/lobby/theme_explore.jpg';
@@ -96,7 +96,8 @@ const GAME_SPOTLIGHT_ART = {
   town: '/assets/town/town_map_panorama.webp',
   battle: '/assets/lobby/theme_battle.jpg',
   'word-arena': '/assets/word-arena/stages/wutai_altar_bg.webp',
-  hoops: '/assets/hoops/hoops_spotlight.webp'
+  hoops: '/assets/hoops/hoops_spotlight.webp',
+  srpg: '/assets/srpg/srpg_spotlight.webp'
 };
 
 // ── 密室逃脫四大秘境手風琴定義 (調用第一室實景 WebP) ──
@@ -336,7 +337,7 @@ export const Lobby = ({
       enTitle: 'EXPLORE & PUZZLES',
       icon: KeyRound,
       bgImage: POSTER_EXPLORE,
-      tag: '4 款挑戰',
+      tag: '5 款挑戰',
       colorName: 'emerald',
       titleGlow: 'bg-gradient-to-b from-emerald-100 via-emerald-200 to-teal-400 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] drop-shadow-[0_0_16px_rgba(16,185,129,0.7)]',
       spineTextColor: 'text-emerald-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]',
@@ -350,7 +351,8 @@ export const Lobby = ({
         { id: 'escape', name: '神祕密室逃脫', iconComp: KeyRound, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '機關解謎' },
         { id: 'spotter', name: '鷹眼神探找不同', iconComp: Eye, iconColor: 'text-amber-400', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '全冊紙雕' },
         { id: 'maze', name: '字母巡航迷宮', iconComp: Compass, iconColor: 'text-teal-400', iconBg: 'bg-teal-500/25 border-teal-400/40', badge: '字母航線' },
-        { id: 'memory', name: '翻牌記憶對決', iconComp: Sparkles, iconColor: 'text-cyan-400', iconBg: 'bg-cyan-500/25 border-cyan-400/40', badge: '記憶配對' }
+        { id: 'memory', name: '翻牌記憶對決', iconComp: Sparkles, iconColor: 'text-cyan-400', iconBg: 'bg-cyan-500/25 border-cyan-400/40', badge: '記憶配對' },
+        { id: 'srpg', name: '霧臺守護戰棋', iconComp: Shield, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '戰棋解謎' }
       ]
     },
     {
@@ -832,6 +834,8 @@ export const Lobby = ({
         localStorage.setItem('wutai_hoops_variant', hoopsVariant);
       } catch (e) {}
       onNavigate('hoops', { variant: hoopsVariant });
+    } else if (selectedGame === 'srpg') {
+      onNavigate('srpg');
     } else if (selectedGame === 'sentence') {
       const isAlphaSentence = Boolean(currentOptionData?.isAlpha || (settings.selectedUnits || []).includes('abc'));
       if (isAlphaSentence) {

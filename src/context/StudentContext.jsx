@@ -1174,6 +1174,64 @@ export const StudentProvider = ({ children }) => {
     return prop;
   }, [currentStudent, updateInventory]);
 
+  const srpgUnlocked = React.useMemo(() => {
+    const raw = currentStudent?.daily_quest?._srpg_progress?.unlocked;
+    return Array.isArray(raw) ? Array.from(new Set(raw.filter(Boolean))) : [];
+  }, [currentStudent?.daily_quest]);
+
+  const unlockSrpgPartner = useCallback(async (partnerId, meta = {}) => {
+    if (!partnerId) return { ok: false, newlyUnlocked: false };
+    const prevProgress = currentStudent?.daily_quest?._srpg_progress || {};
+    const prevList = Array.isArray(prevProgress.unlocked) ? prevProgress.unlocked : [];
+    const prevStages = Array.isArray(prevProgress.clearedStages) ? prevProgress.clearedStages : [];
+    const stageId = meta?.stageId || null;
+
+    const alreadyHasPartner = prevList.includes(partnerId);
+    const alreadyHasStage = !stageId || prevStages.includes(stageId);
+    if (alreadyHasPartner && alreadyHasStage) {
+      return { ok: true, newlyUnlocked: false, unlocked: prevList };
+    }
+
+    const nextList = Array.from(new Set([...prevList, partnerId]));
+    const nextStages = stageId ? Array.from(new Set([...prevStages, stageId])) : prevStages;
+
+    if (!currentStudent) {
+      return { ok: true, newlyUnlocked: !alreadyHasPartner, unlocked: nextList };
+    }
+
+    const isGuestPlain = !currentStudent.student_id || currentStudent.student_id === 'guest';
+    const nextDq = mergeDailyQuestPreservingMeta(currentStudent.daily_quest || {}, {
+      ...(currentStudent.daily_quest || {}),
+      _srpg_progress: {
+        ...prevProgress,
+        unlocked: nextList,
+        clearedStages: nextStages,
+        updatedAt: Date.now()
+      }
+    });
+
+    setCurrentStudent((prev) => {
+      if (!prev) return null;
+      const updated = { ...prev, daily_quest: nextDq };
+      if (isGuestPlain) {
+        try { localStorage.setItem('wutai_guest_student', JSON.stringify(updated)); } catch (e) {}
+      } else if (isIsolatedLocalAccount(currentStudent)) {
+        saveLocalTeacherProfile(updated);
+      }
+      return updated;
+    });
+
+    if (!isGuestPlain && !isIsolatedLocalAccount(currentStudent)) {
+      try {
+        await apiUpdateDailyQuest(currentStudent.student_id, nextDq);
+      } catch (e) {
+        console.warn('SRPG 夥伴解鎖雲端同步異常:', e);
+      }
+    }
+
+    return { ok: true, newlyUnlocked: !alreadyHasPartner, unlocked: nextList };
+  }, [currentStudent]);
+
   const arenaUnlocked = React.useMemo(() => {
     const raw = currentStudent?.daily_quest?._arena_unlocked;
     return Array.isArray(raw) ? Array.from(new Set(raw.filter(Boolean))) : [];
@@ -1397,6 +1455,8 @@ export const StudentProvider = ({ children }) => {
     grantRandomTagProp,
     arenaUnlocked,
     unlockArenaFighter,
+    srpgUnlocked,
+    unlockSrpgPartner,
     unlockAvatarOption,
     commitDailyOutfit,
     addCoins,

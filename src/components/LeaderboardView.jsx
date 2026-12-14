@@ -20,7 +20,7 @@ import {
   Sparkles, Keyboard, Swords, ChevronRight, ChevronLeft, ChevronDown, Compass, Flame,
   Coins, Award, Users, Crown, Zap, School, KeyRound, Eye, Headphones,
   PenTool, Mic, Volume2, VolumeX, Globe, Sun, Moon, User, CheckCircle2,
-  X, Maximize2, Star, ShieldCheck, Layers, Target
+  X, Maximize2, Star, ShieldCheck, Layers, Target, Shield
 } from 'lucide-react';
 
 // ── 年級分流設定 (保留 '一年級' 等標準文字供全自動測試點擊) ──
@@ -154,7 +154,8 @@ export const GAME_KING_CATEGORIES = [
       { id: 'escape', name: '神祕密室逃脫', icon: KeyRound, unit: '秒', modeKeys: ['escape'] },
       { id: 'spotter', name: '鷹眼神探找不同', icon: Eye, unit: '秒', modeKeys: ['spotter'] },
       { id: 'maze', name: '字母巡航迷宮', icon: Compass, unit: '秒', modeKeys: ['maze-upper', 'maze-lower', 'maze-master'] },
-      { id: 'memory', name: '翻牌記憶對決', icon: Sparkles, unit: '分', modeKeys: ['memory-single', 'memory', 'memory-abc'] }
+      { id: 'memory', name: '翻牌記憶對決', icon: Sparkles, unit: '分', modeKeys: ['memory-single', 'memory', 'memory-abc'] },
+      { id: 'srpg', name: '霧臺守護戰棋', icon: Shield, unit: '分', modeKeys: ['srpg-vocab', 'srpg-abc', 'srpg'] }
     ]
   },
   {
@@ -648,7 +649,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
 
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
-      'escape', 'spotter', 'maze', 'memory',
+      'escape', 'spotter', 'maze', 'memory', 'srpg',
       'mole', 'swipe', 'meteor', 'snake', 'hoops', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'

@@ -131,6 +131,7 @@ const ALL_GAME_IDS = [
   'spotter',
   'maze',
   'memory',
+  'srpg',
   'mole',
   'swipe',
   'meteor',
@@ -434,8 +435,79 @@ async function run() {
       output: (saa115Audit.stderr || saa115Audit.stdout || '').slice(-800)
     });
   }
+  // 驗證 SRPG 等角棋盤 36 格座標反算、BFS 移動、背擊反擊規則與 AI 決策。
+  {
+    const {
+      computeBoardLayout,
+      screenToTile,
+      tileCenter,
+      tileDiamondPoints
+    } = await import('../src/games/srpg/isoMath.js');
+    const {
+      calculateCombatPreview,
+      computeReachableTiles,
+      createBattleState
+    } = await import('../src/games/srpg/srpgEngine.js');
+    const { chooseAiTurn } = await import('../src/games/srpg/srpgAi.js');
+
+    for (const vp of [
+      { label: 'desktop', w: 1280, h: 720, mob: false },
+      { label: 'mobile', w: 375, h: 667, mob: true }
+    ]) {
+      const lay = computeBoardLayout(vp.w, vp.h, 6, 6, vp.mob);
+      for (let col = 0; col < 6; col += 1) {
+        for (let row = 0; row < 6; row += 1) {
+          const ctr = tileCenter(col, row, lay);
+          const ctrHit = screenToTile(ctr.x, ctr.y, lay);
+          if (ctrHit.col !== col || ctrHit.row !== row) {
+            failures.push({ target: `Static Contract: SRPG ${vp.label} center round-trip`, col, row, ctrHit });
+          }
+          const pts = tileDiamondPoints(col, row, lay);
+          for (const pt of pts) {
+            const insetX = ctr.x + (pt.x - ctr.x) * 0.78;
+            const insetY = ctr.y + (pt.y - ctr.y) * 0.78;
+            const cornerHit = screenToTile(insetX, insetY, lay);
+            if (cornerHit.col !== col || cornerHit.row !== row) {
+              failures.push({ target: `Static Contract: SRPG ${vp.label} corner round-trip`, col, row, cornerHit });
+            }
+          }
+        }
+      }
+    }
+
+    const srpgInit = createBattleState({ stageId: 'lakeside_meadow', mode: '1p' });
+    if (srpgInit.activeUid !== 'p1_blade' || srpgInit.phase !== 'move') {
+      failures.push({ target: 'Static Contract: SRPG initial active unit/phase', activeUid: srpgInit.activeUid, phase: srpgInit.phase });
+    }
+    const reach = computeReachableTiles(srpgInit, 'p1_blade');
+    if (reach.has('3,2') || !reach.has('3,3')) {
+      failures.push({ target: 'Static Contract: SRPG BFS reachable mismatch', hasEnemyTile: reach.has('3,2'), hasValidTile: reach.has('3,3') });
+    }
+    const blade = { ...srpgInit.units.find((u) => u.uid === 'p1_blade'), col: 3, row: 3 };
+    const frog = srpgInit.units.find((u) => u.uid === 'p2_frog'); // facing 'sw' (0, +1) -> defender at (3,2), attacker at (3,3) is front; attacker at (3,1) is back
+    const frontPrev = calculateCombatPreview({ ...blade, col: 3, row: 3 }, frog, 0);
+    const sidePrev = calculateCombatPreview({ ...blade, col: 2, row: 2 }, frog, 0);
+    const backPrev = calculateCombatPreview({ ...blade, col: 3, row: 1 }, frog, 0);
+    if (frontPrev.multiplier !== 1.0 || !frontPrev.canCounter || frontPrev.swings !== 2 ||
+        sidePrev.multiplier !== 1.2 || !sidePrev.canCounter ||
+        backPrev.multiplier !== 1.5 || backPrev.canCounter) {
+      failures.push({ target: 'Static Contract: SRPG facing arc/counter rules', frontPrev, sidePrev, backPrev });
+    }
+    const singer = srpgInit.units.find((u) => u.uid === 'p1_singer');
+    const magicPrev = calculateCombatPreview({ ...singer, col: 3, row: 3 }, frog, 0);
+    if (magicPrev.canCounter) {
+      failures.push({ target: 'Static Contract: SRPG magic should not be countered', magicPrev });
+    }
+    for (const aiUid of ['p2_sambar', 'p2_frog', 'p2_rabbit']) {
+      const plan = chooseAiTurn(srpgInit, aiUid);
+      const aiReach = computeReachableTiles(srpgInit, aiUid);
+      if (!plan || !aiReach.has(`${plan.dest.col},${plan.dest.row}`)) {
+        failures.push({ target: `Static Contract: SRPG AI plan invalid for ${aiUid}`, plan });
+      }
+    }
+  }
   if (failures.length === 0) {
-    console.log(`  ✓ Static Contract Gate passed (soundEngine, lifecycle hooks, ${HERE_WE_GO_MCQ_BANK.length} MCQs & SAA 113–115 [315 official questions, 114 & 115 Sharp-verified] verified)`);
+    console.log(`  ✓ Static Contract Gate passed (soundEngine, lifecycle hooks, ${HERE_WE_GO_MCQ_BANK.length} MCQs, SAA 113–115, & SRPG 36-tile/engine/AI verified)`);
   }
 
   const waitForAppReady = async (maxAttempts = 40) => {
@@ -1623,6 +1695,77 @@ async function run() {
     }
   }
   console.log('  ✓ Hoop Master (hoops): G3 2x2 & G1 2+1 upright cabinet flick verified');
+
+  // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
+  client.exceptions = [];
+  await client.send('Page.navigate', { url: `${BASE_URL}/?view=srpg&grade=3&book=1` });
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 450));
+  const srpgDesktopCheck = await client.evaluate(`
+    (async () => {
+      const startBtn = document.querySelector('[data-srpg-start="true"]');
+      if (!startBtn) return { ok: false, reason: 'missing start button' };
+      const startRect = startBtn.getBoundingClientRect();
+      if (startRect.bottom > window.innerHeight) {
+        return { ok: false, reason: 'start button below fold', bottom: startRect.bottom, vh: window.innerHeight };
+      }
+      startBtn.click();
+      await new Promise(r => setTimeout(r, 250));
+      const canvas = document.querySelector('[data-srpg-canvas="true"]');
+      if (!canvas) return { ok: false, reason: 'missing canvas' };
+
+      // Move Rukai Warrior (1,4) -> (3,3) via keyboard to engage Frog at (3,2)
+      for (const key of ['ArrowRight', 'ArrowRight', 'ArrowUp', 'Enter']) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        await new Promise(r => setTimeout(r, 90));
+      }
+      await new Promise(r => setTimeout(r, 250));
+      const quizEl = document.querySelector('[data-srpg-quiz="true"]');
+      const opts = document.querySelectorAll('[data-srpg-quiz-opt]');
+      if (!quizEl || opts.length !== 3) {
+        return { ok: false, reason: 'quiz did not open after moving adjacent to enemy', hasQuiz: Boolean(quizEl), optCount: opts.length };
+      }
+      opts[0].click();
+      await new Promise(r => setTimeout(r, 250));
+      const txt = document.body.innerText || '';
+      return {
+        ok: !txt.includes('畫面載入遇到小插曲'),
+        hasCanvas: Boolean(canvas),
+        optCount: opts.length
+      };
+    })()
+  `);
+  if (!srpgDesktopCheck?.ok || client.exceptions.length > 0) {
+    failures.push({ target: 'Wutai Tactics SRPG (Desktop E2E)', details: srpgDesktopCheck, exceptions: client.exceptions });
+  } else {
+    console.log('  ✓ Wutai Tactics SRPG (Desktop): start modal above fold, keyboard move, & 3-choice quiz verified');
+  }
+
+  // Mobile portrait check for SRPG
+  client.exceptions = [];
+  await client.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
+  await client.send('Page.navigate', { url: `${BASE_URL}/?view=srpg&grade=1&book=abc` });
+  await waitForAppReady();
+  await new Promise(r => setTimeout(r, 400));
+  const srpgMobileCheck = await client.evaluate(`
+    (async () => {
+      const startBtn = document.querySelector('[data-srpg-start="true"]');
+      if (!startBtn) return { ok: false, reason: 'missing mobile start button' };
+      const r = startBtn.getBoundingClientRect();
+      if (r.bottom > 667) return { ok: false, reason: 'mobile start button clipped', bottom: r.bottom };
+      startBtn.click();
+      await new Promise(r => setTimeout(r, 250));
+      const canvas = document.querySelector('[data-srpg-canvas="true"]');
+      const txt = document.body.innerText || '';
+      return { ok: Boolean(canvas) && !txt.includes('畫面載入遇到小插曲') };
+    })()
+  `);
+  await client.send('Emulation.clearDeviceMetricsOverride');
+  if (!srpgMobileCheck?.ok || client.exceptions.length > 0) {
+    failures.push({ target: 'Wutai Tactics SRPG (Mobile Portrait)', details: srpgMobileCheck, exceptions: client.exceptions });
+  } else {
+    console.log('  ✓ Wutai Tactics SRPG (Mobile 375x667): start button & canvas verified');
+  }
 
   // 5D-2. 課本題庫手機漸進手風琴：依序選冊別 → 範圍 → 題型 → 題數，操作不得被覆蓋。
   client.exceptions = [];
