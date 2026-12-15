@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { ArrowLeft, Volume2, VolumeX, Sun, Moon, RotateCcw, Flame, Shield, Swords, Sparkles } from 'lucide-react';
+import { ArrowLeft, Volume2, VolumeX, Sun, Moon, RotateCcw, Flame, Swords, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -64,11 +64,16 @@ export const CastleWarGame = ({
     [settings, qualifyingBook, currentStudent?.grade]
   );
 
-  const playerNickname = useMemo(() => {
+  const [customNickname, setCustomNickname] = useState(() => {
     const raw = String(currentStudent?.nickname || '').trim();
-    if (raw) return raw.slice(0, 6);
+    return raw ? raw.slice(0, 6) : '雲豹小勇士';
+  });
+
+  const playerNickname = useMemo(() => {
+    const trimmed = String(customNickname || '').trim();
+    if (trimmed) return trimmed.slice(0, 6);
     return isZh ? '雲豹小勇士' : 'CloudScout';
-  }, [currentStudent?.nickname, isZh]);
+  }, [customNickname, isZh]);
 
   const initMatch = useCallback(() => {
     const seed = Date.now();
@@ -147,16 +152,26 @@ export const CastleWarGame = ({
         const events = stepMatch(st, dt, rng);
 
         for (const ev of events) {
-          if (ev === 'stoneHit') castleAudio.playStoneHit();
-          else if (ev === 'explosion') castleAudio.playExplosion();
-          else if (ev === 'shieldBlock') castleAudio.playShieldBlock();
-          else if (ev === 'archerDown') castleAudio.playArcherDown();
-          else if (ev === 'crowCaw') castleAudio.playCrowCaw();
+          if (ev === 'stoneHit') castleAudio.sfx('hit');
+          else if (ev === 'coverHit') castleAudio.sfx('cover');
+          else if (ev === 'explosion') castleAudio.sfx('boom');
+          else if (ev === 'shieldBlock') castleAudio.sfx('shield');
+          else if (ev === 'archerDown') castleAudio.sfx('hit');
+          else if (ev === 'splash') castleAudio.sfx('splash');
+          else if (ev === 'crowCaw') castleAudio.sfx('caw');
+          else if (ev === 'crowSquawk') castleAudio.sfx('squawk');
+          else if (ev === 'featherBoom') castleAudio.sfx('featherBoom');
+          else if (ev === 'rainStart') castleAudio.startRainSound();
+          else if (ev === 'rainStop') castleAudio.stopRainSound();
           else if (ev === 'victory') {
-            castleAudio.playVictoryFanfare();
+            castleAudio.stopRainSound();
+            castleAudio.sfx('horn');
+            castleAudio.sfx('cheer');
+            castleAudio.sfx('firework');
             confetti({ particleCount: 90, spread: 75, origin: { y: 0.6 } });
           } else if (ev === 'defeat') {
-            castleAudio.playDefeatTone();
+            castleAudio.stopRainSound();
+            castleAudio.sfx('encourage');
           }
         }
 
@@ -235,6 +250,7 @@ export const CastleWarGame = ({
 
     if (opt.isCorrect) {
       soundEngine.correct();
+      castleAudio.sfx('right');
       st.red.streak += 1;
       st.stats.redCorrect += 1;
 
@@ -248,11 +264,11 @@ export const CastleWarGame = ({
       });
 
       applyBonusToSide(st.red, bonus.id, st.elapsedSec, rng);
-      castleAudio.playSlotWin(tier);
       setSlotInfo({ open: true, tier, bonus });
       setPhase('slot');
     } else {
       soundEngine.wrong();
+      castleAudio.sfx('wrong');
       st.red.streak = 0;
       st.stats.redWrong += 1;
       if (question?.vocabWord) {
@@ -273,6 +289,7 @@ export const CastleWarGame = ({
     if (!st) return;
     const alive = st.red.archers.filter((a) => a.alive).length;
     if (alive > 0) {
+      castleAudio.sfx('draw');
       setPhase('aim');
     } else {
       // No archers alive yet — skip aim and continue answering to revive/shield!
@@ -285,7 +302,7 @@ export const CastleWarGame = ({
     const st = stateRef.current;
     const rng = rngRef.current;
     if (!st || !rng || phase !== 'aim') return;
-    castleAudio.playArrowRelease();
+    castleAudio.sfx('fire');
     st.aimAngle = aimAngle;
     spawnVolley(st, 'red', aimAngle, rng);
     setPhase('quiz');
@@ -459,18 +476,26 @@ export const CastleWarGame = ({
                 : 'Answer to spin tactical bonuses, draw your bow, and crush General Boar!'}
             </p>
 
-            <div className="mt-4 rounded-2xl bg-slate-100 dark:bg-slate-800/80 p-3 text-left text-xs space-y-1.5 text-slate-700 dark:text-slate-200">
+            <div className="mt-4 rounded-2xl bg-slate-100 dark:bg-slate-800/80 p-3 text-left text-xs space-y-2 text-slate-700 dark:text-slate-200">
               <div className="flex items-center gap-2 font-bold text-amber-600 dark:text-amber-300">
                 <Sparkles className="w-4 h-4 shrink-0" />
                 <span>{gradeBandLabel}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Shield className="w-4 h-4 shrink-0 text-sky-500" />
-                <span>
-                  {isZh
-                    ? `守護者：${playerNickname}（左紅） vs 山豬將軍（右藍）`
-                    : `Defender: ${playerNickname} (Red) vs Gen. Boar (Blue)`}
-                </span>
+              <div>
+                <label className="block font-bold mb-1 text-slate-700 dark:text-slate-200">
+                  {isZh ? '守護者暱稱（最多 6 字，請勿填真實姓名）' : 'Nickname (max 6 chars, no real name)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={customNickname}
+                  onChange={(e) => setCustomNickname(e.target.value)}
+                  placeholder={isZh ? '雲豹小勇士' : 'CloudScout'}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                🎵 BGM: emmraan《Medieval Adventure》(Pixabay Content License)
               </div>
             </div>
 

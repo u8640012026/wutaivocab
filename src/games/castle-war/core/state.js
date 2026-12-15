@@ -557,6 +557,7 @@ export function stepMatch(state, dt, rng) {
   // Single-event director (weather: rain or fog, never simultaneous with crow)
   const ed = state.eventDirector;
   if (ed.weather !== 'none' && state.elapsedSec >= ed.weatherUntil) {
+    if (ed.weather === 'rain') events.push('rainStop');
     ed.weather = 'none';
   }
   if (state.elapsedSec >= ed.nextCheckSec) {
@@ -640,11 +641,11 @@ export function stepMatch(state, dt, rng) {
       if (crow.inNest && distCrow < 55 && state.isNight) {
         crow.state = 'awake';
         crow.hitTimer = 1.6;
-        events.push('crowCaw');
+        events.push(arr.kind === 'bomb' ? 'featherBoom' : 'crowSquawk');
       } else if (!crow.inNest && distCrow < 22) {
         crow.state = arr.kind === 'fire' || arr.kind === 'bomb' ? 'roasted' : 'hit';
         crow.hitTimer = 1.3;
-        events.push('crowCaw');
+        events.push(arr.kind === 'bomb' ? 'featherBoom' : 'crowSquawk');
         addParticles(
           state,
           crow.x,
@@ -704,6 +705,7 @@ export function stepMatch(state, dt, rng) {
         const moatX = tSideName === 'blue' ? geo.x - geo.cfg.moatWidth : geo.x + geo.width;
         if (arr.x >= moatX && arr.x <= moatX + geo.cfg.moatWidth && arr.y >= geo.groundY - 6) {
           addParticles(state, arr.x, geo.groundY - 4, '#38bdf8', 8, 95);
+          events.push('splash');
           arr.alive = false;
           hitHandled = true;
           break;
@@ -742,7 +744,7 @@ export function stepMatch(state, dt, rng) {
         const dmg = Math.ceil((arr.kind === 'bomb' ? 4 : arr.kind === 'fire' ? 2 : 1) * state.overtimeMult);
         hitCover.hp = Math.max(0, hitCover.hp - dmg);
         addParticles(state, arr.x, arr.y, '#cbd5e1', 7, 100);
-        events.push('stoneHit');
+        events.push('coverHit');
         arr.alive = false;
         hitHandled = true;
         break;

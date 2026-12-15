@@ -104,8 +104,8 @@ export const CastleCanvas = ({
         ctx.save();
         ctx.scale(dpr, dpr);
 
-        const maxCastleH = Math.max(st.red.geo.totalH, st.blue.geo.totalH) + 88;
-        const viewScale = Math.min(w / REF_SCREEN_W, h / Math.max(350, maxCastleH + 40));
+        const maxCastleH = Math.max(st.red.geo.totalH, st.blue.geo.totalH) + 96;
+        const viewScale = Math.min(w / REF_SCREEN_W, h / Math.max(360, maxCastleH + 48));
         const worldViewW = w / viewScale;
         const worldViewH = h / viewScale;
 
@@ -171,10 +171,11 @@ export const CastleCanvas = ({
           ctx.fill();
         }
 
-        // World transform anchored to bottom ground
+        // World transform anchored so wooden signposts (groundY + 26) are never clipped
+        const maxGroundY = Math.max(GROUND_Y, st.red.geo.groundY, st.blue.geo.groundY);
         ctx.save();
         ctx.scale(viewScale, viewScale);
-        const yOffset = worldViewH - (GROUND_Y + 34);
+        const yOffset = worldViewH - (maxGroundY + 34);
         ctx.translate(-camX, yOffset);
 
         // 2. Muse Watercolor Valley Background (mirrored tiling + 0.45 parallax + upward sky extension)
@@ -377,6 +378,22 @@ export const CastleCanvas = ({
           ctx.beginPath();
           ctx.ellipse(mCx, m.topY - 2, 14, 5, 0, 0, Math.PI);
           ctx.stroke();
+
+          // Mountain slope pine trees
+          drawPine(ctx, mCx - halfW * 0.65, GROUND_Y - 6, 0.85, isNight);
+          drawPine(ctx, mCx + halfW * 0.68, GROUND_Y - 4, 0.95, isNight);
+        }
+
+        // Foreground Bamboo & Taiwan Lilies (layered depth along valley)
+        const bambooX1 = st.red.geo.x + st.red.geo.width + 135;
+        const bambooX2 = st.blue.geo.x - 140;
+        drawBamboo(ctx, bambooX1, terrainYAt(bambooX1) + 4, 0.95, isNight);
+        drawBamboo(ctx, bambooX2, terrainYAt(bambooX2) + 4, 0.9, isNight);
+        for (let fi = 0; fi < 10; fi++) {
+          const fx = st.red.geo.x + st.red.geo.width + 95 + fi * 95;
+          if (fx < st.blue.geo.x - 60) {
+            drawLily(ctx, fx, terrainYAt(fx) + 3, 0.85 + (fi % 3) * 0.12, isNight);
+          }
         }
 
         // 4. Castles & Muse Archer Sprites
@@ -1354,5 +1371,68 @@ function drawCrow(ctx, crow, elapsedSec) {
     ctx.fillText('🔥', 14, -6 + Math.sin(elapsedSec * 17) * 1.6);
   }
 
+  ctx.restore();
+}
+
+function drawPine(ctx, x, y, s, isNight) {
+  ctx.save();
+  ctx.strokeStyle = '#5d4630';
+  ctx.lineWidth = 3 * s;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - 14 * s);
+  ctx.stroke();
+  ctx.fillStyle = isNight ? 'rgba(30,72,48,0.85)' : 'rgba(52,118,70,0.78)';
+  for (let i = 0; i < 3; i++) {
+    const w = (26 - i * 6) * s;
+    const ty = y - (12 + i * 13) * s;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, ty);
+    ctx.lineTo(x, ty - 20 * s);
+    ctx.lineTo(x + w / 2, ty);
+    ctx.quadraticCurveTo(x, ty + 5 * s, x - w / 2, ty);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBamboo(ctx, x, y, s, isNight) {
+  ctx.save();
+  const stalks = [-8, 0, 9];
+  stalks.forEach((off, idx) => {
+    const bx = x + off * s;
+    const h = (38 + idx * 7) * s;
+    ctx.strokeStyle = isNight ? '#2d5a3c' : '#558b2f';
+    ctx.lineWidth = 2.6 * s;
+    ctx.beginPath();
+    ctx.moveTo(bx, y);
+    ctx.lineTo(bx + (idx - 1) * 3 * s, y - h);
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#3d734e' : '#7cb342';
+    ctx.beginPath();
+    ctx.ellipse(bx + 5 * s, y - h * 0.75, 6 * s, 2.2 * s, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawLily(ctx, x, y, s, isNight) {
+  ctx.save();
+  ctx.strokeStyle = isNight ? '#2e6041' : '#558b2f';
+  ctx.lineWidth = 1.6 * s;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - 11 * s);
+  ctx.stroke();
+  ctx.fillStyle = isNight ? '#e2e8f0' : '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(x - 3 * s, y - 12 * s, 3.2 * s, 1.8 * s, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(x + 3 * s, y - 12 * s, 3.2 * s, 1.8 * s, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(x, y - 12 * s, 1.4 * s, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }

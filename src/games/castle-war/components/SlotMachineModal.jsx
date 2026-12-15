@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BONUS_CATALOG } from '../core/bonusPool';
+import { castleAudio } from '../castleAudioEngine';
 
 const REEL_POOL = Object.values(BONUS_CATALOG).filter((b) => b.tier !== 'negative').slice(0, 8);
 
@@ -10,40 +11,54 @@ export const SlotMachineModal = ({
   isZh,
   onDone,
 }) => {
-  const [spinning, setSpinning] = useState(true);
+  const [stoppedCount, setStoppedCount] = useState(0); // 0 -> 1 -> 2 -> 3 (all stopped)
   const [leverPulled, setLeverPulled] = useState(false);
-  const [reelIdx, setReelIdx] = useState(0);
+  const [reelIndices, setReelIndices] = useState([0, 2, 5]);
 
   useEffect(() => {
     if (!open || !bonus) return;
-    setSpinning(true);
+    setStoppedCount(0);
     setLeverPulled(false);
+    castleAudio.sfx('lever');
 
-    // Pull lever immediately for tactile slot-machine feel, land < 0.7s, close at 1.15s
     const leverTimer = setTimeout(() => setLeverPulled(true), 40);
     const tick = setInterval(() => {
-      setReelIdx((prev) => (prev + 1) % REEL_POOL.length);
-    }, 75);
+      castleAudio.sfx('spin');
+      setReelIndices(([a, b, c]) => [
+        (a + 1) % REEL_POOL.length,
+        (b + 2) % REEL_POOL.length,
+        (c + 3) % REEL_POOL.length,
+      ]);
+    }, 70);
 
-    const landTimer = setTimeout(() => {
+    // 3 reels lock sequentially within ~0.70s (< 1s!)
+    const t1 = setTimeout(() => setStoppedCount(1), 400);
+    const t2 = setTimeout(() => setStoppedCount(2), 540);
+    const t3 = setTimeout(() => {
       clearInterval(tick);
-      setSpinning(false);
-    }, 640);
+      setStoppedCount(3);
+      if (bonus.id === 'kamikaze') castleAudio.sfx('kamikaze');
+      else if (bonus.tier === 'negative') castleAudio.sfx('wrong');
+      else castleAudio.sfx('win');
+    }, 680);
 
     const closeTimer = setTimeout(() => {
       onDone?.();
-    }, 1150);
+    }, 1200);
 
     return () => {
       clearTimeout(leverTimer);
       clearInterval(tick);
-      clearTimeout(landTimer);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
       clearTimeout(closeTimer);
     };
   }, [open, bonus, onDone]);
 
   if (!open || !bonus) return null;
 
+  const allStopped = stoppedCount >= 3;
   const tierRing =
     tier === 'gold'
       ? 'ring-4 ring-amber-300 shadow-[0_0_45px_12px_rgba(255,193,7,0.85)]'
@@ -58,19 +73,17 @@ export const SlotMachineModal = ({
       ? (isZh ? '💠 銀光獎勵拉霸機' : '💠 SILVER SLOT')
       : (isZh ? '🎰 獎勵拉霸機' : '🎰 BONUS SLOT');
 
-  const displayItem = spinning ? REEL_POOL[reelIdx] : bonus;
-
   return (
     <div
-      onClick={() => !spinning && onDone?.()}
+      onClick={() => allStopped && onDone?.()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 pointer-events-auto"
     >
       <div
-        className={`relative w-[240px] rounded-3xl border-4 border-[#8a5a2b] bg-gradient-to-b from-[#fff6df] to-[#ffd9a0] px-5 pb-4 pt-6 text-center ${tierRing}`}
+        className={`relative w-[272px] rounded-3xl border-4 border-[#8a5a2b] bg-gradient-to-b from-[#fff6df] to-[#ffd9a0] px-4 pb-4 pt-6 text-center ${tierRing}`}
       >
         {/* Top Marquee Bulbs */}
-        <div className="absolute top-1.5 left-4 right-10 flex justify-between text-[9px] text-amber-500">
-          <span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span>
+        <div className="absolute top-1.5 left-4 right-8 flex justify-between text-[9px] text-amber-500">
+          <span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span>
         </div>
 
         {/* Side Pull Lever */}
@@ -87,16 +100,26 @@ export const SlotMachineModal = ({
           {tierTitle}
         </div>
 
-        {/* Cream Inset Reel Window */}
-        <div className="mx-auto w-[138px] h-[108px] rounded-2xl border-4 border-[#c9a86a] bg-[#fffdf6] shadow-inner flex flex-col items-center justify-center">
-          <div className={`text-5xl leading-none ${spinning ? 'animate-pulse' : 'animate-bounce'}`}>
-            {displayItem.icon}
-          </div>
-          <div className="mt-1.5 text-sm font-black text-[#4a2f16] px-1 truncate max-w-[126px]">
-            {spinning
-              ? (isZh ? '轉動中...' : 'Spinning...')
-              : (isZh ? bonus.labelZh : bonus.labelEn)}
-          </div>
+        {/* 3-Reel Window */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border-4 border-[#c9a86a] bg-[#fffdf6] p-2 shadow-inner">
+          {[0, 1, 2].map((idx) => {
+            const locked = stoppedCount > idx;
+            const icon = locked ? bonus.icon : REEL_POOL[reelIndices[idx]].icon;
+            return (
+              <div
+                key={idx}
+                className="flex h-16 items-center justify-center rounded-xl border border-amber-200 bg-amber-50/70 text-3xl"
+              >
+                <span className={locked ? 'scale-110 transition-transform' : 'animate-pulse'}>{icon}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-2.5 text-base font-black text-[#4a2f16] min-h-[24px]">
+          {allStopped
+            ? (isZh ? bonus.labelZh : bonus.labelEn)
+            : (isZh ? '拉霸轉動中...' : 'Spinning...')}
         </div>
       </div>
     </div>
