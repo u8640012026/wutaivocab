@@ -111,13 +111,14 @@ export const CastleCanvas = ({
 
         const maxCamX = Math.max(0, st.worldWidth - worldViewW);
         let desiredCam = st.camera.targetX;
+        const hasRedFlying = st.arrows.some((a) => a.alive && a.from === 'red');
         if (st.camera.mode === 'winner' && st.winner) {
           desiredCam = st.winner === 'red' ? 0 : maxCamX;
-        } else if (st.camera.mode === 'home') {
+        } else if (phase === 'aim' || (!hasRedFlying && st.camera.mode !== 'intro')) {
           desiredCam = 0;
         }
         desiredCam = Math.max(0, Math.min(maxCamX, desiredCam));
-        st.camera.x += (desiredCam - st.camera.x) * 0.10;
+        st.camera.x += (desiredCam - st.camera.x) * 0.14;
         const camX = st.camera.x;
 
         const weather = st.eventDirector.weather;
@@ -175,7 +176,7 @@ export const CastleCanvas = ({
         const maxGroundY = Math.max(GROUND_Y, st.red.geo.groundY, st.blue.geo.groundY);
         ctx.save();
         ctx.scale(viewScale, viewScale);
-        const yOffset = worldViewH - (maxGroundY + 34);
+        const yOffset = worldViewH - (maxGroundY + 38);
         ctx.translate(-camX, yOffset);
 
         // 2. Muse Watercolor Valley Background (mirrored tiling + 0.45 parallax + upward sky extension)
@@ -263,7 +264,7 @@ export const CastleCanvas = ({
           }
         }
 
-        // 2b. Terrain Ground Curve (connects red.groundY -> GROUND_Y -> blue.groundY)
+        // 2b. Subtle Watercolor Terrain Contour (preserves Muse watercolor valley background!)
         const lx = st.red.geo.x + st.red.geo.width + 52;
         const rx = st.blue.geo.x - 52;
         const midX = st.midX;
@@ -277,13 +278,13 @@ export const CastleCanvas = ({
           const t2 = (rx - x) / Math.max(1, rx - midX);
           return st.blue.geo.groundY + (GROUND_Y - st.blue.geo.groundY) * (t2 * t2 * (3 - 2 * t2));
         };
-        const tGrad = ctx.createLinearGradient(0, GROUND_Y - 60, 0, GROUND_Y + 90);
+        const tGrad = ctx.createLinearGradient(0, GROUND_Y - 50, 0, GROUND_Y + 70);
         if (isNight) {
-          tGrad.addColorStop(0, '#1e3a2f');
-          tGrad.addColorStop(1, '#0f1f19');
+          tGrad.addColorStop(0, 'rgba(20, 48, 40, 0.36)');
+          tGrad.addColorStop(1, 'rgba(12, 26, 22, 0.55)');
         } else {
-          tGrad.addColorStop(0, '#789d4a');
-          tGrad.addColorStop(1, '#4c6b2d');
+          tGrad.addColorStop(0, 'rgba(130, 165, 84, 0.24)');
+          tGrad.addColorStop(1, 'rgba(92, 128, 56, 0.42)');
         }
         ctx.fillStyle = tGrad;
         ctx.beginPath();
@@ -294,9 +295,6 @@ export const CastleCanvas = ({
         ctx.lineTo(st.worldWidth + 300, GROUND_Y + 140);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = isNight ? 'rgba(110,160,120,0.28)' : 'rgba(62,102,38,0.45)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
 
         // 3. Central Mountain Obstacle (Muse snow-capped strata + pine trees + crow nest)
         if (st.mountain && st.mountain.active) {
@@ -520,6 +518,22 @@ export const CastleCanvas = ({
         }
         ctx.globalAlpha = 1;
         ctx.textAlign = 'left';
+
+        // Victory "You Win!!" floating banner over winning castle
+        if (st.winner === 'red') {
+          ctx.save();
+          ctx.font = '900 32px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+          ctx.lineWidth = 5;
+          const winX = st.red.geo.centerX + 40;
+          const winY = st.red.geo.bodyTop - 75 + Math.sin(st.elapsedSec * 5) * 4;
+          ctx.strokeText('🎉 You Win!!', winX, winY);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText('🎉 You Win!!', winX, winY);
+          ctx.textAlign = 'left';
+          ctx.restore();
+        }
 
         ctx.restore(); // End world transform
 
@@ -1074,24 +1088,45 @@ function drawCastleSide(ctx, sideState, elapsedSec, isNight, isWinner, aimDeg, i
     ctx.restore();
   }
 
-  // 6. Front Covers: Merlons (城垛) + Second-Story Parapet + Gate Side Walls + Pointed Tower Spire
+  // 6. Front Covers: Merlons (城垛) on actual surviving top + 2nd-story Arrow-Slit Parapet + Gate Walls + Tower Spire
   const merlons = Math.max(5, geo.cfg.cols);
   for (let i = 0; i < merlons; i++) {
     const mx = xStart + 6 + (i * (w - 12)) / (merlons - 1);
     const colIdx = Math.max(0, Math.min(geo.cfg.cols - 1, Math.floor((mx - xStart) / geo.cfg.blockW)));
-    if (!colAlive(colIdx)) continue;
+    const colBlocks = blocks.filter((b) => b.col === colIdx && b.hp > 0);
+    if (colBlocks.length < geo.cfg.rows - 1) continue;
+    const colTopY = Math.min(...colBlocks.map((b) => b.y));
     const nearCov = covers.find((c) => c.kind === 'merlon' && Math.abs(c.x - mx) < 26);
     const broken = nearCov && nearCov.hp <= 0;
     const mh = broken ? 7 : 17;
     ctx.fillStyle = isRed ? '#97836a' : '#7c8499';
     ctx.beginPath();
-    ctx.roundRect(mx - 8, topY - mh, 16, mh + 3, 3);
+    ctx.roundRect(mx - 8, colTopY - mh, 16, mh + 3, 3);
     ctx.fill();
     ctx.strokeStyle = 'rgba(52,40,28,0.55)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(mx - 6, topY - mh + 1.5, 12, 2.4);
+    ctx.fillRect(mx - 6, colTopY - mh + 1.5, 12, 2.4);
+  }
+
+  // Second-story arrow-slit parapet (二層射箭孔胸牆)
+  const slitCovers = covers.filter((c) => c.kind === 'arrowSlit' && c.hp > 0);
+  if (slitCovers.length > 0 && blockAtAlive(midCol, 1)) {
+    const bandY = baseY - bodyH * 0.56;
+    ctx.fillStyle = isRed ? 'rgba(151,131,106,0.96)' : 'rgba(124,132,153,0.96)';
+    ctx.beginPath();
+    ctx.roundRect(xStart + 22, bandY, w - 44, 20, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(52,40,28,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    for (const sc of slitCovers) {
+      ctx.fillStyle = '#2e2418';
+      ctx.beginPath();
+      ctx.roundRect(sc.x - 3.2, bandY + 3, 6.4, 13, 3);
+      ctx.fill();
+    }
   }
 
   // Gate side low walls

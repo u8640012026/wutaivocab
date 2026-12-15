@@ -98,16 +98,17 @@ function buildCastleSide(side, typeId, xStart, name, groundY = GROUND_Y) {
 }
 
 function buildMountain(midX, tier2 = false) {
-  const cols = 4;
-  const rows = tier2 ? 6 : 4;
+  // Wide triangular mountain pyramid (never a narrow vertical stone tower)
+  const cols = 9;
+  const rows = tier2 ? 8 : 6;
   const bw = 26;
   const bh = 24;
   const startX = midX - (cols * bw) / 2;
   const blocks = [];
   for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // Taper top corners slightly for mountain silhouette
-      if (r === 0 && (c === 0 || c === cols - 1)) continue;
+    // Taper inward toward the peak (r = 0 is top, r = rows - 1 is base)
+    const inset = Math.floor(((rows - 1 - r) / rows) * 3.6);
+    for (let c = inset; c < cols - inset; c++) {
       blocks.push({
         id: `m-${r}-${c}`,
         col: c,
@@ -307,10 +308,12 @@ export function applyBonusToSide(sideState, bonusId, nowSec, rng) {
     case 'fortifyThicken': {
       sideState.fortifyLevel = Math.min(3, sideState.fortifyLevel + 1);
       for (const blk of sideState.blocks) {
-        if (blk.hp > 0) {
-          blk.maxHp += 1;
-          blk.hp += 1;
+        if (blk.hp > 0 && blk.hp < blk.maxHp) {
+          blk.hp = Math.min(blk.maxHp, blk.hp + 1);
         }
+      }
+      for (const cov of sideState.covers) {
+        cov.hp = Math.min(cov.maxHp, cov.hp + 2);
       }
       recalcCastleHp(sideState);
       break;
@@ -318,9 +321,7 @@ export function applyBonusToSide(sideState, bonusId, nowSec, rng) {
     case 'fortifyFull': {
       sideState.fortifyLevel = 3;
       for (const blk of sideState.blocks) {
-        if (blk.hp <= 0) blk.hp = blk.maxHp;
-        blk.maxHp += 1;
-        blk.hp = blk.maxHp;
+        if (blk.hp > 0) blk.hp = blk.maxHp;
       }
       for (const cov of sideState.covers) {
         cov.hp = cov.maxHp;
@@ -498,33 +499,40 @@ function collapseMountainUnsupported(mountain) {
 }
 
 function collapseCastleUnsupported(sideState) {
-  const { geo, blocks, archers } = sideState;
+  const { geo, blocks, archers, covers } = sideState;
   const bottomLimit = geo.bodyBottom;
-  let moved = true;
-  while (moved) {
-    moved = false;
-    for (const blk of blocks) {
-      if (blk.hp <= 0) continue;
-      if (blk.y + blk.h >= bottomLimit - 1) continue;
-      const hasSupport = blocks.some(
-        (other) => other.hp > 0 && other.col === blk.col && Math.abs(other.y - (blk.y + blk.h)) < 2
-      );
-      if (!hasSupport) {
-        blk.y += blk.h;
-        blk.row += 1;
-        moved = true;
-      }
+  const bh = geo.cfg.blockH;
+  const bw = geo.cfg.blockW;
+
+  // Drop each surviving block in every column down onto the lowest available row
+  for (let c = 0; c < geo.cfg.cols; c++) {
+    const colSurviving = blocks
+      .filter((b) => b.col === c && b.hp > 0)
+      .sort((a, b) => b.row - a.row); // bottom-most first
+    for (let i = 0; i < colSurviving.length; i++) {
+      const newRow = geo.cfg.rows - 1 - i;
+      colSurviving[i].row = newRow;
+      colSurviving[i].y = bottomLimit - (i + 1) * bh;
     }
   }
-  // Drop archers if their top block fell
-  for (const arc of archers) {
+
+  // Update archers & covers so nothing floats in mid-air
+  for (let i = 0; i < archers.length; i++) {
+    const arc = archers[i];
     if (!arc.alive) continue;
-    const colBlocks = blocks.filter((b) => b.hp > 0 && arc.x >= b.x - 4 && arc.x <= b.x + b.w + 4);
-    if (colBlocks.length > 0) {
-      const highestY = Math.min(...colBlocks.map((b) => b.y));
-      if (arc.y < highestY) arc.y = highestY;
-    } else {
-      arc.y = Math.min(arc.y + 18, GROUND_Y);
+    const colIdx = Math.max(0, Math.min(geo.cfg.cols - 1, Math.floor((arc.x - geo.x) / bw)));
+    const colBlocks = blocks.filter((b) => b.col === colIdx && b.hp > 0);
+    if (colBlocks.length === 0) {
+      arc.alive = false;
+      continue;
+    }
+    const highestY = Math.min(...colBlocks.map((b) => b.y));
+    if (arc.y < highestY) {
+      arc.y = highestY;
+    }
+    const cov = covers[i];
+    if (cov && cov.hp > 0 && cov.y < highestY - 12) {
+      cov.y = highestY - 10;
     }
   }
 }
@@ -543,7 +551,7 @@ export function stepMatch(state, dt, rng) {
   state.elapsedSec += dt;
   if (state.elapsedSec >= OVERTIME_START_SEC) {
     state.overtime = true;
-    state.overtimeMult = 1 + (state.elapsedSec - OVERTIME_START_SEC) * 0.14;
+    state.overtimeMult = 1 + (state.elapsedSec - OVERTIME_START_SEC) * 0.45;
   }
 
   // Shield expiry
@@ -837,6 +845,9 @@ export function stepMatch(state, dt, rng) {
     state.winner = 'red';
     state.winReason = 'castleDestroyed';
     state.camera.mode = 'winner';
+    addParticles(state, state.red.geo.centerX, state.red.geo.bodyTop - 40, '#fbbf24', 28, 200);
+    addParticles(state, state.red.geo.centerX - 40, state.red.geo.bodyTop - 60, '#ef4444', 24, 180);
+    addParticles(state, state.red.geo.centerX + 40, state.red.geo.bodyTop - 50, '#38bdf8', 24, 180);
     events.push('victory');
   } else if (state.red.hp <= 0) {
     state.winner = 'blue';

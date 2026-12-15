@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BONUS_CATALOG } from '../core/bonusPool';
 import { castleAudio } from '../castleAudioEngine';
 
@@ -11,17 +11,22 @@ export const SlotMachineModal = ({
   isZh,
   onDone,
 }) => {
-  const [stoppedCount, setStoppedCount] = useState(0); // 0 -> 1 -> 2 -> 3 (all stopped)
+  const [stoppedCount, setStoppedCount] = useState(0); // 0 -> 1 -> 2 -> 3
   const [leverPulled, setLeverPulled] = useState(false);
   const [reelIndices, setReelIndices] = useState([0, 2, 5]);
+  const onDoneRef = useRef(onDone);
 
   useEffect(() => {
-    if (!open || !bonus) return;
+    onDoneRef.current = onDone;
+  }, [onDone]);
+
+  useEffect(() => {
+    if (!open || !bonus) return undefined;
     setStoppedCount(0);
     setLeverPulled(false);
     castleAudio.sfx('lever');
 
-    const leverTimer = setTimeout(() => setLeverPulled(true), 40);
+    const leverTimer = setTimeout(() => setLeverPulled(true), 30);
     const tick = setInterval(() => {
       castleAudio.sfx('spin');
       setReelIndices(([a, b, c]) => [
@@ -29,22 +34,22 @@ export const SlotMachineModal = ({
         (b + 2) % REEL_POOL.length,
         (c + 3) % REEL_POOL.length,
       ]);
-    }, 70);
+    }, 65);
 
-    // 3 reels lock sequentially within ~0.70s (< 1s!)
-    const t1 = setTimeout(() => setStoppedCount(1), 400);
-    const t2 = setTimeout(() => setStoppedCount(2), 540);
+    // Lock 3 reels sequentially within 0.48s, show exact reward text clearly, finish within 1s
+    const t1 = setTimeout(() => setStoppedCount(1), 220);
+    const t2 = setTimeout(() => setStoppedCount(2), 350);
     const t3 = setTimeout(() => {
       clearInterval(tick);
       setStoppedCount(3);
       if (bonus.id === 'kamikaze') castleAudio.sfx('kamikaze');
       else if (bonus.tier === 'negative') castleAudio.sfx('wrong');
       else castleAudio.sfx('win');
-    }, 680);
+    }, 480);
 
     const closeTimer = setTimeout(() => {
-      onDone?.();
-    }, 1200);
+      onDoneRef.current?.();
+    }, 980);
 
     return () => {
       clearTimeout(leverTimer);
@@ -54,7 +59,7 @@ export const SlotMachineModal = ({
       clearTimeout(t3);
       clearTimeout(closeTimer);
     };
-  }, [open, bonus, onDone]);
+  }, [open, bonus]);
 
   if (!open || !bonus) return null;
 
@@ -75,7 +80,7 @@ export const SlotMachineModal = ({
 
   return (
     <div
-      onClick={() => allStopped && onDone?.()}
+      onClick={() => allStopped && onDoneRef.current?.()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4 pointer-events-auto"
     >
       <div
@@ -90,7 +95,7 @@ export const SlotMachineModal = ({
         <div className="absolute -right-5 top-10 bottom-10 w-4 flex flex-col items-center">
           <div className="w-2 h-full rounded-full bg-amber-900/80 border border-amber-700" />
           <div
-            className={`absolute left-1/2 -translate-x-1/2 h-6 w-6 rounded-full border-2 border-rose-900 bg-gradient-to-br from-rose-400 to-rose-600 shadow-md transition-all duration-200 ${
+            className={`absolute left-1/2 -translate-x-1/2 h-6 w-6 rounded-full border-2 border-rose-900 bg-gradient-to-br from-rose-400 to-rose-600 shadow-md transition-all duration-150 ${
               leverPulled ? 'top-[72%]' : 'top-0'
             }`}
           />

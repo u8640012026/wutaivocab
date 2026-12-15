@@ -15,10 +15,10 @@ export function createAiController(rng) {
 export function stepAiController(aiCtrl, state, rng) {
   if (state.winner || state.elapsedSec < aiCtrl.nextActionSec) return false;
 
-  aiCtrl.nextActionSec = state.elapsedSec + rng.range(7.5, 10.2);
+  aiCtrl.nextActionSec = state.elapsedSec + rng.range(7.8, 10.2);
 
-  // AI answers a virtual question (~78% accuracy)
-  const correct = rng.next() < 0.78;
+  // AI answers a virtual question (~72% accuracy)
+  const correct = rng.next() < 0.72;
   if (!correct) {
     state.blue.streak = 0;
     return false;
@@ -27,7 +27,7 @@ export function stepAiController(aiCtrl, state, rng) {
   state.blue.streak += 1;
   const aliveArchers = state.blue.archers.filter((a) => a.alive).length;
   const { bonus } = rollSlotBonus(rng, {
-    streak: state.blue.streak,
+    streak: Math.min(4, state.blue.streak), // AI difficulty relies on aim/accuracy, not archer spam
     aliveArchers,
     castleHpRatio: state.blue.hp / state.blue.maxHp,
     mountainIntact: Boolean(state.mountain?.active),

@@ -6,7 +6,7 @@
 
 export const REF_SCREEN_W = 640;
 export const GROUND_Y = 384; // Baseline ground Y in world coordinates
-export const LEFT_CASTLE_X = 68; // Left edge of left castle
+export const LEFT_CASTLE_X = 88; // Left edge of left castle (leaves room for pedestal & signpost)
 
 export const CASTLE_TYPES = {
   squat: {

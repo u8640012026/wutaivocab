@@ -65,6 +65,8 @@ export const CastleWarGame = ({
   );
 
   const [customNickname, setCustomNickname] = useState(() => {
+    const sid = String(currentStudent?.student_id || '');
+    if (!sid || sid === '999999') return '雲豹小勇士';
     const raw = String(currentStudent?.nickname || '').trim();
     return raw ? raw.slice(0, 6) : '雲豹小勇士';
   });
@@ -199,7 +201,7 @@ export const CastleWarGame = ({
           setReviewWords(Array.from(reviewMapRef.current.values()));
           setTimeout(() => {
             setGameState('ended');
-          }, 1500);
+          }, 2200);
           return;
         }
       }

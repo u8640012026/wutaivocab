@@ -159,11 +159,11 @@ export function rollSlotBonus(rng, {
   } else {
     // Gold pool (streak 5+)
     entries = [
-      { id: 'kamikaze', w: 26 },
-      { id: 'arrowsX10', w: 22 },
-      { id: 'archers+10', w: inDanger ? 26 : 18 },
-      { id: 'fortifyFull', w: 16 },
-      { id: 'bombArrow', w: 18 + (mountainIntact ? 6 : 0) },
+      { id: 'kamikaze', w: 30 },
+      { id: 'arrowsX10', w: 26 },
+      { id: 'archers+10', w: inDanger ? 22 : 10 },
+      { id: 'fortifyFull', w: 14 },
+      { id: 'bombArrow', w: 24 + (mountainIntact ? 6 : 0) },
     ];
   }
 
