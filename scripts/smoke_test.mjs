@@ -137,6 +137,7 @@ const ALL_GAME_IDS = [
   'meteor',
   'snake',
   'hoops',
+  'castle-war',
   'sentence',
   'quiz-choice',
   'quiz-listening',
@@ -1695,6 +1696,49 @@ async function run() {
     }
   }
   console.log('  ✓ Hoop Master (hoops): G3 2x2 & G1 2+1 upright cabinet flick verified');
+
+  // 5D-castle-war. 霧臺城堡戰爭 (castle-war)：低/中/高年級題型分流 + 桌機開戰/答題拉霸/張弓齊射 E2E
+  for (const cwCase of [
+    { label: 'G1 Lower (Word Choice)', query: 'grade=1&book=abc' },
+    { label: 'G4 Middle (Choice+Spelling)', query: 'grade=4&book=3' },
+    { label: 'G6 Upper (Choice+Spelling+Cloze)', query: 'grade=6&book=7' },
+  ]) {
+    client.exceptions = [];
+    await client.send('Page.navigate', { url: `${BASE_URL}/?view=castle-war&${cwCase.query}` });
+    await waitForAppReady();
+    await new Promise(r => setTimeout(r, 400));
+    const cwCheck = await client.evaluate(`
+      (async () => {
+        const startBtn = document.querySelector('[data-castle-start="true"]');
+        if (!startBtn) return { ok: false, reason: 'missing start button' };
+        startBtn.click();
+        await new Promise(r => setTimeout(r, 350));
+        const canvas = document.querySelector('[data-castle-canvas="true"]');
+        const quiz = document.querySelector('[data-castle-quiz="true"]');
+        const correctOpt = document.querySelector('[data-castle-opt="correct"]');
+        if (!canvas || !quiz || !correctOpt) {
+          return { ok: false, reason: 'missing canvas/quiz/correctOpt', hasCanvas: Boolean(canvas), hasQuiz: Boolean(quiz), hasOpt: Boolean(correctOpt) };
+        }
+        correctOpt.click();
+        await new Promise(r => setTimeout(r, 1500));
+        const aimPanel = document.querySelector('[data-castle-aim-panel="true"]');
+        const fireBtn = document.querySelector('[data-castle-fire="true"]');
+        if (!aimPanel || !fireBtn) {
+          return { ok: false, reason: 'slot did not transition to aim panel' };
+        }
+        fireBtn.click();
+        await new Promise(r => setTimeout(r, 250));
+        const txt = document.body.innerText || '';
+        return {
+          ok: !txt.includes('畫面載入遇到小插曲') && Boolean(document.querySelector('[data-castle-quiz="true"]')),
+        };
+      })()
+    `);
+    if (!cwCheck?.ok || client.exceptions.length > 0) {
+      failures.push({ target: `Castle War (${cwCase.label})`, details: cwCheck, exceptions: client.exceptions });
+    }
+  }
+  console.log('  ✓ Castle War (castle-war): G1/G4/G6 quiz mix, slot machine, aim & fire verified');
 
   // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
   client.exceptions = [];

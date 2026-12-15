@@ -152,6 +152,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: '60s 3D arcade hoops'
   },
   {
+    id: 'adv_game_castle_war',
+    category: 'game',
+    targetView: 'castle-war',
+    icon: '🏹',
+    colorTheme: 'rose',
+    weight: 10,
+    titleZh: '霧臺城堡戰爭',
+    titleEn: 'Wutai Castle War',
+    shortZh: '答題拉霸攻城射箭',
+    shortEn: 'Quiz slot & archery siege'
+  },
+  {
     id: 'adv_game_escape',
     category: 'game',
     targetView: 'escape',

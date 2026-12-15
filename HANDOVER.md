@@ -121,6 +121,13 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-15 《霧臺城堡戰爭 / Wutai Castle War》單人版（1P vs AI）進站上線（`?view=castle-war`，極速反應館 & 連線館練兵入口）**：
+  1. **核心物理與城堡系統 (`src/games/castle-war/core/{rng,castleConfig,physics,bonusPool,state,ai}.js`)**：
+     - 實作三種隨機城堡（矮厚型 7×4 護城河木橋、標準型 6×5 石板台地、高塔型 5×7 岩石基座）、隨機距離 `1.5–2.5` 畫面寬、約 `30%` 局中央可破壞高山（普通箭剝石、火箭燒洞熄火、炸彈掏空垮塌不浮空）、8–80° 張弓拖曳仰角（起始 12–30°）、防護罩（10s / 30 點）、單一事件導演（陣雨熄火 / 山嵐濃霧干擾 / 烏鴉彩蛋）與 60s 加時倍率，並於日夜切換同步星月點燈與 BGM 音量。
+  2. **年級分流「隨機亂入」題庫引擎 (`src/games/castle-war/castleQuestionEngine.js`)**：
+     - 完整對齊課本單字庫 (`hereWeGoTextbookData` / `words`)、`alphabetEngine` 與 `sentenceBooks2to4` / `sentenceBooks5to8`：低年級（選單字）、中年級（選單字＋辨拼錯字）、高年級（選單字＋辨錯字＋句子填空），搭配 `< 1s` 三階拉霸（普通/銀光/金光與神風必中）與 Web Audio 合成音效＋Pixabay BGM (`public/audio/bgm/castle_war_medieval.mp3`)。
+  3. **全站整合與 6 階段驗證**：接入 `Lobby`（極速反應第 8 款）、`BattleGame`（1P 練兵）、`LeaderboardView`、`dailyAdventureHelper` 與 `HonorSubmissionCard`，通過 `npm run lint`（0 errors）、`npm run build`（36.55s）與 6 階段 `smoke_test.mjs`（含 G1/G4/G6 題型與射擊 E2E）。
+
 - **2026-12-14 《霧臺守護戰棋 / Wutai Tactics》備戰營地、第 0 關中文語音互動教學與 Boss 登場橫幅上線（`c043245`）**：
   1. **備戰營地 (`SrpgPrepCamp.jsx` / `public/assets/srpg/prep-camp-background.webp`)**：
      - 整合 16:9 水彩繪本備戰底圖（壓縮至 `1600×900` / ~245 KB），上方 5 座原民圖騰石座精準疊加出戰角色立繪、陰影與標籤，下方苧麻蓆顯示英雄池（`SPD / MOV / RNG`、技能與朝向反擊詳情、未解鎖鎖頭提示與敵軍預覽）；支援 `localStorage` 陣容記憶、少派人（≤ 2 人）高手挑戰通關 `+20%` 金幣、中英雙語／日夜版與手機直立自適應。

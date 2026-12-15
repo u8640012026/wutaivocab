@@ -97,7 +97,8 @@ const GAME_SPOTLIGHT_ART = {
   battle: '/assets/lobby/theme_battle.jpg',
   'word-arena': '/assets/word-arena/stages/wutai_altar_bg.webp',
   hoops: '/assets/hoops/hoops_spotlight.webp',
-  srpg: '/assets/srpg/srpg_spotlight.webp'
+  srpg: '/assets/srpg/srpg_spotlight.webp',
+  'castle-war': '/assets/castle-war/background-valley.webp'
 };
 
 // ── 密室逃脫四大秘境手風琴定義 (調用第一室實景 WebP) ──
@@ -361,7 +362,7 @@ export const Lobby = ({
       enTitle: 'SPEED & ARCADE',
       icon: Flame,
       bgImage: POSTER_SPEED,
-      tag: '7 款挑戰',
+      tag: '8 款挑戰',
       colorName: 'amber',
       titleGlow: 'bg-gradient-to-b from-yellow-100 via-amber-300 to-orange-500 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] drop-shadow-[0_0_18px_rgba(245,158,11,0.8)]',
       spineTextColor: 'text-amber-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]',
@@ -378,7 +379,8 @@ export const Lobby = ({
         { id: 'snake', name: '叢林神山貪蛇', iconComp: Zap, iconColor: 'text-emerald-400', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '百步蛇' },
         { id: 'word-arena', name: '單字快打擂台', iconComp: Swords, iconColor: 'text-rose-400', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '1P/2P 快打' },
         { id: 'dots', name: '石板圍地盤', iconComp: Layers, iconColor: 'text-amber-300', iconBg: 'bg-stone-500/30 border-amber-400/40', badge: '1P/2P 棋盤' },
-        { id: 'hoops', name: '籃球神射手', iconComp: Target, iconColor: 'text-orange-400', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: '3D 投籃機' }
+        { id: 'hoops', name: '籃球神射手', iconComp: Target, iconColor: 'text-orange-400', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: '3D 投籃機' },
+        { id: 'castle-war', name: '霧臺城堡戰爭', iconComp: Swords, iconColor: 'text-rose-300', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '射箭攻城' }
       ]
     },
     {
@@ -836,6 +838,8 @@ export const Lobby = ({
       onNavigate('hoops', { variant: hoopsVariant });
     } else if (selectedGame === 'srpg') {
       onNavigate('srpg');
+    } else if (selectedGame === 'castle-war') {
+      onNavigate('castle-war');
     } else if (selectedGame === 'sentence') {
       const isAlphaSentence = Boolean(currentOptionData?.isAlpha || (settings.selectedUnits || []).includes('abc'));
       if (isAlphaSentence) {

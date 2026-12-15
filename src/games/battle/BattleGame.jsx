@@ -24,6 +24,7 @@ import { calculateMeteorDuration, calculateMeteorMotionProgress } from '../meteo
 import { PowerUpCodexModal } from '../memory/PowerUpCodexModal';
 import { WordArenaGame } from '../wordArena/WordArenaGame';
 import { DotsAndBoxesGame } from '../dots/DotsAndBoxesGame';
+import { CastleWarGame } from '../castle-war/CastleWarGame';
 import { PLAYABLE_FIGHTERS } from '../wordArena/arenaRoster';
 
 const POSTER_BATTLE = '/assets/lobby/theme_battle.jpg';
@@ -1839,6 +1840,17 @@ export const BattleGame = ({
       );
     }
 
+    if (localActiveGame === 'castle-war') {
+      return (
+        <CastleWarGame
+          words={words}
+          settings={settings}
+          practiceOnly={true}
+          onBack={() => setLocalActiveGame(null)}
+        />
+      );
+    }
+
     const LOCAL_BATTLE_GAMES = [
       {
         id: 'word-arena',
@@ -1860,6 +1872,18 @@ export const BattleGame = ({
         border: 'border-amber-400/50',
         badge: localPlayerMode === '1p' ? '1P vs AI' : '2P 同機棋盤',
       },
+      ...(localPlayerMode === '1p'
+        ? [{
+            id: 'castle-war',
+            title: '霧臺城堡戰爭',
+            enTitle: 'CASTLE WAR',
+            desc: '答題拉霸強化弓手軍團，張弓調整仰角轟垮山豬將軍城堡！',
+            icon: Flame,
+            accent: 'from-rose-600 to-amber-500',
+            border: 'border-rose-400/50',
+            badge: '1P vs AI 練兵',
+          }]
+        : []),
     ];
 
     return (
