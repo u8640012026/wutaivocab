@@ -26,6 +26,12 @@ export const IframeGameShell = ({
   const iframeRef = useRef(null);
   const [completion, setCompletion] = useState(null);
   const [iframeKey, setIframeKey] = useState(0);
+  const initSentRef = useRef(false);
+  const callbacksRef = useRef({ buildInitPayload, buildMoreQuestions, toggleTheme, onBack });
+
+  useEffect(() => {
+    callbacksRef.current = { buildInitPayload, buildMoreQuestions, toggleTheme, onBack };
+  }, [buildInitPayload, buildMoreQuestions, toggleTheme, onBack]);
 
   const postToGame = (msg) => {
     const win = iframeRef.current?.contentWindow;
@@ -43,7 +49,7 @@ export const IframeGameShell = ({
     postToGame({ type: 'WUTAI_LANG_CHANGE', payload: { lang } });
   }, [lang]);
 
-  // Listen to Bridge v1.0 messages from iframe
+  // Listen to Bridge v1.0 messages from iframe (registered once so READY is never missed)
   useEffect(() => {
     const handleMessage = (event) => {
       if (event.origin !== window.location.origin) return;
@@ -52,13 +58,14 @@ export const IframeGameShell = ({
 
       switch (data.type) {
         case 'WUTAI_GAME_READY': {
-          const payload = buildInitPayload?.() || {};
+          initSentRef.current = true;
+          const payload = callbacksRef.current.buildInitPayload?.() || {};
           postToGame({ type: 'WUTAI_INIT', payload });
           break;
         }
         case 'WUTAI_REQUEST_QUESTIONS': {
           const count = Number(data.count) || 30;
-          const questions = buildMoreQuestions?.(count, data.gradeBand) || [];
+          const questions = callbacksRef.current.buildMoreQuestions?.(count, data.gradeBand) || [];
           postToGame({
             type: 'WUTAI_QUESTIONS',
             payload: { questions, replace: Boolean(data.replace) },
@@ -66,7 +73,7 @@ export const IframeGameShell = ({
           break;
         }
         case 'WUTAI_TOGGLE_THEME': {
-          toggleTheme?.();
+          callbacksRef.current.toggleTheme?.();
           break;
         }
         case 'WUTAI_GAME_COMPLETE': {
@@ -79,14 +86,13 @@ export const IframeGameShell = ({
             durationSec: Math.max(1, Math.round(Number(p.durationSec) || 1)),
             wrongItems: Array.isArray(p.wrongItems) ? p.wrongItems : [],
           };
-          // Delay outer honor modal slightly so victory fireworks/confetti & end screen are never obscured
           setTimeout(() => {
             setCompletion(nextCompletion);
           }, 900);
           break;
         }
         case 'WUTAI_EXIT_GAME': {
-          onBack?.();
+          callbacksRef.current.onBack?.();
           break;
         }
         default:
@@ -96,9 +102,10 @@ export const IframeGameShell = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [buildInitPayload, buildMoreQuestions, toggleTheme, onBack]);
+  }, []);
 
   const handlePlayAgain = () => {
+    initSentRef.current = false;
     setCompletion(null);
     setIframeKey((k) => k + 1);
   };
@@ -113,6 +120,13 @@ export const IframeGameShell = ({
         ref={iframeRef}
         src={src}
         title={title}
+        onLoad={() => {
+          if (!initSentRef.current) {
+            initSentRef.current = true;
+            const payload = callbacksRef.current.buildInitPayload?.() || {};
+            postToGame({ type: 'WUTAI_INIT', payload });
+          }
+        }}
         className="h-full w-full border-0 block"
         allow="autoplay"
       />

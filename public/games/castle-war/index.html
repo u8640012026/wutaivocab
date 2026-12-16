@@ -741,7 +741,7 @@ function baseHit(s,px,py){
 /* ================= 遊戲狀態 ================= */
 var G=null, grade='low';
 var ENEMY_CFG={low:{cycle:[9,11],acc:.5,err:5.6},mid:{cycle:[8.5,10],acc:.68,err:3.4},high:{cycle:[8,9.5],acc:.82,err:2.4}};
-function homeCam(){var vw=viewW();var leftSafe=Math.max(0,G.player.x-96);return clamp(Math.min(leftSafe,G.player.x+G.player.w/2-vw*0.40),0,Math.max(0,WORLD_W-vw));}
+function homeCam(){var vw=viewW();var leftSafe=Math.max(0,G.player.x-130);return clamp(Math.min(leftSafe,G.player.x+G.player.w/2-vw*0.40),0,Math.max(0,WORLD_W-vw));}
 function isRaining(){return !!(G&&G.event.type==='rain'&&G.t<G.event.until);}
 function isFoggy(){return !!(G&&G.event.type==='fog'&&G.t<G.event.until);}
 function updateEventPill(){
@@ -1922,7 +1922,7 @@ function drawTerrain(camX,vw){
    ctx.font='900 '+fs+'px "Noto Sans TC"';
    while(ctx.measureText(label).width>78&&fs>11){fs-=1;ctx.font='900 '+fs+'px "Noto Sans TC"';}
    var bw=Math.max(46,Math.ceil(ctx.measureText(label).width)+18);
-   var sx=sd.isPlayer?sd.x-40:sd.x+sd.w+40,sy=sd.groundY;
+   var sx=sd.isPlayer?sd.x-74:sd.x+sd.w+74,sy=sd.groundY;
    ctx.strokeStyle='#6d4c2f';ctx.lineWidth=3.4;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(sx,sy+4);ctx.lineTo(sx,sy-24);ctx.stroke();
    ctx.fillStyle='#8a6238';ctx.beginPath();ctx.roundRect(sx-bw/2,sy-48,bw,26,5);ctx.fill();
@@ -2415,7 +2415,7 @@ function drawNightOverlay(camX,vw){
      ctx.fillStyle=sd.color;ctx.beginPath();ctx.ellipse(lx,ly,6,8,0,0,7);ctx.fill();
      ctx.fillStyle='#f2c14e';ctx.fillRect(lx-3,ly-10,6,3);ctx.fillRect(lx-3,ly+7,6,3);
    });
-   var signX=sd.isPlayer?sd.x-40:sd.x+sd.w+40;
+   var signX=sd.isPlayer?sd.x-74:sd.x+sd.w+74;
    var sg=ctx.createRadialGradient(signX,sd.groundY-58,2,signX,sd.groundY-58,34);
    sg.addColorStop(0,'rgba(255,196,96,.65)');sg.addColorStop(1,'rgba(255,196,96,0)');
    ctx.fillStyle=sg;ctx.beginPath();ctx.arc(signX,sd.groundY-58,34,0,7);ctx.fill();
@@ -3179,8 +3179,11 @@ function bridgeApplyInit(payload){
  if(payload.seed!==undefined)Bridge.seed=payload.seed;
  NetAdapter.mode=(Bridge.mode==='online')?'online':'ai';
  /* 首包取代佇列；遊戲進行中再送 INIT 視為補題包、補入佇列 */
- if(payload.questions)
-   bridgeEnqueue(payload.questions,first||!(G&&G.running&&!G.over));
+ if(payload.questions){
+   var replaced=first||!(G&&G.running&&!G.over);
+   bridgeEnqueue(payload.questions,replaced);
+   if(replaced&&G&&G.running&&!G.over&&G.phase==='quiz'){nextQuestion();}
+ }
 }
 function bridgeShowHonor(){
  var hr=$('honorResult');if(!hr||!Bridge.honor)return;
