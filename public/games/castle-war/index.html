@@ -552,8 +552,8 @@ function setNight(v){
  isNight=!!v;
  document.body.classList.toggle('night',isNight);
  var b1=$('nightBtn'),b2=$('nightToggleCard');
- if(b1)b1.textContent=isNight?'☀️ 白天':'🌙 夜戰';
- if(b2){b2.textContent=isNight?'☀️ 白天模式':'🌙 夜戰模式';
+ if(b1)b1.textContent=isNight?'🌙 夜戰中':'☀️ 日間中';
+ if(b2){b2.textContent=isNight?'🌙 夜戰模式':'☀️ 日間模式';
    b2.classList.toggle('sel',isNight);}
  if(typeof G!=='undefined'&&G&&G.nestCrow&&G.nestCrow.state!=='dizzy')
    G.nestCrow.state=isNight?'sleep':'awake';
@@ -741,7 +741,7 @@ function baseHit(s,px,py){
 /* ================= 遊戲狀態 ================= */
 var G=null, grade='low';
 var ENEMY_CFG={low:{cycle:[9,11],acc:.5,err:5.6},mid:{cycle:[8.5,10],acc:.68,err:3.4},high:{cycle:[8,9.5],acc:.82,err:2.4}};
-function homeCam(){var vw=viewW();return clamp(G.player.x+G.player.w/2-vw*0.40,0,Math.max(0,WORLD_W-vw));}
+function homeCam(){var vw=viewW();var leftSafe=Math.max(0,G.player.x-96);return clamp(Math.min(leftSafe,G.player.x+G.player.w/2-vw*0.40),0,Math.max(0,WORLD_W-vw));}
 function isRaining(){return !!(G&&G.event.type==='rain'&&G.t<G.event.until);}
 function isFoggy(){return !!(G&&G.event.type==='fog'&&G.t<G.event.until);}
 function updateEventPill(){
@@ -3052,6 +3052,10 @@ document.querySelectorAll('.gradeBtn').forEach(function(b){
  b.addEventListener('click',function(){
    document.querySelectorAll('.gradeBtn').forEach(function(x){x.classList.remove('sel');});
    b.classList.add('sel');grade=b.dataset.grade;
+   Bridge.gradeBand=grade;
+   if(typeof bridgePost==='function'){
+     bridgePost({type:'WUTAI_REQUEST_QUESTIONS',count:50,gradeBand:grade,replace:true});
+   }
  });
 });
 function applyNickname(){
@@ -3218,8 +3222,8 @@ window.addEventListener('message',function(ev){
  var payload=msg.payload||{};
  switch(msg.type){
   case 'WUTAI_INIT':bridgeApplyInit(payload);break;
-  case 'WUTAI_QUESTIONS': /* 補題包 */
-    bridgeEnqueue(payload.questions||msg.questions,false);break;
+  case 'WUTAI_QUESTIONS': /* 補題包或切換年級替換題包 */
+    bridgeEnqueue(payload.questions||msg.questions,!!payload.replace);break;
   case 'WUTAI_THEME_CHANGE':
     if(typeof payload.isNight==='boolean')setNight(payload.isNight);break;
   case 'WUTAI_LANG_CHANGE':bridgeApplyLang(payload.lang);break;

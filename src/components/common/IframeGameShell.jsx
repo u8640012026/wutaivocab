@@ -58,8 +58,11 @@ export const IframeGameShell = ({
         }
         case 'WUTAI_REQUEST_QUESTIONS': {
           const count = Number(data.count) || 30;
-          const questions = buildMoreQuestions?.(count) || [];
-          postToGame({ type: 'WUTAI_QUESTIONS', payload: { questions } });
+          const questions = buildMoreQuestions?.(count, data.gradeBand) || [];
+          postToGame({
+            type: 'WUTAI_QUESTIONS',
+            payload: { questions, replace: Boolean(data.replace) },
+          });
           break;
         }
         case 'WUTAI_TOGGLE_THEME': {

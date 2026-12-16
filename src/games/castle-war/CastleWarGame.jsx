@@ -71,13 +71,14 @@ export const CastleWarGame = ({
   ]);
 
   const buildMoreQuestions = useCallback(
-    (count = 30) => {
+    (count = 30, requestedGradeBand = null) => {
       const rng = createRng(Date.now());
       const { questions } = buildCastleBridgeQuestions({
         words,
         settings,
         qualifyingBook,
         grade: currentStudent?.grade,
+        gradeBandOverride: requestedGradeBand,
         rng,
         count,
       });

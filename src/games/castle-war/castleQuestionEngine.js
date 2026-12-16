@@ -32,7 +32,7 @@ const ALL_SENTENCES = [
  * Resolve Castle War question scope & grade band ('lower' | 'middle' | 'upper').
  * Strictly guards against missing/null settings.selectedUnits.
  */
-export function resolveCastleScope({ settings, qualifyingBook, grade } = {}) {
+export function resolveCastleScope({ settings, qualifyingBook, grade, gradeBandOverride } = {}) {
   const units = Array.isArray(settings?.selectedUnits) ? settings.selectedUnits : [];
   const bookRaw = String(settings?.selectedBook ?? settings?.book ?? qualifyingBook ?? '').trim();
   const bookLower = bookRaw.toLowerCase();
@@ -64,14 +64,22 @@ export function resolveCastleScope({ settings, qualifyingBook, grade } = {}) {
   // - lower (1-2 年級 / abc / Book 1-2): 選單字
   // - middle (3-4 年級 / Book 3-4): 選單字 + 辨拼錯字
   // - upper (5-6 年級 / Book 5-8): 選單字 + 辨拼錯字 + 句子填空
-  let gradeBand = 'middle';
-  const bookNum = Number(bookRaw) || 0;
-  if (isAlphabetMode || gradeNum === 1 || gradeNum === 2 || (bookNum >= 1 && bookNum <= 2 && gradeNum === 0)) {
+  let gradeBand = 'lower';
+  if (gradeBandOverride === 'low' || gradeBandOverride === 'lower') {
     gradeBand = 'lower';
-  } else if (gradeNum >= 5 || bookNum >= 5) {
-    gradeBand = 'upper';
-  } else if (gradeNum >= 3 || (bookNum >= 3 && bookNum <= 4)) {
+  } else if (gradeBandOverride === 'mid' || gradeBandOverride === 'middle') {
     gradeBand = 'middle';
+  } else if (gradeBandOverride === 'high' || gradeBandOverride === 'upper') {
+    gradeBand = 'upper';
+  } else {
+    const bookNum = Number(bookRaw) || 0;
+    if (isAlphabetMode || gradeNum === 1 || gradeNum === 2 || (bookNum >= 1 && bookNum <= 2 && gradeNum === 0)) {
+      gradeBand = 'lower';
+    } else if (gradeNum >= 5 || bookNum >= 5) {
+      gradeBand = 'upper';
+    } else if (gradeNum >= 3 || (bookNum >= 3 && bookNum <= 4)) {
+      gradeBand = 'middle';
+    }
   }
 
   return {
@@ -476,8 +484,8 @@ function buildClozeQuestion(clozeMcqPool, sentencePool, rng) {
  * - middle: 選單字 (choose) + 辨拼錯字 (spellCheck)
  * - upper: 選單字 (choose) + 辨拼錯字 (spellCheck) + 句子填空 (cloze)
  */
-export function createCastleQuestionGenerator({ words, settings, qualifyingBook, grade, rng }) {
-  const scope = resolveCastleScope({ settings, qualifyingBook, grade });
+export function createCastleQuestionGenerator({ words, settings, qualifyingBook, grade, gradeBandOverride, rng }) {
+  const scope = resolveCastleScope({ settings, qualifyingBook, grade, gradeBandOverride });
   const { activePool, distractorPool, allEnSet } = normalizeVocabPool(words, scope.units, scope.bookRaw);
   const sentencePool = normalizeSentencePool(scope.units, scope.bookRaw);
   const clozeMcqPool = normalizeClozeMcqPool(scope.units, scope.bookRaw);
@@ -534,8 +542,8 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
  * Convert internal question object to WutaiVocab Bridge v1.0 schema
  * (string[] options + integer answerIndex).
  */
-export function buildCastleBridgeQuestions({ words, settings, qualifyingBook, grade, rng, count = 50 }) {
-  const gen = createCastleQuestionGenerator({ words, settings, qualifyingBook, grade, rng });
+export function buildCastleBridgeQuestions({ words, settings, qualifyingBook, grade, gradeBandOverride, rng, count = 50 }) {
+  const gen = createCastleQuestionGenerator({ words, settings, qualifyingBook, grade, gradeBandOverride, rng });
   const batch = [];
   for (let i = 0; i < count; i++) {
     const q = gen.nextQuestion();
