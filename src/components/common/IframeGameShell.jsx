@@ -1,0 +1,191 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { RotateCcw, ArrowLeft } from 'lucide-react';
+import { useI18n } from '../../context/I18nContext';
+import { useTheme } from '../../context/ThemeContext';
+import { HonorSubmissionCard } from '../HonorSubmissionCard';
+import { speakEnglish } from '../../services/audio';
+
+/**
+ * Reusable WutaiVocab Bridge v1.0 iframe shell for standalone HTML games
+ * placed in public/games/<gameId>/index.html.
+ */
+export const IframeGameShell = ({
+  gameId,
+  src,
+  title,
+  honorMode,
+  honorBook,
+  practiceOnly = false,
+  buildInitPayload,
+  buildMoreQuestions,
+  onBack,
+}) => {
+  const { lang } = useI18n();
+  const isZh = lang === 'zh-TW';
+  const { isDark, toggleTheme } = useTheme();
+  const iframeRef = useRef(null);
+  const [completion, setCompletion] = useState(null);
+  const [iframeKey, setIframeKey] = useState(0);
+
+  const postToGame = (msg) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(msg, window.location.origin);
+  };
+
+  // Real-time theme sync
+  useEffect(() => {
+    postToGame({ type: 'WUTAI_THEME_CHANGE', payload: { isNight: isDark } });
+  }, [isDark]);
+
+  // Real-time language sync
+  useEffect(() => {
+    postToGame({ type: 'WUTAI_LANG_CHANGE', payload: { lang } });
+  }, [lang]);
+
+  // Listen to Bridge v1.0 messages from iframe
+  useEffect(() => {
+    const handleMessage = (event) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+
+      switch (data.type) {
+        case 'WUTAI_GAME_READY': {
+          const payload = buildInitPayload?.() || {};
+          postToGame({ type: 'WUTAI_INIT', payload });
+          break;
+        }
+        case 'WUTAI_REQUEST_QUESTIONS': {
+          const count = Number(data.count) || 30;
+          const questions = buildMoreQuestions?.(count) || [];
+          postToGame({ type: 'WUTAI_QUESTIONS', payload: { questions } });
+          break;
+        }
+        case 'WUTAI_TOGGLE_THEME': {
+          toggleTheme?.();
+          break;
+        }
+        case 'WUTAI_GAME_COMPLETE': {
+          const p = data.payload || {};
+          setCompletion({
+            won: Boolean(p.won),
+            score: Number(p.score) || 0,
+            correctCount: Number(p.correctCount) || 0,
+            totalCount: Math.max(1, Number(p.totalCount) || 1),
+            durationSec: Math.max(1, Math.round(Number(p.durationSec) || 1)),
+            wrongItems: Array.isArray(p.wrongItems) ? p.wrongItems : [],
+          });
+          break;
+        }
+        case 'WUTAI_EXIT_GAME': {
+          onBack?.();
+          break;
+        }
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [buildInitPayload, buildMoreQuestions, toggleTheme, onBack]);
+
+  const handlePlayAgain = () => {
+    setCompletion(null);
+    setIframeKey((k) => k + 1);
+  };
+
+  return (
+    <div
+      data-iframe-game={gameId}
+      className="relative h-[100dvh] w-full overflow-hidden bg-slate-950"
+    >
+      <iframe
+        key={iframeKey}
+        ref={iframeRef}
+        src={src}
+        title={title}
+        className="h-full w-full border-0 block"
+        allow="autoplay"
+      />
+
+      {/* Unified WutaiVocab Settlement & Honor Overlay */}
+      {completion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl my-auto">
+            <div className="text-center">
+              <div className={`text-2xl sm:text-3xl font-black ${
+                completion.won ? 'text-amber-500' : 'text-slate-700 dark:text-slate-200'
+              }`}>
+                {completion.won
+                  ? (isZh ? '🎉 守城大捷！成績結算' : '🎉 Victory! Match Summary')
+                  : (isZh ? '💪 再接再厲！戰績結算' : '💪 Nice Try! Match Summary')}
+              </div>
+              <div className="mt-2 flex justify-center gap-3 text-sm font-bold text-slate-600 dark:text-slate-300">
+                <span>{isZh ? `答對 ${completion.correctCount}/${completion.totalCount} 題` : `${completion.correctCount}/${completion.totalCount} Correct`}</span>
+                <span>•</span>
+                <span>{completion.durationSec}s</span>
+                <span>•</span>
+                <span>{completion.score} {isZh ? '分' : 'pts'}</span>
+              </div>
+            </div>
+
+            {completion.wrongItems.length > 0 && (
+              <div className="mt-4 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/30 p-3">
+                <div className="text-xs font-bold text-rose-700 dark:text-rose-300 mb-2">
+                  {isZh ? '📖 本局錯題複習（點擊發音）' : '📖 Wrong Words Review (Tap to listen)'}
+                </div>
+                <div className="max-h-28 overflow-y-auto space-y-1">
+                  {completion.wrongItems.map((w, idx) => (
+                    <button
+                      key={`${w.en}-${idx}`}
+                      type="button"
+                      onClick={() => speakEnglish(w.en)}
+                      className="w-full flex items-center justify-between rounded-lg bg-white dark:bg-slate-800 px-3 py-1.5 text-left text-xs hover:bg-amber-50 dark:hover:bg-slate-700"
+                    >
+                      <span className="font-bold text-slate-900 dark:text-white">{w.en}</span>
+                      <span className="text-slate-500 dark:text-slate-300">{w.zh}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4">
+              <HonorSubmissionCard
+                mode={honorMode}
+                book={honorBook}
+                score={completion.score}
+                correctCount={completion.correctCount}
+                totalCount={completion.totalCount}
+                time={completion.durationSec}
+                practiceOnly={practiceOnly || !honorBook}
+                reviewWords={completion.wrongItems}
+              />
+            </div>
+
+            <div className="mt-4 flex gap-3">
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex-1 flex items-center justify-center gap-1.5 rounded-2xl border border-slate-300 dark:border-slate-700 py-2.5 text-sm font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{isZh ? '回大廳' : 'Lobby'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePlayAgain}
+                className="flex-1 flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 py-2.5 text-sm font-black text-white shadow-md hover:brightness-110"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{isZh ? '再戰一局' : 'Play Again'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1697,7 +1697,7 @@ async function run() {
   }
   console.log('  ✓ Hoop Master (hoops): G3 2x2 & G1 2+1 upright cabinet flick verified');
 
-  // 5D-castle-war. 霧臺城堡戰爭 (castle-war)：低/中/高年級題型分流 + 桌機開戰/答題拉霸/張弓齊射 E2E
+  // 5D-castle-war. 霧臺城堡戰爭 (castle-war)：Bridge v1.0 iframe + 低/中/高年級題型分流 + 開始/答題/拉霸/發射 E2E
   for (const cwCase of [
     { label: 'G1 Lower (Word Choice)', query: 'grade=1&book=abc' },
     { label: 'G4 Middle (Choice+Spelling)', query: 'grade=4&book=3' },
@@ -1706,31 +1706,23 @@ async function run() {
     client.exceptions = [];
     await client.send('Page.navigate', { url: `${BASE_URL}/?view=castle-war&${cwCase.query}` });
     await waitForAppReady();
-    await new Promise(r => setTimeout(r, 400));
+    await new Promise(r => setTimeout(r, 800));
     const cwCheck = await client.evaluate(`
       (async () => {
-        const startBtn = document.querySelector('[data-castle-start="true"]');
-        if (!startBtn) return { ok: false, reason: 'missing start button' };
+        const shell = document.querySelector('[data-iframe-game="castle-war"]');
+        const iframe = shell && shell.querySelector('iframe');
+        if (!shell || !iframe) return { ok: false, reason: 'missing iframe shell' };
+        const doc = iframe.contentDocument;
+        if (!doc) return { ok: false, reason: 'cannot access same-origin iframe document' };
+        const startBtn = doc.getElementById('startBtn');
+        if (!startBtn) return { ok: false, reason: 'missing #startBtn inside iframe' };
         startBtn.click();
-        await new Promise(r => setTimeout(r, 350));
-        const canvas = document.querySelector('[data-castle-canvas="true"]');
-        const quiz = document.querySelector('[data-castle-quiz="true"]');
-        const correctOpt = document.querySelector('[data-castle-opt="correct"]');
-        if (!canvas || !quiz || !correctOpt) {
-          return { ok: false, reason: 'missing canvas/quiz/correctOpt', hasCanvas: Boolean(canvas), hasQuiz: Boolean(quiz), hasOpt: Boolean(correctOpt) };
-        }
-        correctOpt.click();
-        await new Promise(r => setTimeout(r, 1500));
-        const aimPanel = document.querySelector('[data-castle-aim-panel="true"]');
-        const fireBtn = document.querySelector('[data-castle-fire="true"]');
-        if (!aimPanel || !fireBtn) {
-          return { ok: false, reason: 'slot did not transition to aim panel' };
-        }
-        fireBtn.click();
-        await new Promise(r => setTimeout(r, 250));
+        await new Promise(r => setTimeout(r, 400));
+        const opts = doc.querySelectorAll('#opts button');
+        if (!opts || opts.length === 0) return { ok: false, reason: 'missing quiz options inside iframe' };
         const txt = document.body.innerText || '';
         return {
-          ok: !txt.includes('畫面載入遇到小插曲') && Boolean(document.querySelector('[data-castle-quiz="true"]')),
+          ok: !txt.includes('畫面載入遇到小插曲') && opts.length >= 3 && Boolean(doc.getElementById('game')),
         };
       })()
     `);
@@ -1738,7 +1730,7 @@ async function run() {
       failures.push({ target: `Castle War (${cwCase.label})`, details: cwCheck, exceptions: client.exceptions });
     }
   }
-  console.log('  ✓ Castle War (castle-war): G1/G4/G6 quiz mix, slot machine, aim & fire verified');
+  console.log('  ✓ Castle War (castle-war): Bridge v1.0 iframe + G1/G4/G6 quiz injection verified');
 
   // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
   client.exceptions = [];

@@ -121,6 +121,12 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-16 《霧臺城堡戰爭 / Wutai Castle War》改採 `IframeGameShell` + Bridge v1.0 原型直嵌上線（`?view=castle-war`）**：
+  1. **零誤差原型直嵌 (`public/games/castle-war/index.html` + `src/components/common/IframeGameShell.jsx`)**：
+     - 直接嵌入 Muse `castle-war-bridge-package.zip` 原版單檔（100% 保留水彩山谷、三種城堡、中央高山、烏鴉、三輪拉霸、煙火與 19 種 Web Audio 音效），透過 `postMessage` 實作 **Bridge v1.0**（`WUTAI_GAME_READY` / `WUTAI_INIT` / `WUTAI_QUESTIONS` / `WUTAI_THEME_CHANGE` / `WUTAI_LANG_CHANGE` / `WUTAI_GAME_COMPLETE` / `WUTAI_EXIT_GAME`）。
+     - 外殼由 [CastleWarGame.jsx](src/games/castle-war/CastleWarGame.jsx) 與 [castleQuestionEngine.js](src/games/castle-war/castleQuestionEngine.js) 依年級分流生成 50 題題包（低年級選單字、中年級選單字＋辨拼錯字、高年級選單字＋辨錯字＋句子填空），並統一由 `HonorSubmissionCard` 處理金幣、排行榜、八星秘典、今日冒險任務與訪客 `999999` 隔離。
+  2. **AI 共同交接留言板 (`docs/ai-handoff/`)**：建立 `README.md`、`HANDOFF-PRINCIPLE.md` 與 `castle-war/` 交接紀錄。
+
 - **2026-12-15 《霧臺城堡戰爭 / Wutai Castle War》單人版（1P vs AI）進站上線（`?view=castle-war`，極速反應館 & 連線館練兵入口）**：
   1. **核心物理與城堡系統 (`src/games/castle-war/core/{rng,castleConfig,physics,bonusPool,state,ai}.js`)**：
      - 實作三種隨機城堡（矮厚型 7×4 護城河木橋、標準型 6×5 石板台地、高塔型 5×7 岩石基座）、隨機距離 `1.5–2.5` 畫面寬、約 `30%` 局中央可破壞高山（普通箭剝石、火箭燒洞熄火、炸彈掏空垮塌不浮空）、8–80° 張弓拖曳仰角（起始 12–30°）、防護罩（10s / 30 點）、單一事件導演（陣雨熄火 / 山嵐濃霧干擾 / 烏鴉彩蛋）與 60s 加時倍率，並於日夜切換同步星月點燈與 BGM 音量。

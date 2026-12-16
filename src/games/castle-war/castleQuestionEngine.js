@@ -432,3 +432,30 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
     },
   };
 }
+
+/**
+ * Convert internal question object to WutaiVocab Bridge v1.0 schema
+ * (string[] options + integer answerIndex).
+ */
+export function buildCastleBridgeQuestions({ words, settings, qualifyingBook, grade, rng, count = 50 }) {
+  const gen = createCastleQuestionGenerator({ words, settings, qualifyingBook, grade, rng });
+  const batch = [];
+  for (let i = 0; i < count; i++) {
+    const q = gen.nextQuestion();
+    const answerIndex = Math.max(0, q.options.findIndex((o) => o.isCorrect));
+    batch.push({
+      id: q.id,
+      qType: q.qType,
+      badgeZh: q.badgeZh,
+      badgeEn: q.badgeEn,
+      promptZh: q.promptZh,
+      promptEn: q.promptEn,
+      hintText: q.hintText,
+      ttsText: q.ttsText,
+      options: q.options.map((o) => o.label),
+      answerIndex,
+      vocabWord: q.vocabWord,
+    });
+  }
+  return { scope: gen.scope, questions: batch };
+}
