@@ -3134,7 +3134,7 @@ function bridgeQuestion(raw){
     題目進行中只顯示 choose 的聽發音提示與 cloze 的中文翻譯 */
  var hint=raw.hintText?String(raw.hintText):'';
  var sub=(hint&&hint.indexOf(ans)<0&&raw.qType!=='spellCheck')?hint:'';
- var explain=ans+(vocab.zh?' = '+vocab.zh:'');
+ var explain=(vocab.en&&vocab.zh&&vocab.en!==vocab.zh&&vocab.en!==ans)?(vocab.en+' = '+vocab.zh):(ans+(vocab.zh&&vocab.zh!==ans?' = '+vocab.zh:''));
  if(hint&&raw.qType!=='choose'&&explain.indexOf(hint)<0&&
     (!vocab.zh||hint.indexOf(vocab.zh)<0))
    explain+='（'+hint+'）';

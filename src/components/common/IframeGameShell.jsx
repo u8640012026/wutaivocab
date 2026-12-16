@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, ArrowLeft } from 'lucide-react';
+import { RotateCcw, ArrowLeft, X } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { HonorSubmissionCard } from '../HonorSubmissionCard';
@@ -68,14 +68,18 @@ export const IframeGameShell = ({
         }
         case 'WUTAI_GAME_COMPLETE': {
           const p = data.payload || {};
-          setCompletion({
+          const nextCompletion = {
             won: Boolean(p.won),
             score: Number(p.score) || 0,
             correctCount: Number(p.correctCount) || 0,
             totalCount: Math.max(1, Number(p.totalCount) || 1),
             durationSec: Math.max(1, Math.round(Number(p.durationSec) || 1)),
             wrongItems: Array.isArray(p.wrongItems) ? p.wrongItems : [],
-          });
+          };
+          // Delay outer honor modal slightly so victory fireworks/confetti & end screen are never obscured
+          setTimeout(() => {
+            setCompletion(nextCompletion);
+          }, 900);
           break;
         }
         case 'WUTAI_EXIT_GAME': {
@@ -113,7 +117,15 @@ export const IframeGameShell = ({
       {/* Unified WutaiVocab Settlement & Honor Overlay */}
       {completion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl my-auto">
+          <div className="relative w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl my-auto">
+            <button
+              type="button"
+              onClick={() => setCompletion(null)}
+              aria-label="Close"
+              className="absolute top-3.5 right-3.5 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <div className="text-center">
               <div className={`text-2xl sm:text-3xl font-black ${
                 completion.won ? 'text-amber-500' : 'text-slate-700 dark:text-slate-200'
