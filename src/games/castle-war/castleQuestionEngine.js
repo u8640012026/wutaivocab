@@ -482,6 +482,24 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
   const sentencePool = normalizeSentencePool(scope.units, scope.bookRaw);
   const clozeMcqPool = normalizeClozeMcqPool(scope.units, scope.bookRaw);
   let lastWordKey = '';
+  let typeBag = [];
+
+  const refillBag = () => {
+    if (scope.gradeBand === 'middle') {
+      typeBag = SHUFFLE([
+        'choose', 'choose', 'choose', 'choose', 'choose', 'choose', 'choose',
+        'spellCheck', 'spellCheck', 'spellCheck',
+      ]);
+    } else if (scope.gradeBand === 'upper') {
+      typeBag = SHUFFLE([
+        'choose', 'choose', 'choose', 'choose', 'choose',
+        'spellCheck', 'spellCheck', 'spellCheck',
+        'cloze', 'cloze',
+      ]);
+    } else {
+      typeBag = ['choose', 'choose', 'choose', 'choose', 'choose', 'choose', 'choose', 'choose', 'choose', 'choose'];
+    }
+  };
 
   return {
     scope,
@@ -490,17 +508,8 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
         return buildAlphabetQuestion(scope, rng);
       }
 
-      // Weighted grade-tiered distribution:
-      // - lower: 100% choose
-      // - middle: 70% choose + 30% spellCheck
-      // - upper: 50% choose + 30% spellCheck + 20% cloze
-      const r = rng.next();
-      let desiredType = 'choose';
-      if (scope.gradeBand === 'middle') {
-        desiredType = r < 0.70 ? 'choose' : 'spellCheck';
-      } else if (scope.gradeBand === 'upper') {
-        desiredType = r < 0.50 ? 'choose' : r < 0.80 ? 'spellCheck' : 'cloze';
-      }
+      if (typeBag.length === 0) refillBag();
+      const desiredType = typeBag.pop();
 
       if (desiredType === 'cloze') {
         const q = buildClozeQuestion(clozeMcqPool, sentencePool, rng);
