@@ -16,6 +16,7 @@ import {
   BOOK7_SENTENCES,
   BOOK8_SENTENCES,
 } from '../../data/sentenceBooks5to8.js';
+import { HERE_WE_GO_MCQ_BANK } from '../../data/hereWeGoMcqBank.js';
 
 const ALL_SENTENCES = [
   ...BOOK2_SENTENCES,
@@ -144,52 +145,125 @@ function normalizeSentencePool(units = [], bookRaw = '') {
   return ALL_SENTENCES.filter((s) => Number(s.book) >= 5);
 }
 
-/**
- * Generate realistic misspellings of an English word that do not collide with real words.
- */
-function generateMisspellings(word, realWordSet, count = 3) {
-  const lower = word.trim();
-  const alphaOnly = /^[a-zA-Z]+$/.test(lower);
-  if (!alphaOnly || lower.length < 3) return [];
-
-  const candidates = new Set();
-  const vowels = ['a', 'e', 'i', 'o', 'u'];
-
-  // 1. Swap adjacent middle letters
-  for (let i = 1; i < lower.length - 1; i++) {
-    if (lower[i] !== lower[i + 1]) {
-      const s = lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2);
-      candidates.add(s);
-    }
-  }
-
-  // 2. Replace a vowel with another vowel
-  for (let i = 1; i < lower.length; i++) {
-    const ch = lower[i].toLowerCase();
-    if (vowels.includes(ch)) {
-      for (const v of vowels) {
-        if (v !== ch) {
-          candidates.add(lower.slice(0, i) + v + lower.slice(i + 1));
-        }
+function normalizeClozeMcqPool(units = [], bookRaw = '') {
+  const unitLabels = new Set();
+  if (Array.isArray(units)) {
+    for (const u of units) {
+      // Map '5-1' -> 'Unit 1', '5-0' -> 'Starter'
+      const parts = String(u).split('-');
+      if (parts.length === 2) {
+        const l = parts[1];
+        if (l === '0' || l.toLowerCase() === 'starter') unitLabels.add(`${parts[0]}:Starter`);
+        else unitLabels.add(`${parts[0]}:Unit ${l}`);
       }
     }
   }
 
-  // 3. Drop one middle letter or double one consonant
-  if (lower.length >= 4) {
-    const mid = Math.floor(lower.length / 2);
-    candidates.add(lower.slice(0, mid) + lower.slice(mid + 1));
-    candidates.add(lower.slice(0, mid) + lower[mid] + lower.slice(mid));
+  const cleanMcqs = HERE_WE_GO_MCQ_BANK.filter(
+    (q) =>
+      q.isCanonical &&
+      ['V-MEAN', 'G-MC', 'G-CTX'].includes(q.taskType) &&
+      typeof q.question === 'string' &&
+      q.question.includes('______') &&
+      q.question.length <= 75 &&
+      Array.isArray(q.options) &&
+      q.options.length >= 4 &&
+      !String(q.options[0]).includes('✕')
+  );
+
+  if (unitLabels.size > 0) {
+    const byUnit = cleanMcqs.filter((q) => unitLabels.has(`${q.book}:${q.unit}`));
+    if (byUnit.length >= 3) return byUnit;
   }
 
-  const valid = [];
-  for (const cand of SHUFFLE([...candidates])) {
-    if (cand.toLowerCase() !== lower.toLowerCase() && !realWordSet.has(cand.toLowerCase())) {
-      valid.push(cand);
-      if (valid.length >= count) break;
+  const bookNum = Number(bookRaw) || 0;
+  if (bookNum >= 1 && bookNum <= 8) {
+    const byBook = cleanMcqs.filter((q) => Number(q.book) === bookNum);
+    if (byBook.length >= 3) return byBook;
+  }
+
+  const upperDefault = cleanMcqs.filter((q) => Number(q.book) >= 5);
+  return upperDefault.length > 0 ? upperDefault : cleanMcqs;
+}
+
+/**
+ * Generate phonetically & orthographically plausible student misspellings
+ * (e.g., pencil -> pancil, pencel, penncil, pincil) that never collide with real words.
+ */
+function generateMisspellings(word, realWordSet, count = 3) {
+  const w = word.trim();
+  if (!/^[a-zA-Z]{3,16}$/.test(w)) return [];
+
+  const candidates = [];
+  const push = (s) => {
+    if (
+      s &&
+      s.toLowerCase() !== w.toLowerCase() &&
+      !realWordSet.has(s.toLowerCase()) &&
+      !candidates.includes(s)
+    ) {
+      candidates.push(s);
+    }
+  };
+
+  // 1. Confusable digraph & ending patterns (highest realism)
+  const patterns = [
+    [/le$/i, 'el'],
+    [/el$/i, 'le'],
+    [/il$/i, 'el'],
+    [/il$/i, 'le'],
+    [/er$/i, 'ar'],
+    [/or$/i, 'er'],
+    [/ar$/i, 'er'],
+    [/ea/i, 'ee'],
+    [/ee/i, 'ea'],
+    [/ai/i, 'ay'],
+    [/ay/i, 'ai'],
+    [/ou/i, 'ow'],
+    [/oo/i, 'u'],
+    [/tion$/i, 'sion'],
+    [/ck/i, 'k'],
+    [/ph/i, 'f'],
+    [/c(?=[ei])/i, 's'],
+  ];
+  for (const [re, rep] of patterns) {
+    if (re.test(w)) push(w.replace(re, rep));
+  }
+
+  // 2. Confusable single vowel substitutions (a<->e, e<->i, o<->u, i<->e)
+  const vowelSwaps = {
+    a: ['e', 'u'],
+    e: ['a', 'i'],
+    i: ['e', 'a'],
+    o: ['u', 'a'],
+    u: ['o', 'a'],
+  };
+  for (let i = 1; i < w.length; i++) {
+    const ch = w[i].toLowerCase();
+    if (vowelSwaps[ch]) {
+      for (const rep of vowelSwaps[ch]) {
+        push(w.slice(0, i) + rep + w.slice(i + 1));
+      }
     }
   }
-  return valid;
+
+  // 3. Double consonant or dropped double consonant (pencil -> penncil, apple -> aple)
+  for (let i = 1; i < w.length - 1; i++) {
+    if (w[i].toLowerCase() === w[i + 1].toLowerCase()) {
+      push(w.slice(0, i) + w.slice(i + 1));
+    } else if (!'aeiou'.includes(w[i].toLowerCase()) && /[a-z]/i.test(w[i])) {
+      push(w.slice(0, i) + w[i] + w.slice(i));
+    }
+  }
+
+  // 4. Silent-e drop or trailing-e addition
+  if (w.endsWith('e') && w.length >= 4) {
+    push(w.slice(0, -1));
+  } else if (!w.endsWith('e') && w.length >= 4) {
+    push(`${w}e`);
+  }
+
+  return candidates.slice(0, count);
 }
 
 function buildAlphabetQuestion(scope, rng) {
@@ -332,42 +406,53 @@ function buildSpellCheckQuestion(pool, allEnSet, rng) {
   };
 }
 
-function buildClozeQuestion(sentencePool, vocabPool, rng) {
+function buildClozeQuestion(clozeMcqPool, sentencePool, rng) {
+  // Prefer audited canonical MCQs from HERE_WE_GO_MCQ_BANK (guaranteed unique answer!)
+  if (clozeMcqPool && clozeMcqPool.length > 0) {
+    const q = rng.pick(clozeMcqPool);
+    const correctAns = q.options[0];
+    const cleanDistractors = SHUFFLE(
+      q.options.slice(1).filter((o) => !String(o).includes('✕'))
+    );
+    const fallbackDistractors = q.options.slice(1).filter((o) => String(o).includes('✕'));
+    const chosenDistractors = [...cleanDistractors, ...fallbackDistractors].slice(0, 3);
+    if (chosenDistractors.length === 3) {
+      const options = SHUFFLE([
+        { id: 'opt-c', label: correctAns, isCorrect: true },
+        ...chosenDistractors.map((d, i) => ({ id: `opt-d-${i}`, label: d, isCorrect: false })),
+      ]);
+      const fullSentence = q.question.replace('______', correctAns).replace(/^A:\s*|B:\s*/g, '');
+      return {
+        id: `cw-cloze-${q.id}-${Math.floor(rng.next() * 1e6)}`,
+        qType: 'cloze',
+        badgeZh: '句子填空',
+        badgeEn: 'Fill Blank',
+        promptZh: q.question,
+        promptEn: q.question,
+        hintText: q.explanation ? q.explanation.slice(0, 48) : '',
+        ttsText: fullSentence,
+        options,
+        correctAnswerLabel: `${correctAns}`,
+        vocabWord: { en: fullSentence, zh: q.explanation || correctAns },
+      };
+    }
+  }
+
+  // Secondary fallback: grammatical-contrast items from sentenceBooks (only uses audited sent.distractors)
   if (!sentencePool || sentencePool.length === 0) return null;
   const sent = rng.pick(sentencePool);
+  const distractors = (sent.distractors || []).slice(0, 3);
+  if (distractors.length < 2) return null;
   const wordTokens = (sent.tokens || []).filter((tok) => /^[a-zA-Z]{2,}$/.test(tok));
   if (wordTokens.length === 0) return null;
 
-  // Prefer longer content word toward middle/end of sentence
-  const sorted = [...wordTokens].sort((a, b) => b.length - a.length);
-  const answerToken = sorted[0];
+  const answerToken = wordTokens[0];
   const blanked = sent.en.replace(new RegExp(`\\b${answerToken}\\b`), '______');
   if (blanked === sent.en) return null;
 
-  const distractors = [];
-  for (const d of SHUFFLE(sent.distractors || [])) {
-    if (d.toLowerCase() !== answerToken.toLowerCase() && !distractors.includes(d)) {
-      distractors.push(d);
-    }
-  }
-  const extraVocab = SHUFFLE(vocabPool).map((w) => w.en.split(' ')[0]);
-  for (const cand of extraVocab) {
-    if (distractors.length >= 3) break;
-    if (/^[a-zA-Z]{2,}$/.test(cand) && cand.toLowerCase() !== answerToken.toLowerCase() && !distractors.includes(cand)) {
-      distractors.push(cand);
-    }
-  }
-  while (distractors.length < 3) {
-    const fb = ['is', 'are', 'have', 'go', 'play'].find(
-      (x) => x !== answerToken.toLowerCase() && !distractors.includes(x)
-    );
-    if (!fb) break;
-    distractors.push(fb);
-  }
-
   const options = SHUFFLE([
     { id: 'opt-c', label: answerToken, isCorrect: true },
-    ...distractors.slice(0, 3).map((d, i) => ({ id: `opt-d-${i}`, label: d, isCorrect: false })),
+    ...distractors.map((d, i) => ({ id: `opt-d-${i}`, label: d, isCorrect: false })),
   ]);
 
   return {
@@ -395,6 +480,7 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
   const scope = resolveCastleScope({ settings, qualifyingBook, grade });
   const { activePool, distractorPool, allEnSet } = normalizeVocabPool(words, scope.units, scope.bookRaw);
   const sentencePool = normalizeSentencePool(scope.units, scope.bookRaw);
+  const clozeMcqPool = normalizeClozeMcqPool(scope.units, scope.bookRaw);
   let lastWordKey = '';
 
   return {
@@ -404,18 +490,20 @@ export function createCastleQuestionGenerator({ words, settings, qualifyingBook,
         return buildAlphabetQuestion(scope, rng);
       }
 
-      // Decide question type based on gradeBand
-      let allowedTypes = ['choose'];
+      // Weighted grade-tiered distribution:
+      // - lower: 100% choose
+      // - middle: 70% choose + 30% spellCheck
+      // - upper: 50% choose + 30% spellCheck + 20% cloze
+      const r = rng.next();
+      let desiredType = 'choose';
       if (scope.gradeBand === 'middle') {
-        allowedTypes = ['choose', 'spellCheck'];
+        desiredType = r < 0.70 ? 'choose' : 'spellCheck';
       } else if (scope.gradeBand === 'upper') {
-        allowedTypes = ['choose', 'spellCheck', 'cloze'];
+        desiredType = r < 0.50 ? 'choose' : r < 0.80 ? 'spellCheck' : 'cloze';
       }
 
-      const desiredType = rng.pick(allowedTypes);
-
       if (desiredType === 'cloze') {
-        const q = buildClozeQuestion(sentencePool, distractorPool, rng);
+        const q = buildClozeQuestion(clozeMcqPool, sentencePool, rng);
         if (q) return q;
       }
 
