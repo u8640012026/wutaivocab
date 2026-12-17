@@ -2156,17 +2156,6 @@ export const BattleGame = ({
               {hubMode === 'multiplayer' && (
                 <>
                   <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.click();
-                      setShowCodex(true);
-                    }}
-                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/25 to-yellow-500/25 border border-amber-400/60 text-amber-200 text-xs font-black cursor-pointer"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-                    <span>圖鑑</span>
-                  </button>
-                  <button
                     onClick={() => setProbeCounter(c => c + 1)}
                     disabled={isProbing}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-purple-500/40 text-purple-200 text-xs font-black cursor-pointer"
@@ -3047,18 +3036,20 @@ export const BattleGame = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.click();
-                      setShowCodex(true);
-                    }}
-                    className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-500/30 to-amber-500/25 hover:from-amber-500/40 hover:to-yellow-500/40 border border-amber-400/50 text-amber-200 text-xs font-black transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
-                    title="查看 8 大希臘眾神特異功能卡圖鑑 (3D 輪轉)"
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-                    <span>🏛️ 眾神圖鑑</span>
-                  </button>
+                  {gameMode === 'memory' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.click();
+                        setShowCodex(true);
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500/25 via-yellow-500/30 to-amber-500/25 hover:from-amber-500/40 hover:to-yellow-500/40 border border-amber-400/50 text-amber-200 text-xs font-black transition-all cursor-pointer flex items-center gap-1 active:scale-95 shadow-sm"
+                      title={isZh ? '查看 8 大希臘眾神特異功能卡圖鑑 (3D 輪轉)' : 'View 8 Greek Gods Power-Up Codex'}
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{isZh ? '🏛️ 眾神圖鑑' : '🏛️ Codex'}</span>
+                    </button>
+                  )}
                   <Button3D variant="slate" size="sm" onClick={handleLeaveRoom} className="!py-1 !px-2.5 !text-xs">
                     退出擂台
                   </Button3D>
