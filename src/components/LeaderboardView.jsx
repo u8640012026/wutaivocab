@@ -160,7 +160,7 @@ export const GAME_KING_CATEGORIES = [
   },
   {
     id: 'speed',
-    title: '極速反應',
+    title: '競技殿堂',
     icon: Flame,
     colorClass: 'border-amber-400 text-amber-300 bg-amber-500/15',
     activeClass: 'ring-2 ring-amber-400 border-amber-300 bg-amber-500/35 text-white shadow-amber-500/30 shadow-md',
@@ -1346,7 +1346,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
                       {/* ── 領域 D: 遊戲之王 (四大分類 ＋ 各小遊戲 Top 50) ── */}
                       {panel.id === 'game_king' && (
                         <div className="flex-1 flex flex-col overflow-hidden">
-                          {/* 四大領域切換膠囊 (探索解謎、極速反應、詞句試煉、多人連線) */}
+                          {/* 四大領域切換膠囊 (探索解謎、競技殿堂、詞句試煉、多人連線) */}
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2 shrink-0">
                             {GAME_KING_CATEGORIES.map(cat => {
                               const isCatActive = activeGameCategory === cat.id;

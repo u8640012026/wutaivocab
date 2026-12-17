@@ -358,8 +358,8 @@ export const Lobby = ({
     },
     {
       id: 'speed',
-      title: '極速反應',
-      enTitle: 'SPEED & ARCADE',
+      title: '競技殿堂',
+      enTitle: 'COMPETITIVE ARENA',
       icon: Flame,
       bgImage: POSTER_SPEED,
       tag: '8 款挑戰',
@@ -370,7 +370,7 @@ export const Lobby = ({
       activeRingClass: 'ring-amber-400/60 border-amber-300',
       tagBadge: 'bg-amber-950/80 text-amber-300 border-amber-400/50',
       plaqueBg: 'bg-amber-950/75 border-amber-400/40 shadow-amber-950/50',
-      summary: '街機快打 • 熔岩競技 • 閃電手速',
+      summary: '街機快打 • 競技攻防 • 閃電手速',
       isDirectJump: false,
       games: [
         { id: 'mole', name: '單字打地鼠', iconComp: Zap, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '地穴手速' },

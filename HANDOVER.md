@@ -121,6 +121,12 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-17 大廳「競技殿堂」更名與《霧臺反曲弓射箭賽 / Archery Ranking》交接定案（待新對話動工）**：
+  1. **館別更名 (`Lobby.jsx` / `LeaderboardView.jsx`)**：依專案規劃將原「極速反應」更名為 **「競技殿堂 (`COMPETITIVE ARENA`)」**（內部 `id: 'speed'` 維持相容），準備容納競技攻防與射箭等高品質競技遊戲。
+  2. **反曲弓射箭賽交接定案 (`docs/ai-handoff/archery-ranking/`)**：
+     - 收錄 Muse `archery-ranking-bridge-package.zip` Bridge v1.0 規格書（[`2026-12-17-claude-bridge-v1-archery-ranking.md`](docs/ai-handoff/archery-ranking/2026-12-17-claude-bridge-v1-archery-ranking.md)）與架構決策備忘（[`2026-12-17-design-decisions.md`](docs/ai-handoff/archery-ranking/2026-12-17-design-decisions.md)）。
+     - **已拍板規格**：競技殿堂（1P 個人排名賽 1v7 AI ＋ 單人團賽八強戰）＋ 多人連線館（房間 `1001–1003` 擴充至 6 格座位，區分「3v3 玩家對戰 PvP」與「3P 合作八強戰 vs AI」，無 2P 同機）；題庫沿用城堡戰爭「10 題題袋洗牌」詞彙／拼字／句型填空（不新增口說／手寫）。下一輪新對話即可直接開始整合實作。
+
 - **2026-12-17 《霧臺城堡戰爭 / Wutai Castle War》r2 覆蓋升級（木牌前景圖層＋神風逐箭分流鎖定）**：
   - 套用 `castle-war-bridge-package-r2.zip` 之 `public/games/castle-war/index.html`（木牌繪製於城堡／弓手／箭矢之後確保暱稱不遮擋、神風逐箭分散鎖定存活弓手與城垛掩體再牆塊、越山俯衝不卡建築），並完整保留 Bridge v1.0 雙語／日夜／年級連動修復與 `10 題題袋洗牌`（`7:3`／`5:3:2`）。
 
