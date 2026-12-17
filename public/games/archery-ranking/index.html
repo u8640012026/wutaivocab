@@ -5368,11 +5368,11 @@ function introFigHtml(img, name, role, pos, fly, delayMs, acc){
     '<div class="intro-nameplate">' + name +
     (role ? '<span class="role">' + role + '</span>' : "") + '</div></div>';
 }
-function introStatsHtml(cells){
+function introStatsHtml(cells, immediate){
   return cells.map(function(c){
     return '<div class="intro-stat"><div class="lab">' + c.lab + '</div>' +
       (c.value != null
-        ? '<div class="val" data-count="' + c.value + '">0</div>'
+        ? '<div class="val" data-count="' + c.value + '">' + (immediate ? c.value : '0') + '</div>'
         : '<div class="val text">' + c.text + '</div>') +
       '<div class="note">' + (c.note || "") + '</div></div>';
   }).join("");
@@ -5389,6 +5389,8 @@ function introCountUp(el){
 }
 function showFinalIntro(done){
   var T = S.team; if(!T){ if(done) done(); return; }
+  introTimers.forEach(function(t){ clearTimeout(t); clearInterval(t); });
+  introTimers = [];
   if(T.oppTeamByRound[2] == null) decideFinalOpponent();
   var oppIdx = T.oppTeamByRound[2];
   var oppTeam = TOURNAMENT_TEAMS[oppIdx];
@@ -5429,7 +5431,7 @@ function showFinalIntro(done){
       : { lab: "16 強", text: hist.r16.text, note: hist.r16.note },
     { lab: "八 強", value: hist.qf, note: "全隊總分" },
     { lab: "四 強", value: hist.sf, note: "全隊總分" }
-  ]);
+  ], reduced);
   var quote = hist.r16.kind === "forfeit" ? "我們運氣也是實力的一部分！"
     : hist.r16.kind === "bye" ? "種子隊？我們也是，決賽見真章！"
     : hist.r16.kind === "funny" ? "睡過頭那場不算，這場我們認真了！"
@@ -5443,8 +5445,12 @@ function showFinalIntro(done){
 
   /* 玩家隊：隊友左右、玩家居中；戰績用真實表現換算總分 */
   function playerTotal(round){
-    var avg = T.roundTeamAvg[round];
-    if(avg == null) avg = 8.2 + round * 0.25;
+    var avg = T.roundTeamAvg && T.roundTeamAvg[round];
+    if(!(typeof avg === "number" && isFinite(avg) && avg > 0)){
+      var prs = T.playerRoundStats && T.playerRoundStats[round];
+      if(prs && prs.count > 0 && prs.sum > 0) avg = prs.sum / prs.count;
+      else avg = 8.2 + round * 0.25;
+    }
     return Math.round(avg * 29);
   }
   $("introMeName").textContent = S.playerName + "隊";
@@ -5456,7 +5462,7 @@ function showFinalIntro(done){
     { lab: "16 強", text: "種子輪空", note: "保八晉級" },
     { lab: "八 強", value: playerTotal(0), note: "全隊總分" },
     { lab: "四 強", value: playerTotal(1), note: "全隊總分" }
-  ]);
+  ], reduced);
   var stars = itemStars(mateStarSum(T.mates));
   $("introMeItems").textContent = T.items.length
     ? "帶進決賽：" + T.items.map(function(id){
@@ -5471,7 +5477,10 @@ function showFinalIntro(done){
       at(baseMs + i * 260, function(){
         cell.classList.add("pop");
         var val = cell.querySelector("[data-count]");
-        if(val) introCountUp(val);
+        if(val){
+          if(reduced) val.textContent = val.dataset.count || "0";
+          else introCountUp(val);
+        }
       });
     });
   }
