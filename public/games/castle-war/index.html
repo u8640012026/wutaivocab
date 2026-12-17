@@ -741,7 +741,11 @@ function baseHit(s,px,py){
 /* ================= 遊戲狀態 ================= */
 var G=null, grade='low';
 var ENEMY_CFG={low:{cycle:[9,11],acc:.5,err:5.6},mid:{cycle:[8.5,10],acc:.68,err:3.4},high:{cycle:[8,9.5],acc:.82,err:2.4}};
-function homeCam(){var vw=viewW();var leftSafe=Math.max(0,G.player.x-130);return clamp(Math.min(leftSafe,G.player.x+G.player.w/2-vw*0.40),0,Math.max(0,WORLD_W-vw));}
+function homeCam(){var vw=viewW();
+ /* 左緣安全界線：暱稱木牌中心在 player.x-40、牌寬至多約 96，
+    鏡頭左緣不超過 player.x-96，木牌永遠完整入鏡 */
+ return clamp(Math.min(G.player.x+G.player.w/2-vw*0.40,G.player.x-96),
+   0,Math.max(0,WORLD_W-vw));}
 function isRaining(){return !!(G&&G.event.type==='rain'&&G.t<G.event.until);}
 function isFoggy(){return !!(G&&G.event.type==='fog'&&G.t<G.event.until);}
 function updateEventPill(){
@@ -1099,7 +1103,10 @@ function fireVolley(side,angleDeg){
      angle:clamp(angleDeg+Math.max(0,angleDeg-68)*0.75+
        gauss()*(2.7+Math.max(0,angleDeg-68)*0.75),ANGLE_MIN,88),
      fire:b.fire,bomb:b.bomb,wind:b.wind,
-     kamikaze:b.kamikaze,doomed:i<doomed,side:side});
+     kamikaze:b.kamikaze,doomed:i<doomed,side:side,
+     /* 神風每支箭分開算：排隊時就逐支認領不同目標（先認領的先佔），
+        不再通通導引到同一點 */
+     kTarget:b.kamikaze?pickKamikazeTarget(side,null,i):null,kSeed:i});
  }
  side.bonus=freshBonus();
  sfx('fire');
@@ -1107,31 +1114,148 @@ function fireVolley(side,angleDeg){
  if(side.isPlayer){G.camMode='followPlayer';G.camHoldUntil=G.t+1;updateStreakUI();}
  else{G.warnUntil=G.t+2.6;}
 }
-function kamikazeTarget(side){
+/* ================= 神風必中：每支箭分開算 =================
+   舊版 bug：每支箭隨機抽目標（常重複同一點）、目標可能是建築內部/
+   基座後方的牆塊，箭導引進建築中間被基座/外牆攔下，效果反而更差。
+   新版：齊射排隊時逐支認領不同目標，優先敵方剩下的存活弓手與其
+   掩體（城垛/塔尖/射箭孔/城門矮牆），再外露牆塊（各欄頂塊、迎射面
+   欄位、上方或迎射側已破的塊），不選內部與基座後的塊；飛行走
+   「越中央高山 → 目標前方上空 → 俯衝目標」航點繞過高山與建築，
+   途中不被建築誤攔（只有防護罩能擋），目標先被打掉就改鎖下一個
+   沒人認領的剩餘單位/牆塊，抵達直接結算該目標，保證不卡建築。 */
+function kamikazePool(side){
+ var target=side.isPlayer?G.enemy:G.player,pool=[];
+ var arch=shuffle(aliveArchers(target).slice());
+ arch.sort(function(a,b){return (b.coverHp>0?1:0)-(a.coverHp>0?1:0);});
+ arch.forEach(function(a){pool.push({kind:'archer',a:a});});
+ var seen={};
+ function addBlock(b){
+   if(!b||b.gone||b.falling)return;
+   var k=b.c+','+b.r;if(seen[k])return;
+   var r=blockRect(target,b);
+   if(baseHit(target,r.x+r.w/2,r.y+r.h/2))return; /* 基座後的塊不選 */
+   seen[k]=1;pool.push({kind:'block',b:b});
+ }
+ var cols=[];for(var c=0;c<target.cols;c++)cols.push(c);
+ shuffle(cols).forEach(function(cc){ /* 各欄最上方的外露牆塊 */
+   for(var r=target.rows-1;r>=0;r--){
+     var b=target.blocks[cc+','+r];
+     if(b&&!b.gone&&!b.falling){addBlock(b);break;}
+   }
+ });
+ var frontC=side.isPlayer?0:target.cols-1; /* 迎射面欄位，由上而下 */
+ for(var fr=target.rows-1;fr>=0;fr--)addBlock(target.blocks[frontC+','+fr]);
+ var rest=Object.keys(target.blocks).map(function(k){return target.blocks[k];})
+  .filter(function(b){
+    if(b.gone||b.falling)return false;
+    var above=target.blocks[b.c+','+(b.r+1)];
+    var sideB=target.blocks[(b.c+(side.isPlayer?-1:1))+','+b.r];
+    return (!above||above.gone||above.falling)||
+           (sideB&&(sideB.gone||sideB.falling));
+  });
+ shuffle(rest).sort(function(a,b){return b.r-a.r;});
+ rest.forEach(addBlock);
+ return pool;
+}
+function sameKTarget(a,b){
+ return !!(a&&b&&a.kind===b.kind&&
+   (a.kind==='archer'?a.a===b.a:a.b===b.b));
+}
+function kamikazeClaimed(except){
+ var claimed=[];
+ G.arrows.forEach(function(a){
+   if(a!==except&&a.kamikaze&&a.kTarget)claimed.push(a.kTarget);});
+ [G.player,G.enemy].forEach(function(s){
+   s.volleyQueue.forEach(function(q){
+     if(q.kamikaze&&q.kTarget)claimed.push(q.kTarget);});});
+ return claimed;
+}
+function pickKamikazeTarget(side,except,seed){
+ var pool=kamikazePool(side);
+ if(!pool.length)return null;
+ var claimed=kamikazeClaimed(except);
+ for(var i=0;i<pool.length;i++){
+   var taken=claimed.some(function(t){return sameKTarget(t,pool[i]);});
+   if(!taken)return pool[i];
+ }
+ /* 目標全被認領（箭比剩餘單位+牆塊還多）才重複，落點加抖動分散 */
+ var dup=pool[(seed||0)%pool.length];dup.dup=true;return dup;
+}
+function kamikazeValid(tgt){
+ if(!tgt)return false;
+ return tgt.kind==='archer'?tgt.a.state==='alive':
+   (!tgt.b.gone&&!tgt.b.falling);
+}
+function kamikazePoint(side,tgt){
  var target=side.isPlayer?G.enemy:G.player;
- var archers=aliveArchers(target);
- if(archers.length&&Math.random()<0.45){
-   var a=archers[Math.floor(Math.random()*archers.length)],p=archerPos(target,a);
-   return {x:p.x,y:p.y-a.h*0.6};
+ if(tgt.kind==='archer'){
+   var p=archerPos(target,tgt.a);
+   if(tgt.a.coverHp>0){ /* 導引打掩體正面：城垛/塔尖/射箭孔/城門矮牆 */
+     var dy=tgt.a.slot.cover==='slit'?2:tgt.a.slot.cover==='gate'?-13:
+            tgt.a.slot.cover==='merlon'?-8:-12;
+     return {x:p.x-side.dir*9,y:p.y+dy};
+   }
+   return {x:p.x,y:p.y-tgt.a.h*0.62}; /* 掩體已碎：直接打弓手本人 */
  }
- var keys=Object.keys(target.blocks).filter(function(k){
-   var b=target.blocks[k];return !b.gone&&!b.falling;});
- if(keys.length){
-   var b=target.blocks[keys[Math.floor(Math.random()*keys.length)]],r=blockRect(target,b);
-   return {x:r.x+r.w/2,y:r.y+r.h/2};
+ var r=blockRect(target,tgt.b);
+ return {x:r.x+r.w/2,y:r.y+r.h/2};
+}
+function kamikazeWaypoint(ar){
+ var tp=kamikazePoint(ar.side,ar.kTarget);
+ tp.x+=ar.kJit.x;tp.y+=ar.kJit.y;
+ if(ar.kPhase===0){ /* 先越中央高山：航點在山頂上方、逐箭錯開高度 */
+   if(G.mountain&&mountainIntact()){
+     var wx=G.mountain.cx,wy=mountainPeak().y-86-(ar.kSeed%5)*14;
+     if((wx-ar.x)*ar.side.dir<-34)ar.kPhase=1;
+     else return {x:wx,y:wy,wp:true};
+   }else ar.kPhase=1;
  }
- return {x:target.x+target.w/2,y:target.baseY-target.bodyH*0.55};
+ if(ar.kPhase===1){ /* 再到目標前方上空（至少高於城堡本體），俯衝不穿建築 */
+   var tgtSide=ar.side.isPlayer?G.enemy:G.player;
+   var ax=tp.x-ar.side.dir*175;
+   var ay=Math.min(tp.y-132-(ar.kSeed%4)*17,tgtSide.baseY-tgtSide.bodyH-64);
+   if(Math.hypot(ax-ar.x,ay-ar.y)<54||(ax-ar.x)*ar.side.dir<-44)ar.kPhase=2;
+   else return {x:ax,y:ay,wp:true};
+ }
+ return tp;
+}
+function kamikazeImpact(ar){
+ var target=ar.side.isPlayer?G.enemy:G.player,tgt=ar.kTarget;
+ if(!kamikazeValid(tgt))tgt=pickKamikazeTarget(ar.side,ar,ar.kSeed);
+ var tp=tgt?kamikazePoint(ar.side,tgt):
+   {x:target.x+target.w/2,y:target.baseY-target.bodyH*0.55};
+ burst(tp.x,tp.y,'#ffd54f',16,210);burst(tp.x,tp.y,'#fff3d6',8,130);
+ if(!tgt){updateHUD();return;}
+ if(tgt.kind==='archer'){
+   var a=tgt.a,p=archerPos(target,a);
+   if(ar.bomb){explode(target,tp.x,tp.y,ar.bomb);}
+   else if(a.coverHp>0){
+     a.coverHp--;a.duckT=.55;sfx('cover');
+     floater(p.x,p.y-a.h-10,a.coverHp>0?'🌪️ 掩體擋下！':'💥 掩體碎了！','#ffe082');
+   }else killArcher(target,a);
+ }else if(ar.bomb){explode(target,tp.x,tp.y,ar.bomb);}
+ else{
+   damageBlock(target,tgt.b,damageMult()*(ar.wind>0?1.5:1));
+   if(ar.fire){burst(tp.x,tp.y,'#ff7043',16,200);
+     var nb=target.blocks[tgt.b.c+','+(tgt.b.r+1)];
+     if(nb&&!nb.gone)damageBlock(target,nb,1);}
+ }
+ updateHUD();
 }
 function spawnArrow(q){
  var rad=q.angle*Math.PI/180;
  var spd=ARROW_V*(q.wind>0?1.18:1); /* 順風助推：飛更遠 */
  var fire=q.fire,bomb=q.bomb,smoked=false;
  if(isRaining()&&(fire||bomb)){fire=false;bomb=0;smoked=true;} /* 雨天熄火變普通箭、冒煙 */
+ var kTarget=q.kTarget||null;
+ if(q.kamikaze&&!kamikazeValid(kTarget))
+   kTarget=pickKamikazeTarget(q.side,null,q.kSeed||0);
  G.arrows.push({x:q.x,y:q.y,vx:Math.cos(rad)*spd*q.side.dir,vy:-Math.sin(rad)*spd,
    side:q.side,fire:fire,bomb:bomb,smoked:smoked,wind:q.wind,kamikaze:q.kamikaze,
    tunneling:false,extinguished:false,
    doomed:q.doomed,age:0,dead:false,trail:[],
-   target:q.kamikaze?kamikazeTarget(q.side):null});
+   kTarget:kTarget,kSeed:q.kSeed||0,kPhase:0,
+   kJit:(kTarget&&kTarget.dup)?{x:rand(-11,11),y:rand(-8,8)}:{x:0,y:0}});
 }
 
 /* ================= 電腦 AI ================= */
@@ -1462,7 +1586,24 @@ function shieldZone(side){
 }
 function arrowHit(ar){
  var target=ar.side.isPlayer?G.enemy:G.player;
- if(ar.kamikaze)return hitSide(ar,target,false); /* 神風不受山影響，必中 */
+ if(ar.kamikaze){
+   /* 神風導引繞山繞建築，途中不被基座/外牆/掩體誤攔（舊版卡建築主因）；
+      只有防護罩能擋，抵達認領目標時由 kamikazeImpact 直接結算 */
+   if(target.shieldCharges>0&&G.t<target.shieldUntil){
+     var z=shieldZone(target);
+     if(ar.x>z.x&&ar.x<z.x+z.w&&ar.y>z.y&&ar.y<z.y+z.h){
+       var cost=ar.bomb?6*ar.bomb:ar.fire?2:1;
+       target.shieldCharges=Math.max(0,target.shieldCharges-cost);
+       burst(ar.x,ar.y,'#81d4fa',10,160);
+       floater(ar.x,ar.y-14,'🛡️ -'+cost,'#b3e5fc');sfx('shield');
+       if(target.shieldCharges<=0)
+         floater(target.x+target.w/2,target.topY-30,'🛡️ 防護罩消失了','#b3e5fc');
+       if(target.isPlayer)updateStreakUI();
+       return true;
+     }
+   }
+   return false;
+ }
  var mh=mountainHit(ar);
  if(mh===true)return true;
  if(mh==='pass')return false;
@@ -1662,19 +1803,24 @@ function update(dt){
  G.arrows.forEach(function(ar){
    ar.age+=dt;
    ar.trail.push({x:ar.x,y:ar.y});if(ar.trail.length>10)ar.trail.shift();
-   if(ar.kamikaze&&ar.target){ /* 神風：金色風流托箭轉向，必中 */
-     var dx=ar.target.x-ar.x,dy=ar.target.y-ar.y,dist=Math.hypot(dx,dy)||1;
-     var spd=1080,turn=clamp(dt*3.4,0,1);
-     ar.vx+=(dx/dist*spd-ar.vx)*turn;
-     ar.vy+=(dy/dist*spd-ar.vy)*turn;
+   if(ar.kamikaze){ /* 神風：金色風流托箭逐支導引，必中認領目標 */
+     if(!kamikazeValid(ar.kTarget)){ /* 目標先被打掉：改鎖剩餘未認領者 */
+       ar.kTarget=pickKamikazeTarget(ar.side,ar,ar.kSeed);
+       ar.kJit=(ar.kTarget&&ar.kTarget.dup)?
+         {x:rand(-11,11),y:rand(-8,8)}:{x:0,y:0};
+       if(ar.kPhase>1)ar.kPhase=1; /* 新目標重新走前方上空俯衝 */
+     }
+     if(ar.age>3.4)ar.kPhase=2; /* 保底：不再繞航點，直撲目標不卡住 */
+     var wp=ar.kTarget?kamikazeWaypoint(ar):null;
+     if(wp){
+       var cur=Math.atan2(ar.vy,ar.vx),want=Math.atan2(wp.y-ar.y,wp.x-ar.x);
+       var diff=((want-cur+Math.PI*3)%(Math.PI*2))-Math.PI;
+       var na=cur+clamp(diff,-(ar.kPhase===2?4.8:3.5)*dt,(ar.kPhase===2?4.8:3.5)*dt);
+       var kspd=ar.kPhase===2?1060:975;
+       ar.vx=Math.cos(na)*kspd;ar.vy=Math.sin(na)*kspd;
+     }
      if(Math.random()<0.75)G.particles.push({x:ar.x,y:ar.y,vx:rand(-25,25),vy:rand(-10,45),
        life:.55,t:0,color:'#ffd54f',size:rand(2.5,4.5)});
-     if(dist<30||ar.age>4.2){ /* 釘進目標 */
-       if(!ar.dead){ar.dead=true;var tgt=ar.side.isPlayer?G.enemy:G.player;
-         arrowHit(ar)||damageBlock(tgt,
-           tgt.blocks[irand(0,tgt.cols-1)+','+irand(1,tgt.rows-1)],1);}
-       return;
-     }
    }else if(ar.doomed&&ar.age>0.45){ /* 夭折：提早軟掉下落 */
      ar.vy+=GRAV*6.5*dt;ar.vx*=Math.pow(0.12,dt);
    }else{
@@ -1685,7 +1831,19 @@ function update(dt){
    if(ar.smoked&&Math.random()<0.5)G.particles.push({x:ar.x,y:ar.y-3,vx:rand(-14,14),
      vy:rand(-34,-14),life:.7,t:0,color:'rgba(120,130,140,.8)',size:rand(2.5,4.5)});
    ar.x+=ar.vx*dt;ar.y+=ar.vy*dt;
-   if(!ar.dead&&(crowArrowHit(ar)||arrowHit(ar))){ar.dead=true;
+   if(!ar.dead&&ar.kamikaze){
+     if(arrowHit(ar)){ar.dead=true;} /* 只有防護罩攔得下 */
+     else{
+       var tp2=ar.kTarget?kamikazePoint(ar.side,ar.kTarget):null;
+       var near=tp2&&ar.kPhase===2&&
+         Math.hypot(tp2.x+ar.kJit.x-ar.x,tp2.y+ar.kJit.y-ar.y)<32;
+       if(near||ar.age>4.6){ /* 抵達認領目標直接結算；逾時保底不卡建築 */
+         ar.dead=true;kamikazeImpact(ar);
+       }
+     }
+     if(ar.dead&&ar.side.isPlayer&&G.camMode==='followPlayer')
+       G.camHoldUntil=Math.max(G.camHoldUntil,G.t+1.1);
+   }else if(!ar.dead&&(crowArrowHit(ar)||arrowHit(ar))){ar.dead=true;
      if(ar.side.isPlayer&&G.camMode==='followPlayer')
        G.camHoldUntil=Math.max(G.camHoldUntil,G.t+1.1);}
    if(ar.x<-60||ar.x>WORLD_W+60||ar.y>GROUND+40)ar.dead=true;
@@ -1913,21 +2071,29 @@ function drawTerrain(camX,vw){
    else if(kind<0.72)drawBamboo(tx,terrainY(tx)+5,sc*.85);
    else drawRoundTree(tx,terrainY(tx)+5,sc);
  }
- /* 城堡旁小木牌：牌子留著，牌面只寫暱稱（左紅學生暱稱、右藍山豬將軍），
-    不寫山丘/山谷/丘陵等地形字；牌寬隨字數伸縮、字太長自動縮小，
-    位置在城堡外側低處，城堡與弓手畫在牌子之後，不會被牌遮住 */
+}
+/* 城堡旁小木牌（前景圖層）：一樣插在地板上、位置不變、接地有影子，
+   只是繪製順序放在城堡基座/建築/弓手/箭矢之後——視覺上在最前面，
+   暱稱永遠完整顯示、不被高塔岩石基座等遮擋；箭矢從木牌後方飛過，
+   木牌不參與任何碰撞（純前景裝飾）。牌面只寫暱稱（左紅學生暱稱、
+   右藍山豬將軍），不寫地形字；牌寬隨字數伸縮、字太長自動縮小 */
+function drawSigns(){
  [G.player,G.enemy].forEach(function(sd){
    var label=sd.name||(sd.isPlayer?playerName:enemyName);
    var fs=15;
    ctx.font='900 '+fs+'px "Noto Sans TC"';
    while(ctx.measureText(label).width>78&&fs>11){fs-=1;ctx.font='900 '+fs+'px "Noto Sans TC"';}
    var bw=Math.max(46,Math.ceil(ctx.measureText(label).width)+18);
-   var sx=sd.isPlayer?sd.x-74:sd.x+sd.w+74,sy=sd.groundY;
-   ctx.strokeStyle='#6d4c2f';ctx.lineWidth=3.4;ctx.lineCap='round';
+   var sx=sd.isPlayer?sd.x-40:sd.x+sd.w+40,sy=sd.groundY;
+   /* 接地影：牌柱插在地面上 */
+   ctx.fillStyle='rgba(43,33,24,.30)';
+   ctx.beginPath();ctx.ellipse(sx+3,sy+5,bw*0.44,5,0,0,7);ctx.fill();
+   ctx.strokeStyle=isNight?'#4e3822':'#6d4c2f';ctx.lineWidth=3.4;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(sx,sy+4);ctx.lineTo(sx,sy-24);ctx.stroke();
-   ctx.fillStyle='#8a6238';ctx.beginPath();ctx.roundRect(sx-bw/2,sy-48,bw,26,5);ctx.fill();
+   ctx.fillStyle=isNight?'#6f4e2c':'#8a6238';
+   ctx.beginPath();ctx.roundRect(sx-bw/2,sy-48,bw,26,5);ctx.fill();
    ctx.strokeStyle='rgba(60,40,20,.7)';ctx.lineWidth=1.6;ctx.stroke();
-   ctx.fillStyle='#fff3d6';ctx.textAlign='center';
+   ctx.fillStyle=isNight?'#ffe9bd':'#fff3d6';ctx.textAlign='center';
    ctx.fillText(label,sx,sy-30);
  });
 }
@@ -2415,7 +2581,7 @@ function drawNightOverlay(camX,vw){
      ctx.fillStyle=sd.color;ctx.beginPath();ctx.ellipse(lx,ly,6,8,0,0,7);ctx.fill();
      ctx.fillStyle='#f2c14e';ctx.fillRect(lx-3,ly-10,6,3);ctx.fillRect(lx-3,ly+7,6,3);
    });
-   var signX=sd.isPlayer?sd.x-74:sd.x+sd.w+74;
+   var signX=sd.isPlayer?sd.x-40:sd.x+sd.w+40;
    var sg=ctx.createRadialGradient(signX,sd.groundY-58,2,signX,sd.groundY-58,34);
    sg.addColorStop(0,'rgba(255,196,96,.65)');sg.addColorStop(1,'rgba(255,196,96,0)');
    ctx.fillStyle=sg;ctx.beginPath();ctx.arc(signX,sd.groundY-58,34,0,7);ctx.fill();
@@ -2981,6 +3147,7 @@ function draw(){
  G.arrows.forEach(drawArrow);
  if(G.crow)drawCrow(G.crow);
  drawNestCrow();
+ drawSigns(); /* 木牌前景層：城堡/基座/箭矢都在牌後，暱稱完整顯示 */
  drawWeatherFront(camX,vw);
  G.particles.forEach(function(p){ctx.globalAlpha=1-p.t/p.life;ctx.fillStyle=p.color;
    if(p.kind==='confetti'){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);
@@ -3078,6 +3245,8 @@ window.__cw={get G(){return G;},startGame:startGame,newGame:newGame,
  startEvent:function(t,d){G.sched={rain:null,fog:null};startEvent(t,d||12);},
  endEvent:endEvent,isRaining:isRaining,isFoggy:isFoggy,terrainY:terrainY,
  rollBonus:rollBonus,applyBonus:applyBonus,fireVolley:fireVolley,
+ kamikazePool:kamikazePool,pickKamikazeTarget:pickKamikazeTarget,
+ kamikazePoint:kamikazePoint,
  spawnCrow:function(){G.volleys=G.nextCrow;maybeSpawnCrow(G.player,35,{kamikaze:false});},
  integrity:integrity,maxIntegrity:maxIntegrity,aliveArchers:aliveArchers,
  CASTLE_TYPES:CASTLE_TYPES,viewW:viewW,baseHit:baseHit,moatZone:moatZone,

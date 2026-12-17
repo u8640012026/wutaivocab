@@ -121,6 +121,9 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-17 《霧臺城堡戰爭 / Wutai Castle War》r2 覆蓋升級（木牌前景圖層＋神風逐箭分流鎖定）**：
+  - 套用 `castle-war-bridge-package-r2.zip` 之 `public/games/castle-war/index.html`（木牌繪製於城堡／弓手／箭矢之後確保暱稱不遮擋、神風逐箭分散鎖定存活弓手與城垛掩體再牆塊、越山俯衝不卡建築），並完整保留 Bridge v1.0 雙語／日夜／年級連動修復與 `10 題題袋洗牌`（`7:3`／`5:3:2`）。
+
 - **2026-12-16 《霧臺城堡戰爭 / Wutai Castle War》改採 `IframeGameShell` + Bridge v1.0 原型直嵌上線（`?view=castle-war`）**：
   1. **零誤差原型直嵌 (`public/games/castle-war/index.html` + `src/components/common/IframeGameShell.jsx`)**：
      - 直接嵌入 Muse `castle-war-bridge-package.zip` 原版單檔（100% 保留水彩山谷、三種城堡、中央高山、烏鴉、三輪拉霸、煙火與 19 種 Web Audio 音效），透過 `postMessage` 實作 **Bridge v1.0**（`WUTAI_GAME_READY` / `WUTAI_INIT` / `WUTAI_QUESTIONS` / `WUTAI_THEME_CHANGE` / `WUTAI_LANG_CHANGE` / `WUTAI_GAME_COMPLETE` / `WUTAI_EXIT_GAME`）。
