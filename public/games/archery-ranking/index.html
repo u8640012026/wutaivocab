@@ -3,12 +3,32 @@
 <!--
   霧臺射箭（個人排名賽＋團體淘汰賽，單檔原型）＋ WutaiVocab Bridge v1.0 橋接層
   部署：原樣放 public/games/archery-ranking/index.html，React 外殼以
-        IframeGameShell 全版嵌入；assets/（range.webp 背景、archer.webp 射手、
-        mate-*.webp 八隻動物隊友半身圖、player-celebrate.webp 玩家振臂歡呼、
+        IframeGameShell 全版嵌入；assets/（range.webp 背景、archer.webp 男生射手、archer-girl.webp 女生射手、
+        mate-*.webp 八隻動物隊友半身圖、player-celebrate.webp 男生振臂歡呼、
+        player-celebrate-girl.webp 女生振臂歡呼、
         stone-slate.webp 石板墊腳石、trophy-lily.webp 百合獎盃、
         cheer-crowd.webp 部落加油團下方整條胸上簇擁橫幅）放同目錄相對路徑，
         勿重寫玩法、美術與數值。BGM 六首 160kbps mp3 同放 assets/（見下授權），
         首屏只載選關音樂，其餘進對應模式／階段才載入。
+  2026-12-17 學生回報修訂（與交接說明同步）：
+    玩家可選男生／女生射手（同畫風同款魯凱服飾、女生馬尾），
+    選關頁切換並存 localStorage（wutai-archery-ranking:gender:v1），
+    站立射箭圖、決賽 intro 隊長圖、奪冠團照同步換；教學小波與
+    動物隊友不分男女不換。遠端靶列以支架腳錨定背景草地地平線
+    落地（接觸陰影、背景圖原有小靶列以樹籬草地遮住不雙排），
+    瞄準畫面靶心依距離下移、背景取景往下，靶後是樹線草地不是山。
+    70m 飛行 1.8 秒（小孩弓力較小、飛久一點），力量戒指加速與
+    著靶聲變大保留；風偏不加大、黑熊不加新規則、平衡數值不動。
+    箭不留在靶上、只留淡淡小洞（比照正式賽）：個人排名賽與
+    單人團賽各射各靶、洞留各自靶上（鄰靶洞依公布進度出現）；
+    線上三人共用一靶時三人洞同靶不同色（HOLE_COLORS／
+    sharedTargetHoles() 預留，連線由外殼餵入真人落點後啟用）。
+    選關頁文字清理：刪長段說明與真人組隊預留長段、模式卡只留
+    一行；玩過一局後框內小字自動隱藏（played key），完整長文
+    仍在「玩法說明」收折區。隊友對話改日式漫畫風：動物大頭＋
+    似橢圓圓角矩形對話框在螢幕邊，以中心左右 1.5 度輕晃像
+    講話，約 2.6 秒自動消失、不擋答題，瞄準開始立即消失；
+    台詞以會心一笑為主，不嘲笑答錯英文。
   可搬移前端功能（純前端、iframe 直嵌可用，不依賴 Muse 環境）：
     首次引導教學由工作人員小波大頭＋箭頭高亮＋裝置中文 TTS 帶完
     選距離／年級、輸入稱呼、熱身答題、瞄準與放箭；螢幕只顯示關鍵字，
@@ -640,6 +660,25 @@
     #timerChip.danger { animation: none; }
     #questionPanel.show { animation: none; }
   }
+  /* ---------- 選射手（男生／女生）＋玩過一局後小字收起 ---------- */
+  .gender-row { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; }
+  .gender-row .g-label { font-weight: 800; white-space: nowrap; }
+  .gender-seg { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .gender-seg button {
+    border: 2.5px solid #b9c8bc; background: #fff; border-radius: 14px;
+    padding: .3rem .4rem; font-weight: 900; color: #1c2a22;
+    display: flex; align-items: center; justify-content: center; gap: .45rem;
+  }
+  .gender-seg button img { height: 2.5rem; width: 2.5rem; object-fit: cover;
+    object-position: 50% 4%; border-radius: 50%;
+    background: radial-gradient(circle at 50% 32%, #f4fbdf, #d9ecd2 80%); }
+  .gender-seg button.sel { border-color: #b03024; background: #fdf0ec;
+    box-shadow: 0 6px 16px rgba(176,48,36,.25); }
+  /* 玩過一局：框內小字自動隱藏，只留模式名／數字／關鍵字，
+     完整說明按「玩法說明」展開（長文保留在收折區） */
+  body.compact-hints .hint-small { display: none !important; }
+  body.compact-hints #soloHow { display: none !important; }
+  body.compact-hints #aimHint { display: none !important; }
   /* ---------- mode entry / teammate picker ---------- */
   .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
   .mode-card { border: 2.5px solid #b9c8bc; background: #fff; border-radius: 16px;
@@ -671,21 +710,38 @@
   .card .side { font-size: .72rem; font-weight: 900; border-radius: 6px; padding: .05rem .35rem; }
   .card.mate .side, .card.me .side { background: rgba(111,224,143,.25); color: #a9f0bc; }
   .card.opp .side { background: rgba(255,143,125,.22); color: #ffb3a3; }
-  /* ---------- dialogue bubble ---------- */
-  #dialogue { position: absolute; z-index: 9; left: .8rem; bottom: .8rem; display: none;
-    align-items: flex-end; gap: .55rem; max-width: min(24rem, 72vw); pointer-events: none; }
-  #dialogue.show { display: flex; animation: dlgIn .28s ease; }
-  @keyframes dlgIn { from { opacity: 0; transform: translateY(14px) scale(.92); } to { opacity: 1; transform: none; } }
-  #dlgHead { width: 3.4rem; height: 3.4rem; flex: 0 0 auto; border-radius: 50%; overflow: hidden;
-    display: grid; place-items: center; font-size: 1.5rem; font-weight: 900; color: #fff;
-    border: 3px solid #fff; box-shadow: 0 6px 18px rgba(10,25,18,.4), inset 0 -7px 0 rgba(0,0,0,.18); }
-  #dlgHead img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; display: block; }
-  #dlgBubble { position: relative; background: #fffef8; border: 2.5px solid #1c2a22;
-    border-radius: 16px; padding: .5rem .8rem .55rem; box-shadow: 0 8px 22px rgba(10,25,18,.35); }
-  #dlgBubble::before { content: ""; position: absolute; left: -11px; bottom: 14px;
-    border: 6px solid transparent; border-right: 8px solid #1c2a22; border-left: 0; }
-  #dlgName { font-size: .78rem; font-weight: 900; color: #14635e; }
-  #dlgText { font-size: 1.08rem; font-weight: 900; line-height: 1.4; }
+  /* ---------- dialogue bubble：日式漫畫風 ----------
+     動物大頭（圓形頭像）＋似橢圓的圓角矩形對話框貼在螢幕邊，
+     尾巴指向大頭；出現時以中心左右約 1.5 度輕輕晃動像在講話，
+     幅度小不暈。約 2.6 秒自動消失（JS 計時），不擋答題（左下、
+     pointer-events none），瞄準開始立即收起。 */
+  #dialogue { position: absolute; z-index: 9; left: .9rem; bottom: .9rem; display: none;
+    align-items: flex-end; gap: .45rem; max-width: min(26rem, 76vw); pointer-events: none;
+    transform-origin: 50% 50%; }
+  #dialogue.show { display: flex; animation: dlgIn .34s cubic-bezier(.2,1.35,.4,1), dlgSway 1.15s ease-in-out .34s infinite alternate; }
+  @keyframes dlgIn { from { opacity: 0; transform: translateY(16px) scale(.9) rotate(-2deg); } to { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); } }
+  @keyframes dlgSway { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+  #dlgHead { width: 5.2rem; height: 5.2rem; flex: 0 0 auto; border-radius: 50%; overflow: hidden;
+    display: grid; place-items: center; font-size: 2rem; font-weight: 900; color: #fff;
+    background: radial-gradient(circle at 50% 32%, #f4fbdf, #cfe8c8 78%);
+    border: 3.5px solid #1c2a22; transform: rotate(-3deg);
+    box-shadow: 0 8px 22px rgba(10,25,18,.45), inset 0 -8px 0 rgba(0,0,0,.14); }
+  #dlgHead img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 6%; display: block;
+    transform: scale(1.12); }
+  #dlgBubble { position: relative; background: #fffef8; border: 3px solid #1c2a22;
+    border-radius: 34px 42px 38px 46px / 30px 36px 32px 38px;
+    padding: .8rem 1.1rem .9rem; margin-bottom: .7rem;
+    box-shadow: 0 10px 26px rgba(10,25,18,.38); }
+  #dlgBubble::before { content: ""; position: absolute; left: -17px; bottom: 16px;
+    width: 24px; height: 20px; background: #1c2a22;
+    clip-path: polygon(100% 0, 0 62%, 100% 100%); }
+  #dlgBubble::after { content: ""; position: absolute; left: -11px; bottom: 19px;
+    width: 20px; height: 14px; background: #fffef8;
+    clip-path: polygon(100% 0, 0 62%, 100% 100%); }
+  #dlgName { display: inline-block; font-size: .8rem; font-weight: 900; color: #fff;
+    background: #b03024; border-radius: 999px; padding: .08rem .55rem;
+    transform: rotate(-2deg); margin-bottom: .3rem; letter-spacing: .06em; }
+  #dlgText { font-size: 1.14rem; font-weight: 900; line-height: 1.45; color: #1c2a22; }
   /* ---------- formal single-elimination bracket ----------
      八隊置於底部一排，勝方沿直線與水平線往上晉級，冠軍在最
      上方中央配獎盃。底圖淡淡水彩山嵐、石板屋剪影、百合與靶面
@@ -1005,9 +1061,10 @@
   @media (max-width: 720px) {
     .mate-grid { grid-template-columns: repeat(4, 1fr); }
     .mate-card .head { width: 2.9rem; height: 2.9rem; }
-    #dialogue { left: .55rem; bottom: auto; top: 3.6rem; max-width: 78vw; }
-    #dlgHead { width: 2.8rem; height: 2.8rem; font-size: 1.25rem; }
-    #dlgText { font-size: .98rem; }
+    #dialogue { left: .55rem; bottom: auto; top: 3.6rem; max-width: 82vw; }
+    #dlgHead { width: 3.7rem; height: 3.7rem; font-size: 1.4rem; }
+    #dlgBubble { padding: .6rem .9rem .7rem; margin-bottom: .4rem; }
+    #dlgText { font-size: 1rem; }
     .bnode { width: 2.9rem; }
     .bnode .face { width: 2.05rem; height: 2.05rem; font-size: .95rem; border-width: 2px; }
     .bnode.champion-node .face { width: 2.45rem; height: 2.45rem; font-size: 1.12rem; }
@@ -1028,7 +1085,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .bracket-lines .new-path { animation: none; stroke-dashoffset: 0; }
-    #dialogue.show { animation: none; }
+    #dialogue.show { animation: none; } /* 減少動態：不晃動 */
     .confetti { animation: none; display: none; }
     #itemSlot.spinning, #itemSlot.landed { animation: none; }
   }
@@ -1806,7 +1863,7 @@
     <div id="rankBadge"></div>
     <div class="target-chip" id="windChip"><span class="arrow" id="windArrow">→</span><span id="windText">0.0 m/s</span></div>
     <div class="target-chip" id="timerChip">30.0</div>
-    <div id="dialogue" aria-live="polite"><div id="dlgHead">鹿</div>
+    <div id="dialogue" aria-live="polite"><div id="dlgHead"></div>
       <div id="dlgBubble"><div id="dlgName"></div><div id="dlgText"></div></div></div>
     <div id="banner"></div>
     <div id="scorePop"></div>
@@ -1838,16 +1895,15 @@
       <div class="panel" id="menuPanel">
         <div class="menu-head">
           <h1>霧臺射箭</h1>
-          <p class="lead">你和 7 位選手各射各的靶，共 12 箭。每箭先答英文題：答對瞄準圈變小、答錯變大，但都射得到靶心；圈內越靠近中心，落點機率越高，貼邊是少數。計分板即時跳名次，聽得到旁邊選手的上靶聲。</p>
         </div>
         <div class="menu-cols">
           <div class="menu-col menu-col-left">
             <h2>選比賽</h2>
             <div class="mode-grid" id="modeGrid">
               <button class="mode-card sel" data-mode="solo" type="button"><div class="t">個人排名賽</div>
-                <div class="d">你和 7 位選手各射各的靶<br>12 箭比總分、即時跳名次</div></button>
+                <div class="d hint-small">12 箭比總分</div></button>
               <button class="mode-card" data-mode="team" type="button"><div class="t">團體淘汰賽</div>
-                <div class="d">挑 2 位動物隊友 3v3 局數制<br>八強單淘汰、決賽對晉級強隊</div></button>
+                <div class="d hint-small">3v3 八強單淘汰</div></button>
             </div>
             <div id="soloHow" aria-hidden="true">
               <div class="how-step"><span class="how-n">1</span><b>先答題</b><small>答對圈變小<br>連對還有無風</small></div>
@@ -1860,26 +1916,31 @@
               <h2>挑 2 位隊友（可帶兩隻相同的）</h2>
               <div class="mate-grid" id="mateGrid"></div>
               <p class="team-note" id="mateNote"></p>
-              <p class="team-note mate-note-extra">不同動物組合，道具加成不同——賽程途中抽到的道具，星星會不一樣，自己試試看！</p>
-              <p class="team-note mate-note-extra">真人組隊（2–6 人隨機分隊、缺額補黑熊級 AI、每局限時 90 秒）規則已預留，連線版之後開放；現在先玩單人 AI 團賽。</p>
             </div>
           </div>
           <div class="menu-col menu-col-right">
             <h2>選距離（射箭難度）</h2>
             <div class="dist-grid" id="distGrid">
-              <button class="dist-card" data-dist="10"><div class="m">10<span style="font-size:.9rem"> 公尺</span></div><div class="t">練習</div><div class="d">幾乎沒風<br>箭一下就到</div></button>
-              <button class="dist-card sel" data-dist="30"><div class="m">30<span style="font-size:.9rem"> 公尺</span></div><div class="t">小學正式</div><div class="d">開始有風<br>學瞄偏補償</div></button>
-              <button class="dist-card" data-dist="70"><div class="m">70<span style="font-size:.9rem"> 公尺</span></div><div class="t">成人奧運</div><div class="d">風強有陣風<br>箭飛最久、弧線最大</div></button>
+              <button class="dist-card" data-dist="10"><div class="m">10<span style="font-size:.9rem"> 公尺</span></div><div class="t">練習</div><div class="d hint-small">幾乎沒風<br>箭一下就到</div></button>
+              <button class="dist-card sel" data-dist="30"><div class="m">30<span style="font-size:.9rem"> 公尺</span></div><div class="t">小學正式</div><div class="d hint-small">開始有風<br>學瞄偏補償</div></button>
+              <button class="dist-card" data-dist="70"><div class="m">70<span style="font-size:.9rem"> 公尺</span></div><div class="t">成人奧運</div><div class="d hint-small">風強有陣風<br>箭飛最久、弧線最大</div></button>
             </div>
             <h2>選年級（英文難度，跟距離分開）</h2>
             <div class="seg" id="gradeSeg">
-              <button data-grade="low" class="sel">低年級<small>聽音選意思</small></button>
-              <button data-grade="mid">中年級<small>詞義＋拼字</small></button>
-              <button data-grade="high">高年級<small>綜合・填空</small></button>
+              <button data-grade="low" class="sel">低年級<small class="hint-small">聽音選意思</small></button>
+              <button data-grade="mid">中年級<small class="hint-small">詞義＋拼字</small></button>
+              <button data-grade="high">高年級<small class="hint-small">綜合・填空</small></button>
             </div>
             <div class="name-row">
               <label for="nameInput">暱稱</label>
               <input id="nameInput" maxlength="8" value="雲豹小勇士" autocomplete="off" />
+            </div>
+            <div class="gender-row">
+              <span class="g-label">選射手</span>
+              <div class="gender-seg" id="genderSeg" role="group" aria-label="選男生或女生射手">
+                <button type="button" data-gender="boy" class="sel" aria-pressed="true"><img src="assets/player-celebrate.webp" alt="" />男生</button>
+                <button type="button" data-gender="girl" aria-pressed="false"><img src="assets/player-celebrate-girl.webp" alt="" />女生</button>
+              </div>
             </div>
             <div class="start-row">
               <button class="big-btn" id="startBtn">開 始 比 賽</button>
@@ -1899,14 +1960,15 @@
                 <li>對手有強有弱，有來鬧的也有菁英。M 是脫靶，0 分。</li>
                 <li>反曲弓式瞄準：手指點下瞄準框才出現，位置在手指左上角，拖曳時框維持偏移跟著走，由上往下沉進靶心，手指不會擋住框；放開框停在原地，再按放箭。滑鼠移動瞄準、點一下畫面標定瞄點（框停住變金色），再移去按放箭；標定中再點一下可重新瞄準。瞄準畫面不畫風偏預估線，看風旗自己判斷。</li>
                 <li>鍵盤：方向鍵瞄準、空白鍵放箭、R 放下重瞄。</li>
+                <li>比照正式賽：箭不留在靶上，只留淡淡的小洞，不擋瞄準；每位選手各射各的靶，洞留在自己的靶上，結算再看完整落點圖。70 公尺是小孩的弓力，箭飛得久一點（約 1.8 秒）。</li>
               </ul>
               <ul class="rules" id="teamRules" style="display:none">
                 <li>3v3 局數制：每局每人 2 箭（你每箭先答英文題），隊伍 6 箭比總分；贏局得 2 分、平手各 1 分。</li>
                 <li>八強、四強先搶 3 分，決賽先搶 5 分；2:2 或 4:4 時加射每人 1 箭比總分，再平比誰最接近靶心。</li>
-                <li>各射各的同時進行：隊友和對手的上靶聲與分數即時公布；連對 3 題，全隊該局無風。</li>
+                <li>各射各的同時進行：隊友和對手的上靶聲與分數即時公布；連對 3 題，全隊該局無風。箭不留、只留洞，洞留在各自的靶上；線上三人共用一靶時，三人的洞留在同一靶、用不同顏色分。</li>
                 <li>八強對手弱、四強中段；八支隊伍一路模擬晉級、越戰越強，決賽對手趨近黑熊等級——可能是黑熊隊，也可能是爆冷的黑馬。單淘汰：輸了就結束，下次從八強重新參賽，不打 3–8 名排名賽。</li>
                 <li>每贏一輪，隊友都會變強，還能拉霸抽一個道具（力量戒指、神準披風、部落加油團、百合花環），決賽帶兩個上場。</li>
-                <li>隊友會依個性喊話（正向、雞婆、垃圾話）；一進入瞄準，對話框全部收起，只剩靶與風。</li>
+                <li>隊友會依個性喊話（正向、雞婆、垃圾話），大頭加漫畫對話框在螢幕邊輕輕晃，幾秒自動消失；一進入瞄準，對話框全部收起，只剩靶與風。</li>
                 <li>每輪打完秀正式單淘汰樹狀圖：八隊在底部，勝方沿線晉級、輸方黑白打紅叉，冠軍在最上方。</li>
               </ul>
             </div>
@@ -2088,14 +2150,15 @@ var DIST = {
   // 連對 ×0.80 乘在各距離基礎框上，70m 連對框仍涵蓋最多環。
   // 瞄準畫面靶面直徑只小幅縮放 10m:30m:70m = 1 : 0.88 : 0.75（aimScale），
   // 70m 靶約為 10m 的四分之三、不是二分之一，手機上每環仍讀得出來；
-  // 距離感改由箭的飛行做出：flight 飛行秒數 0.45 / 0.8 / 1.4 明顯分級
-  // （真實約 0.17 / 0.5 / 1.1 秒，遊戲化放慢讓學生看得到穿越靶道），
+  // 距離感改由箭的飛行做出：flight 飛行秒數 0.45 / 0.8 / 1.8 明顯分級
+  // （真實大人反曲弓 70m 約 1.1-1.3 秒；學生弓力較小、箭速慢一點，
+  // 70m 拉長到約 1.8 秒，力量戒指再加速回來、著靶聲變大），
   // flightStart 是放箭瞬間靶面相對瞄準大小的比例（70m 起始最小、長大最多），
   // arc 是箭弧線下墜幅度（畫面高比例，距離越遠弧越大），
   // push 是拉弓推鏡秒數（70m 路徑最長），nearR 是人物近景時靶的起始大小。
-  10: { label: "10 公尺 · 練習", windMin: 0.0, windMax: 1.0, drift: 0.02, driftCap: 0.025, circleGood: 0.127, circleBad: 0.20, flight: 0.45, nearR: 0.095, aimScale: 1.00, push: 0.70, flightStart: 0.48, arc: 0.015, bgAim: 1.45 },
-  30: { label: "30 公尺 · 小學正式", windMin: 0.4, windMax: 3.0, drift: 0.04, driftCap: 0.07, circleGood: 0.23, circleBad: 0.37, flight: 0.80, nearR: 0.062, aimScale: 0.88, push: 1.05, flightStart: 0.30, arc: 0.050, bgAim: 1.75 },
-  70: { label: "70 公尺 · 成人奧運", windMin: 1.0, windMax: 5.0, drift: 0.028, driftCap: 0.10, circleGood: 0.31, circleBad: 0.49, flight: 1.40, nearR: 0.034, aimScale: 0.75, push: 1.45, flightStart: 0.16, arc: 0.110, bgAim: 2.05 }
+  10: { label: "10 公尺 · 練習", windMin: 0.0, windMax: 1.0, drift: 0.02, driftCap: 0.025, circleGood: 0.127, circleBad: 0.20, flight: 0.45, nearR: 0.095, aimScale: 1.00, push: 0.70, flightStart: 0.48, arc: 0.015, bgAim: 1.90, bgFocusY: 0.74 },
+  30: { label: "30 公尺 · 小學正式", windMin: 0.4, windMax: 3.0, drift: 0.04, driftCap: 0.07, circleGood: 0.23, circleBad: 0.37, flight: 0.80, nearR: 0.062, aimScale: 0.88, push: 1.05, flightStart: 0.30, arc: 0.050, bgAim: 2.00, bgFocusY: 0.73 },
+  70: { label: "70 公尺 · 成人奧運", windMin: 1.0, windMax: 5.0, drift: 0.028, driftCap: 0.10, circleGood: 0.31, circleBad: 0.49, flight: 1.80, nearR: 0.034, aimScale: 0.75, push: 1.45, flightStart: 0.16, arc: 0.110, bgAim: 2.05, bgFocusY: 0.72 }
 };
 var AI_DEFS = [
   // 強度分層，mean 為每箭名目平均、依距離微調（距離越遠對手陣容越強）。
@@ -2155,7 +2218,7 @@ var S = {
   // 未指定年級預設低年級（lower），開始畫面高亮與實際出題一致；
   // 外殼 WUTAI_INIT 的 gradeBand 會覆寫。距離預設 30m 自由選、不鎖。
   phase: "menu", dist: 30, grade: "low", playerName: "雲豹小勇士", startedAt: 0,
-  mode: "solo", selectedMates: ["水鹿", "飛鼠"], team: null,
+  mode: "solo", selectedMates: ["水鹿", "飛鼠"], team: null, gender: "boy",
   arrow: 1, streak: 0, circleStreak: 0, bestStreak: 0, correctCount: 0,
   players: [], questions: [], qIndex: 0, currentQ: null, answeredCorrect: false,
   calmArrow: false, wrongWords: [], landings: [],
@@ -2185,6 +2248,16 @@ function bridgeNetSend(payload){
    封鎖時只略過續玩與教學記憶，不影響本場遊玩。 */
 var TUTORIAL_SEEN_KEY = "wutai-archery-ranking:tutorial-seen:v1";
 var PROGRESS_KEY = "wutai-archery-ranking:progress:v1";
+var GENDER_KEY = "wutai-archery-ranking:gender:v1";
+var PLAYED_KEY = "wutai-archery-ranking:played:v1";
+function markPlayed(){
+  /* 玩過一局：選關頁框內小字自動隱藏，完整說明留「玩法說明」鈕 */
+  storageSet(PLAYED_KEY, "1");
+  document.body.classList.add("compact-hints");
+}
+function applyPlayedHints(){
+  if(storageGet(PLAYED_KEY) === "1") document.body.classList.add("compact-hints");
+}
 function storageGet(key){
   try { return window.localStorage.getItem(key); } catch(e){ return null; }
 }
@@ -2465,7 +2538,27 @@ function resize(){
 window.addEventListener("resize", resize);
 
 var bgImg = new Image(); bgImg.src = "assets/range.webp";
-var archerImg = new Image(); archerImg.src = "assets/archer.webp";
+/* 玩家射手男生／女生兩套立圖（同畫風同款魯凱服飾、女生馬尾）：
+   站立射箭圖畫在 canvas、慶祝圖用在奪冠團照與決賽 intro 隊長。
+   選關頁切換、localStorage 記住；教學小波與動物隊友不換。 */
+var archerImgs = { boy: new Image(), girl: new Image() };
+archerImgs.boy.src = "assets/archer.webp";
+archerImgs.girl.src = "assets/archer-girl.webp";
+var celebrateSrc = { boy: "assets/player-celebrate.webp",
+                     girl: "assets/player-celebrate-girl.webp" };
+function currentArcherImg(){ return archerImgs[S.gender] || archerImgs.boy; }
+function applyGender(g, save){
+  S.gender = g === "girl" ? "girl" : "boy";
+  if(save) storageSet(GENDER_KEY, S.gender);
+  document.querySelectorAll("#genderSeg button").forEach(function(b){
+    var on = b.dataset.gender === S.gender;
+    b.classList.toggle("sel", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  var photo = $("photoArcher");
+  if(photo) photo.src = celebrateSrc[S.gender];
+}
+S.gender = storageGet(GENDER_KEY) === "girl" ? "girl" : "boy";
 
 function makePlayers(){
   S.players = [{ name: S.playerName, me: true, scores: [], revealed: 0, total: 0, xs: 0, tens: 0, last: null }];
@@ -2676,8 +2769,73 @@ function updateMobileBar(flashName){
     }
   });
 }
+/* ---- 箭洞（比照正式賽：箭不留在靶上、只留淡淡小洞） ----
+   個人排名賽與單人團賽各射各靶、洞留各自靶上；線上三人共用
+   一靶時三人洞同靶不同色（HOLE_COLORS 依三人順序，連線版由
+   外殼餵入真人落點後以 sharedTargetHoles() 傳給 drawTarget）。
+   洞淡淡的不擋瞄準，結算落點圖照常顯示完整分布。 */
+var HOLE_COLORS = ["#d64533", "#1e7d46", "#2e6fb7"];
+function makeHole(v, dist){
+  var r;
+  if(v === "X") r = 0.01 + Math.random() * 0.035;
+  else if(v === "M") r = 1.02 + Math.random() * 0.06; /* 脫靶洞在靶墊邊 */
+  else if(v === 10) r = 0.055 + Math.random() * 0.04;
+  else r = (10 - v) / 10 + 0.012 + Math.random() * 0.076;
+  if(typeof dist === "number" && v !== "M")
+    r = clamp(dist, v === "X" ? 0.005 : (10 - Math.min(v,10)) / 10 + 0.006,
+              v === "X" ? 0.048 : (11 - Math.min(v,10)) / 10 - 0.006);
+  var a = Math.random() * Math.PI * 2;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+}
+function ensureHoles(p){
+  if(!p || p.me) return;
+  p.holes = p.holes || [];
+  for(var i = 0; i < p.revealed; i++)
+    if(!p.holes[i]) p.holes[i] = makeHole(p.scores[i], p.dists && p.dists[i]);
+}
+function holeColorOf(p){
+  if(!p || p.me) return HOLE_COLORS[0];
+  return p.side === "opp" ? HOLE_COLORS[2] : HOLE_COLORS[1];
+}
+function holesForPlayer(p){
+  if(!p) return [];
+  if(p.me) return S.landings.map(function(h){
+    return { x: h.x, y: h.y, color: HOLE_COLORS[0] }; });
+  ensureHoles(p);
+  return p.holes.slice(0, p.revealed).map(function(h){
+    return { x: h.x, y: h.y, color: holeColorOf(p) }; });
+}
+function ownHoles(excludeLast){
+  var list = excludeLast ? S.landings.slice(0, -1) : S.landings;
+  if(MP.active && S.mode === "team"){
+    var mates = S.players.filter(function(p){ return !p.me && p.side === "mate"; }).slice(0, 2);
+    var shooters = [{ landings: list }].concat(mates.map(function(m){
+      ensureHoles(m);
+      return { holes: (m.holes || []).slice(0, m.revealed) };
+    }));
+    return sharedTargetHoles(shooters);
+  }
+  return list.map(function(h){ return { x: h.x, y: h.y, color: HOLE_COLORS[0] }; });
+}
+/* 線上三人共用一靶預留：傳入三位射手（各含 holes/landings），
+   回傳同靶三色洞陣列給 drawTarget 的 opts.holes */
+function sharedTargetHoles(shooters){
+  var out = [];
+  (shooters || []).slice(0, 3).forEach(function(sh, i){
+    var list = sh.holes || sh.landings || [];
+    list.forEach(function(h){
+      if(h) out.push({ x: h.x, y: h.y, color: HOLE_COLORS[i] });
+    });
+  });
+  return out;
+}
 function revealScore(p){
   var v = p.scores[p.revealed];
+  if(!p.me){
+    p.holes = p.holes || [];
+    if(!p.holes[p.revealed])
+      p.holes[p.revealed] = makeHole(v, p.dists && p.dists[p.revealed]);
+  }
   p.revealed++;
   p.last = v;
   p.total += v === "X" ? 10 : v === "M" ? 0 : v;
@@ -3061,7 +3219,8 @@ function finishArrow(){
       arrowIdx: S.arrow - 1,
       scoreLabel: arrowLabel,
       numScore: S.flight.score,
-      dist: Math.hypot(S.flight.landing.x, S.flight.landing.y)
+      dist: Math.hypot(S.flight.landing.x, S.flight.landing.y),
+      landing: { x: S.flight.landing.x, y: S.flight.landing.y }
     });
   }
   // AI catch up to the same arrow count,砰砰砰
@@ -3147,6 +3306,7 @@ function endGame(){
   }
   bridgeShowHonor();
   clearProgress(); /* 已結算，不再詢問續玩 */
+  markPlayed(); /* 玩過一局：回選關頁小字自動隱藏 */
 }
 function drawPlot(){
   var cv = $("plot"), g = cv.getContext("2d"), R = 150, cx = 168, cy = 168;
@@ -3211,6 +3371,13 @@ function drawTarget(g, cx, cy, R, opts){
   // 靶墊任一方向至少 124cm（此處直徑約 133cm），後仰 10-15 度：
   // 以靶墊厚度側緣 + 微橢圓 + 後支撐腳表現微微後仰。
   var groundY = cy + R * (130/61);
+  // 接觸陰影：支架腳踩在草地上的影子，靶列不再漂浮
+  g.beginPath();
+  g.ellipse(cx + R * 0.07, groundY + R * 0.035, R * 0.88, R * 0.095, 0, 0, Math.PI * 2);
+  g.fillStyle = "rgba(28,48,30,.34)"; g.fill();
+  g.beginPath();
+  g.ellipse(cx + R * 0.07, groundY + R * 0.03, R * 0.58, R * 0.06, 0, 0, Math.PI * 2);
+  g.fillStyle = "rgba(28,48,30,.30)"; g.fill();
   // 後支撐腳（後仰的支撐，往後下釘在地面）
   g.strokeStyle = "#4a3320"; g.lineCap = "round";
   g.lineWidth = Math.max(2.5, R*0.038);
@@ -3256,11 +3423,21 @@ function drawTarget(g, cx, cy, R, opts){
     g.strokeStyle = "rgba(140,110,60,.5)"; g.lineWidth = Math.max(1, R*0.01); g.stroke();
   });
   drawTargetFace(g, cx, cy, R);
-  if(opts.prevDots){
-    S.landings.forEach(function(p){
-      if(Math.hypot(p.x,p.y) > 1.12) return;
-      g.beginPath(); g.arc(cx + p.x*R, cy + p.y*R, Math.max(2.5, R*0.016), 0, Math.PI*2);
-      g.fillStyle = "rgba(70,45,25,.75)"; g.fill();
+  /* 箭洞：箭不留、只留淡淡小洞（彩色細圈分人：自己紅、隊友綠、
+     對手藍；線上共用一靶三色同靶）。洞小而淡，不擋瞄準。 */
+  var holes = opts.holes || (opts.prevDots ? ownHoles(opts.excludeLastHole) : null);
+  if(holes){
+    holes.forEach(function(h){
+      if(!h || Math.hypot(h.x, h.y) > 1.12) return;
+      var hx = cx + h.x * R, hy = cy + h.y * R;
+      var hr = Math.max(2, R * 0.017);
+      g.beginPath(); g.arc(hx, hy, hr, 0, Math.PI * 2);
+      g.fillStyle = "rgba(35,25,18,.78)"; g.fill();
+      if(h.color){
+        g.beginPath(); g.arc(hx, hy, hr + Math.max(1.2, R * 0.011), 0, Math.PI * 2);
+        g.lineWidth = Math.max(1.2, R * 0.012);
+        g.strokeStyle = h.color; g.globalAlpha = 0.85; g.stroke(); g.globalAlpha = 1;
+      }
     });
   }
   // 號碼牌：數字至少 30cm 高（約 0.49R），黑字黃底 / 黃字黑底交替，
@@ -3329,7 +3506,79 @@ function drawNightSky(){
   ctx.beginPath(); ctx.arc(mx+mr*0.25,my+mr*0.35,mr*0.13,0,Math.PI*2); ctx.fill();
   ctx.restore();
 }
-function drawBg(scale, focusX, focusY, wash){
+/* 背景圖原有的一排小靶（圖面 x .505-.725、y .682-.738）：
+   遊戲靶列畫上去之前先以樹籬＋草地遮住，避免雙排靶。
+   遮罩跟著背景變換走，瞄準放大時變成靶後樹籬草地帶。 */
+function coverPaintedTargets(dx, dy, dw, dh){
+  var x0 = dx + dw * 0.498, x1 = dx + dw * 0.732;
+  var y0 = dy + dh * 0.676, y1 = dy + dh * 0.742;
+  if(x1 < 0 || x0 > W || y1 < 0 || y0 > H) return;
+  var pw = Math.max(2, Math.round(x1 - x0)), ph = Math.max(2, Math.round(y1 - y0));
+  /* 先畫在離屏畫布再以漸層遮罩柔邊，避免硬邊綠色矩形 */
+  var tmp = coverPaintedTargets._tmp ||
+    (coverPaintedTargets._tmp = document.createElement("canvas"));
+  if(tmp.width !== pw || tmp.height !== ph){ tmp.width = pw; tmp.height = ph; }
+  var g = tmp.getContext("2d");
+  g.clearRect(0, 0, pw, ph);
+  var grad = g.createLinearGradient(0, 0, 0, ph);
+  if(isNight){
+    grad.addColorStop(0, "#24382c"); grad.addColorStop(0.45, "#2c4a34");
+    grad.addColorStop(1, "#33543a");
+  } else {
+    grad.addColorStop(0, "#4d7a4a"); grad.addColorStop(0.42, "#6f9a58");
+    grad.addColorStop(1, "#93c275");
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, ph * 0.22, pw, ph * 0.78);
+  /* 樹籬蓬鬆上緣：大小不一的葉叢圓，遮掉小靶上半部 */
+  var n = 26;
+  for(var i = 0; i < n; i++){
+    var fx = i / (n - 1);
+    var bx = pw * fx;
+    var br = ph * (0.20 + 0.10 * Math.abs(Math.sin(i * 2.7)));
+    g.beginPath();
+    g.ellipse(bx, ph * 0.26, br * 1.5, br, 0, 0, Math.PI * 2);
+    g.fillStyle = isNight ? "rgba(36,56,44,.96)"
+      : (i % 3 === 0 ? "rgba(74,116,66,.96)" : "rgba(88,132,74,.96)");
+    g.fill();
+  }
+  /* 草地斑點，接回前景草色 */
+  g.fillStyle = isNight ? "rgba(70,110,80,.35)" : "rgba(255,255,230,.16)";
+  for(var j = 0; j < 40; j++){
+    var gx = pw * ((j * 37 % 101) / 101);
+    var gy = ph * (0.55 + 0.42 * ((j * 53 % 97) / 97));
+    g.beginPath();
+    g.ellipse(gx, gy, pw * 0.012, ph * 0.035, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  /* 柔邊遮罩：左右與下緣淡出，上緣保留樹籬形狀 */
+  g.globalCompositeOperation = "destination-in";
+  var maskH = g.createLinearGradient(0, 0, pw, 0);
+  maskH.addColorStop(0, "rgba(0,0,0,0)"); maskH.addColorStop(0.10, "rgba(0,0,0,1)");
+  maskH.addColorStop(0.90, "rgba(0,0,0,1)"); maskH.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = maskH; g.fillRect(0, 0, pw, ph);
+  var maskV = g.createLinearGradient(0, 0, 0, ph);
+  maskV.addColorStop(0, "rgba(0,0,0,1)"); maskV.addColorStop(0.72, "rgba(0,0,0,1)");
+  maskV.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = maskV; g.fillRect(0, 0, pw, ph);
+  g.globalCompositeOperation = "source-over";
+  ctx.drawImage(tmp, x0, y0);
+}
+function bgTransform(scale, focusX, focusY, fracY){
+  var cover = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight) * scale;
+  var dw = bgImg.naturalWidth * cover, dh = bgImg.naturalHeight * cover;
+  var dx = clamp(focusX - dw * 0.62, W - dw, 0);
+  var dy = clamp(focusY - dh * (fracY == null ? 0.52 : fracY), H - dh, 0);
+  return { dx: dx, dy: dy, dw: dw, dh: dh };
+}
+/* 背景草地地平線（原圖小靶支架腳落點 y≈.712）在畫面上的位置：
+   遠端靶列以支架腳錨定這條線落地 */
+function bgHorizonY(scale, focusY, fracY){
+  if(!bgImg.complete || !bgImg.naturalWidth) return H * 0.72;
+  var t = bgTransform(scale, W * 0.62, focusY, fracY);
+  return t.dy + t.dh * 0.712;
+}
+function drawBg(scale, focusX, focusY, wash, fracY){
   if(!bgImg.complete || !bgImg.naturalWidth){
     var grad = ctx.createLinearGradient(0,0,0,H);
     if(isNight){ grad.addColorStop(0,"#0d1830"); grad.addColorStop(.55,"#1a2c44"); grad.addColorStop(1,"#1d3a2c"); }
@@ -3338,28 +3587,29 @@ function drawBg(scale, focusX, focusY, wash){
     if(isNight) drawNightSky();
     return;
   }
-  var cover = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight) * scale;
-  var dw = bgImg.naturalWidth * cover, dh = bgImg.naturalHeight * cover;
-  var dx = focusX - dw * 0.62, dy = focusY - dh * 0.52;
-  dx = clamp(dx, W - dw, 0); dy = clamp(dy, H - dh, 0);
+  var bt = bgTransform(scale, focusX, focusY, fracY);
+  var dx = bt.dx, dy = bt.dy, dw = bt.dw, dh = bt.dh;
   if(isNight){
     // 同一張水彩背景夜間調暗偏藍，不重畫場景；靶面在之後畫、保持可讀
     ctx.save();
     ctx.filter = "brightness(.5) saturate(.62) hue-rotate(12deg)";
     ctx.drawImage(bgImg, dx, dy, dw, dh);
     ctx.restore();
+    coverPaintedTargets(dx, dy, dw, dh);
     ctx.fillStyle = "rgba(12,20,52," + (0.16 + (wash || 0)*0.4) + ")";
     ctx.fillRect(0,0,W,H);
     drawNightSky();
     return;
   }
   ctx.drawImage(bgImg, dx, dy, dw, dh);
+  coverPaintedTargets(dx, dy, dw, dh);
   if(wash){
     ctx.fillStyle = "rgba(240,246,238," + wash + ")";
     ctx.fillRect(0,0,W,H);
   }
 }
 function drawArcher(x, yBottom, height, alpha, flip, tint){
+  var archerImg = currentArcherImg();
   if(!archerImg.complete || !archerImg.naturalWidth) return;
   var w = height * (archerImg.naturalWidth / archerImg.naturalHeight);
   ctx.save();
@@ -3414,7 +3664,10 @@ function aimGeometry(){
   // 每環約 11px 讀得出來），橫向受畫面高 25% 限制、靶架腳仍落在畫面內。
   // 難度來自瞄準框相對涵蓋（31%/23%/12.7%）與風，不是來自看不清楚。
   var base = Math.min(W * 0.375, H * 0.25);
-  return { cx: W*0.5, cy: H*0.41, R: base * cfg().aimScale };
+  /* 靶心依距離下移（10/30/70m = .43/.45/.47 H）：靶在地面上、
+     不是抬頭看，背景取景同步往下（bgFocusY），靶後是樹線草地 */
+  var cyFrac = S.dist === 70 ? 0.47 : S.dist === 30 ? 0.45 : 0.43;
+  return { cx: W*0.5, cy: H*cyFrac, R: base * cfg().aimScale };
 }
 var COARSE_POINTER = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
 function drawGround(cx, cy, R, alpha, sign){
@@ -3508,12 +3761,28 @@ function drawTouchMarker(cx, cy, R){
 }
 function nearGeometry(){
   var R = Math.min(W, H) * cfg().nearR;
-  return { cx: W*0.565, cy: H*0.52, R: R };
+  /* 支架腳錨定背景草地地平線：cy = 地平線 - 130/61 R，
+     整排靶下移到腳踩草地（舊版以靶心錨定、腳懸在地平線上方，
+     70m 支架最短、腳最高、最浮） */
+  var horizon = bgHorizonY(1.02, H * 0.52, 0.52);
+  var cy = clamp(horizon - R * (130 / 61), H * 0.30, H * 0.72);
+  return { cx: W*0.565, cy: cy, R: R, horizon: horizon };
+}
+function neighborPlayer(offset){
+  if(!S.players || !S.players.length) return null;
+  if(S.mode === "team" && S.team){
+    /* 團賽：左邊兩位隊友、右邊兩位對手，各射各靶、洞在各自靶上 */
+    var map = { "-2": S.players[1], "-1": S.players[2],
+                "1": S.players[3], "2": S.players[4] };
+    return map[String(offset)] || null;
+  }
+  return laneOrder()[3 + offset] || null; /* 個人賽玩家 4 號靶 */
 }
 function drawNeighborTargets(cx, cy, R, alpha){
   ctx.save(); ctx.globalAlpha = alpha;
   [-2,-1,1,2].forEach(function(i){
-    drawTarget(ctx, cx + i*R*3.1, cy, R*0.94, { number: 4 + i, flag: true });
+    drawTarget(ctx, cx + i*R*3.1, cy, R*0.94,
+      { number: 4 + i, flag: true, holes: holesForPlayer(neighborPlayer(i)) });
   });
   ctx.restore();
 }
@@ -3616,7 +3885,12 @@ function drawScene(dt){
 
   if(ph === "menu" || ph === "question" || ph === "feedback" || ph === "end" ||
      ph === "setbreak" || ph === "bracket" || ph === "photo" || ph === "item"){
-    drawBg(1.02, W*0.62, H*0.52, 0.16);
+    drawBg(1.02, W*0.62, H*0.52, 0.16, 0.52);
+    /* 靶線落在草地地平線上，整排靶腳踩同一條線 */
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,250,.4)";
+    ctx.fillRect(near.cx - near.R * 7.6, near.horizon - 1.5, near.R * 15.2, 3);
+    ctx.restore();
     drawNeighborTargets(near.cx, near.cy, near.R, 0.38);
     drawTarget(ctx, near.cx, near.cy, near.R, { prevDots: true, number: 4, flag: true });
     drawFlag(near.cx - near.R*2.1, near.cy + near.R*1.7, near.R*0.5);
@@ -3638,7 +3912,10 @@ function drawScene(dt){
     // 「遠」是在推鏡路徑上感覺到的，不靠把靶縮到看不清。
     var p = ph === "push" ? easeInOut(clamp(t/cfg().push,0,1)) : easeInOut(1 - clamp(t/0.85,0,1)*0.55);
     var cx = lerp(near.cx, aim.cx, p), cy = lerp(near.cy, aim.cy, p), R = lerp(near.R, aim.R, p);
-    drawBg(lerp(1.02, cfg().bgAim, p), cx, cy, lerp(0.10, 0.22, p));
+    /* 背景取景由答題畫面往下移到靶後樹線草地（bgFocusY） */
+    drawBg(lerp(1.02, cfg().bgAim, p),
+           lerp(W*0.62, aim.cx, p), lerp(H*0.52, aim.cy, p),
+           lerp(0.10, 0.22, p), lerp(0.52, cfg().bgFocusY, p));
     drawGround(cx, cy, R, p, false);
     drawSafetyNet(cx, cy, R, p * 0.9);
     drawNeighborTargets(cx, cy, R, lerp(0.55, 0.16, p));
@@ -3650,7 +3927,7 @@ function drawScene(dt){
   }
 
   if(ph === "aim"){
-    drawBg(cfg().bgAim, aim.cx, aim.cy, 0.22);
+    drawBg(cfg().bgAim, aim.cx, aim.cy, 0.22, cfg().bgFocusY);
     drawGround(aim.cx, aim.cy, aim.R, 1, true);
     drawSafetyNet(aim.cx, aim.cy, aim.R, 0.9);
     drawNeighborTargets(aim.cx, aim.cy, aim.R, 0.15);
@@ -3664,21 +3941,21 @@ function drawScene(dt){
   }
 
   if(ph === "flight"){
-    // 第三視角跟箭：飛行時間依距離分級 0.45 / 0.8 / 1.4 秒，
+    // 第三視角跟箭：飛行時間依距離分級 0.45 / 0.8 / 1.8 秒（70m 小孩弓力），
     // 靶由小變大（70m 起始只有瞄準大小的 16%、長大六倍多；
     // 10m 起始 48%、一下就到），靶道線、距離牌、風旗、鄰靶
     // 依序掠過，箭弧線下墜幅度隨距離增加（arc）。
     var dur = flightDur(), fp = clamp(t/dur, 0, 1);
     var grow = Math.pow(cfg().flightStart, 1 - fp); // 指數長大，接近時加速放大
-    var tcx = lerp(W*0.66, aim.cx, Math.pow(fp, 0.8)), tcy = lerp(H*0.40, aim.cy, fp);
+    var tcx = lerp(W*0.66, aim.cx, Math.pow(fp, 0.8)), tcy = lerp(H*0.46, aim.cy, fp);
     var tR = aim.R * 1.02 * grow;
     // follow camera: background streams past, scale grows
     drawBg(lerp(1.10, cfg().bgAim + 0.15, fp),
            tcx - fp * W * 0.10 * (S.dist / 70) + Math.sin(S.time*9)*2,
-           tcy, lerp(0.06, 0.2, fp));
+           tcy, lerp(0.06, 0.2, fp), lerp(0.56, cfg().bgFocusY, fp));
     drawFlightLane(tcx, tcy, tR, fp);
     drawNeighborTargets(tcx, tcy, tR, lerp(0.45, 0.15, fp));
-    drawTarget(ctx, tcx, tcy, tR, { prevDots: true, number: 4, flag: true });
+    drawTarget(ctx, tcx, tcy, tR, { prevDots: true, excludeLastHole: true, number: 4, flag: true });
     // arrow, third-person follow: tip converges on the landing point,
     // arc height grows with distance (70m 明顯拋物線下墜、10m 近乎直線)
     var landX = tcx + S.flight.landing.x*tR, landY = tcy + S.flight.landing.y*tR;
@@ -3706,19 +3983,16 @@ function drawScene(dt){
     var zoom = ph === "impact" ? 1.02 + easeOut(clamp(t/0.5,0,1))*0.10 : 1.12 - easeInOut(clamp(t/1.1,0,1))*0.55;
     var icx = aim.cx, icy = aim.cy, iR = aim.R * zoom;
     if(ph === "catchup"){ icx = lerp(aim.cx, near.cx, easeInOut(clamp(t/1.1,0,1))); icy = lerp(aim.cy, near.cy, easeInOut(clamp(t/1.1,0,1))); iR = lerp(aim.R*1.12, near.R, easeInOut(clamp(t/1.1,0,1))); }
-    drawBg(ph === "impact" ? cfg().bgAim + 0.15 : lerp(cfg().bgAim + 0.15, 1.02, clamp(t/1.1,0,1)), icx, icy, 0.2);
+    var backP = ph === "impact" ? 0 : clamp(t/1.1,0,1);
+    drawBg(ph === "impact" ? cfg().bgAim + 0.15 : lerp(cfg().bgAim + 0.15, 1.02, backP),
+           ph === "impact" ? icx : lerp(aim.cx, W*0.62, backP),
+           ph === "impact" ? icy : lerp(aim.cy, H*0.52, backP),
+           0.2, lerp(cfg().bgFocusY, 0.52, backP));
     drawGround(icx, icy, iR, ph === "impact" ? 1 : 1 - clamp(t/1.1,0,1), ph === "impact");
     drawSafetyNet(icx, icy, iR, 0.8);
     drawNeighborTargets(icx, icy, iR, 0.18);
-    drawTarget(ctx, icx, icy, iR, { prevDots: false, number: 4, flag: true });
-    // previous dots except the newest
-    ctx.save();
-    S.landings.slice(0,-1).forEach(function(p){
-      if(Math.hypot(p.x,p.y) > 1.12) return;
-      ctx.beginPath(); ctx.arc(icx+p.x*iR, icy+p.y*iR, Math.max(2.5,iR*0.016), 0, Math.PI*2);
-      ctx.fillStyle = "rgba(70,45,25,.75)"; ctx.fill();
-    });
-    ctx.restore();
+    /* 箭不留、只留洞：含最新一箭的洞都在靶上（紅圈分人） */
+    drawTarget(ctx, icx, icy, iR, { prevDots: true, number: 4, flag: true });
     if(ph === "impact"){
       // wind trace: ghost aim point -> landing
       var gx = icx + S.flight.aimPt.x*iR, gy = icy + S.flight.aimPt.y*iR;
@@ -3733,9 +4007,20 @@ function drawScene(dt){
       ctx.strokeStyle = "rgba(20,99,94,.4)"; ctx.lineWidth = 2; ctx.stroke();
       ctx.restore();
     }
-    // stuck arrow with a little vibration
-    var vib = ph === "impact" ? Math.sin(t*40)*Math.exp(-t*4)*0.03 : 0;
-    drawArrow(icx + S.flight.landing.x*iR, icy + S.flight.landing.y*iR, -0.5 + vib, iR*0.62, 1);
+    /* 著靶瞬間箭短暫震動約 0.45 秒就消失，只留洞（不插滿靶）；
+       最新洞外圈輕輕脈動一下，讓學生看到落點 */
+    if(ph === "impact" && t < 0.45){
+      var vib = Math.sin(t*40)*Math.exp(-t*4)*0.03;
+      drawArrow(icx + S.flight.landing.x*iR, icy + S.flight.landing.y*iR,
+                -0.5 + vib, iR*0.62, 1 - t / 0.45 * 0.35);
+    } else if(ph === "impact"){
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(icx + S.flight.landing.x*iR, icy + S.flight.landing.y*iR,
+              iR * (0.045 + 0.02 * Math.sin(t * 6)), 0, Math.PI * 2);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(214,69,51,.75)"; ctx.stroke();
+      ctx.restore();
+    }
     if(ph === "catchup"){
       var p2 = easeInOut(clamp(t/1.1,0,1));
       drawArcher(W*0.045 - (1-p2)*W*0.2, H*1.015, H*0.94, p2, false, false);
@@ -3918,7 +4203,7 @@ function loop(ts){
     if(remain <= 0) shoot(true);
   }
   if(S.phase === "push" && S.phaseT > cfg().push) beginAim();
-  if(S.phase === "rest" && S.phaseT > 0.9){ S.phase = "push"; S.phaseT = cfg().push * 0.43; S.drawElapsed = 0; resetAim(); }
+  if(S.phase === "rest" && S.phaseT > 0.9){ S.phase = "push"; S.phaseT = cfg().push * 0.43; S.drawElapsed = 0; resetAim(); hideDialogue(); }
   if(S.phase === "flight" && S.phaseT > flightDur()){
     S.phase = "impact"; S.phaseT = 0;
     thud(0, 0.5 + itemEffects().thudBoost); /* 力量戒指著箭聲變大 */
@@ -3929,11 +4214,13 @@ function loop(ts){
     if(S.mode === "team" && S.team && S.team.cheerFireSet && S.flight.score >= 9)
       cheerCelebrate(); /* 屏息結束：中 10 分鑼鼓歡呼禮炮爆發 */
     if(S.mode === "team"){
+      /* 著靶後隊友就出來講話：依分數選台詞，會心一笑為主；
+         瞄準中一律收起（startDraw 已 hideDialogue） */
       if(S.flight.score >= 9) mateSay("good", 350);
-      else if(S.flight.score <= 4){
-        if(S.team.round === 2 && Math.random() < 0.5) oppSay("taunt", 350);
-        else mateSay("bad", 350);
-      }
+      else if(S.flight.score >= 7){ if(Math.random() < 0.8) mateSay("mid", 350); }
+      else if(S.flight.score >= 5){ if(Math.random() < 0.8) mateSay("bad", 350); }
+      else if(S.team.round === 2 && Math.random() < 0.45) oppSay("taunt", 350);
+      else mateSay("bad", 350);
     }
   }
   if(S.phase === "setbreak" && S.phaseT > 2.7 && S.team && S.team.pendingAction){
@@ -4063,52 +4350,63 @@ window.addEventListener("keydown", function(e){
 var TEAM_ANIMALS = {
   "青蛙":   { ch: "蛙", color: "#4d9e57", persona: "天真樂觀", star: 1, base: 75, vol: 0.95,
     img: "assets/mate-frog.webp", scale: 0.60, stone: 16,
-    lines: { good: ["哇！我跳起來了！","好準好準！"],
-             bad: ["呱……沒關係，下一箭！","我幫你把風吹走，呼——"],
+    lines: { good: ["哇！我跳起來了！","好準好準！","靶心說它剛剛被你嚇到了！"],
+             bad: ["呱……沒關係，下一箭！","我幫你把風吹走，呼——呼——吹反了嗎？","這一箭是去跟靶打招呼的，下一箭再認真！"],
              calm: ["風停了耶，好安靜！"], win: ["我們贏了！呱呱呱！"],
-             lose: ["下次再戰，我陪你！"], behind: ["慢慢跳，一局一局追回來！"] } },
+             lose: ["下次再戰，我陪你！"], behind: ["慢慢跳，一局一局追回來！","落後沒關係，我跳得比分數快！"] } },
   "山兔":   { ch: "兔", color: "#c96a9b", persona: "活潑跳躍", star: 2, base: 80, vol: 0.9,
     img: "assets/mate-rabbit.webp", scale: 0.76, stone: 10,
-    lines: { good: ["蹦！就是這樣！","耳朵都豎起來了，好箭！"],
-             bad: ["哎呀，下一箭蹦回來！","沒事沒事，我跳給你看！"],
+    lines: { good: ["蹦！就是這樣！","耳朵都豎起來了，好箭！","我跳了三下慶祝，算熱身！"],
+             bad: ["哎呀，下一箭蹦回來！","沒事沒事，我跳給你看，忘掉上一箭！","胡蘿蔔先放旁邊，我們專心下一箭！"],
              calm: ["風停了，衝呀！"], win: ["贏了贏了，跳起來！"],
-             lose: ["下次再來，我跑得快，先幫你探路！"], behind: ["追上去追上去！"] } },
+             lose: ["下次再來，我跑得快，先幫你探路！"], behind: ["追上去追上去！","我先跑去前面等你，記得跟上！"] } },
   "水鹿":   { ch: "鹿", color: "#2e6fb7", persona: "正向鼓勵", star: 3, base: 83, vol: 0.85,
     img: "assets/mate-deer.webp", scale: 1.0, stone: 0,
-    lines: { good: ["加油！你可以的！","這一箭很漂亮！","穩穩的，就是這樣！"],
-             bad: ["沒關係，下一箭討回來。","呼吸，慢慢來。"],
+    lines: { good: ["加油！你可以的！","這一箭很漂亮！","穩穩的，就是這樣！","山都點頭了，你有看到嗎？"],
+             bad: ["沒關係，下一箭討回來。","呼吸，慢慢來，我陪你。","這一箭先寄放在靶邊，下一箭一起算。"],
              calm: ["風停了，山嵐在幫我們！"], win: ["我們做到了！繼續晉級！"],
              lose: ["下次再戰，我們陪你。"], behind: ["一步一步來，決賽不遠了。"] } },
   "飛鼠":   { ch: "鼠", color: "#8a6d4b", persona: "雞婆碎念", star: 4, base: 85, vol: 1.05,
     img: "assets/mate-squirrel.webp", scale: 0.68, stone: 13,
-    lines: { good: ["有有有！我剛剛就說你可以！","看到沒，聽我的就對了！"],
-             bad: ["題目看清楚再答啦！","風往哪邊吹你有看到嗎？"],
+    lines: { good: ["有有有！我剛剛就說你可以！","看到沒，聽我的就對了！","我滑翔過去幫你確認了，真的是好箭！"],
+             bad: ["哎呀哎呀，沒關係，我碎念歸碎念還是挺你！","風剛剛偷偷換方向，我都看到了，下一箭我們一起盯它！","先喝口水——我幫你拿，拿不動，你自己拿。"],
              calm: ["風停了！就是現在，快射！"], win: ["我就說吧！我早就說了吧！"],
-             lose: ["哎呀哎呀，下次聽我的。"], behind: ["快快快，追分追分！"] } },
+             lose: ["哎呀哎呀，下次聽我的。"], behind: ["快快快，追分追分！","我碎念到對手都分心了，趁現在！"] } },
   "山豬":   { ch: "豬", color: "#6d5a8e", persona: "熱血搞笑", star: 5, base: 87, vol: 1.1,
     img: "assets/mate-boar.webp", scale: 0.92, stone: 0,
-    lines: { good: ["衝啊！把靶射穿！","哈哈哈！靶心在發抖！"],
-             bad: ["沒事！下一箭射穿它！","我剛剛閉著眼睛都比這準……開玩笑的啦！"],
+    lines: { good: ["衝啊！把靶射穿！","哈哈哈！靶心在發抖！","這一箭的氣勢，我的鬃毛都站起來了！"],
+             bad: ["沒事！下一箭射穿它！","這一箭是熱身的熱身，下一箭才是本體！","我剛剛在旁邊集氣，下一箭借你用！"],
              calm: ["沒風！全力衝刺！"], win: ["喔喔喔！今晚加菜！"],
-             lose: ["哼，下次再來！我還沒熱身完！"], behind: ["落後算什麼，衝就對了！"] } },
+             lose: ["哼，下次再來！我還沒熱身完！"], behind: ["落後算什麼，衝就對了！","我先衝，你跟上，靶心在前面！"] } },
   "百步蛇": { ch: "蛇", color: "#14635e", persona: "冷靜定心", star: 6, base: 89, vol: 0.55,
     img: "assets/mate-snake.webp", scale: 0.80, stone: 7,
-    lines: { good: ["好。保持。","如預期。"],
-             bad: ["呼吸。看靶心。","一箭而已。"],
+    lines: { good: ["好。保持。","如預期。","……我差點笑了。"],
+             bad: ["呼吸。看靶心。","一箭而已。","風在試探你。別理它。"],
              calm: ["風止。出手。"], win: ["很好。下一階。"],
              lose: ["記住這感覺。下次再來。"], behind: ["還沒結束。盯著靶心。"] } },
   "雲豹":   { ch: "豹", color: "#c97b2d", persona: "傲嬌垃圾話", star: 7, base: 92, vol: 0.6,
     img: "assets/mate-leopard.webp", scale: 0.95, stone: 0,
-    lines: { good: ["哼，這種程度我閉眼都中。……射得不錯啦。","還行，沒拖我後腿。"],
-             bad: ["你認真一點好嗎？……下一箭討回來。","嘖，我在旁邊看得很累。"],
+    lines: { good: ["哼，這種程度我閉眼都中。……射得不錯啦。","還行，沒拖我後腿。","別看我，我沒在笑。……好啦有一點。"],
+             bad: ["嘖，下一箭討回來，我陪你。","我在旁邊看得很累——累的是替你緊張。","這一箭不算，我說的。下一箭算數。"],
              calm: ["風停了，別浪費。"], win: ["贏了。……跟你一隊還不賴。"],
              lose: ["輸了就下次再戰，我陪你。"], behind: ["還沒結束，盯著靶心。"] } },
   "黑熊":   { ch: "熊", color: "#33383e", persona: "沉穩大哥", star: 8, base: 95, vol: 0.55,
     img: "assets/mate-bear.webp", scale: 1.12, stone: 0,
-    lines: { good: ["嗯，這箭有我的水準。","穩。繼續。"],
-             bad: ["沒事，比賽還沒結束。下一箭。","你認真一點好嗎？……我罩你。"],
+    lines: { good: ["嗯，這箭有我的水準。","穩。繼續。","蜂蜜先放著，這箭比蜂蜜甜。"],
+             bad: ["沒事，比賽還沒結束。下一箭。","我罩你，慢慢來。","熊掌拍拍，下一箭站穩了。"],
              calm: ["風停了。出手吧。"], win: ["贏了。決賽見。"],
              lose: ["下次再戰，我在前面開路。"], behind: ["別慌，跟著我。"] } }
+};
+/* 中段分數（7-8 分）台詞：好笑為主，不冷場也不浮誇 */
+var MID_LINES = {
+  "青蛙": ["不錯不錯，我呱一聲表示肯定！","差一點點，我的腿都伸直了！"],
+  "山兔": ["好！耳朵給你比個讚！","蹦蹦，節奏對了，下一箭更中間！"],
+  "水鹿": ["穩穩的，這一箭很好。","節奏對了，繼續保持。"],
+  "飛鼠": ["有有有，方向對了！再往中間靠一點點！","我滑翔看過了，下一箭有機會！"],
+  "山豬": ["喔！氣勢來了！","靶心在旁邊偷看你了，下一箭抓它！"],
+  "百步蛇": ["接近了。保持。","好。下一箭，中心。"],
+  "雲豹": ["還行。……下一箭別讓我失望。","哼，差一點。我都替你屏住呼吸了。"],
+  "黑熊": ["嗯，穩。下一箭往中心。","不錯，熊掌給你拍兩下。"]
 };
 var BEAR_LINES = {
   taunt: ["決賽不是這種程度能進來的。","你認真一點好嗎？","三隻黑熊守決賽，怕了嗎？"],
@@ -4277,7 +4575,7 @@ function itemEffects(){
   return fx;
 }
 
-/* ---- 對話演出：頭像 + 漫畫對話框，2 秒多消失；瞄準時全收 ---- */
+/* ---- 對話演出：動物大頭 + 漫畫對話框，約 2.6 秒自動消失、不擋答題；瞄準開始立即全收 ---- */
 var dlgTimer = null, dlgQueue = [];
 function say(name, text, delay){
   if(S.mode !== "team") return;
@@ -4286,7 +4584,9 @@ function say(name, text, delay){
   pumpDialogue();
 }
 function sayLine(name, cat, delay){
-  var pool = name === "黑熊" ? BEAR_LINES[cat] : (TEAM_ANIMALS[name] && TEAM_ANIMALS[name].lines[cat]);
+  var pool = cat === "mid" ? MID_LINES[name]
+    : name === "黑熊" && BEAR_LINES[cat] ? BEAR_LINES[cat]
+    : (TEAM_ANIMALS[name] && TEAM_ANIMALS[name].lines[cat]);
   if(!pool || !pool.length) return;
   say(name, pool[Math.floor(Math.random()*pool.length)], delay);
 }
@@ -4316,7 +4616,7 @@ function pumpDialogue(){
     d.classList.remove("show"); void d.offsetWidth; d.classList.add("show");
     dlgTimer = setTimeout(function(){
       dlgTimer = null; d.classList.remove("show"); pumpDialogue();
-    }, 2300);
+    }, 2600); /* 講完約 2-3 秒自動消失 */
   }, wait);
 }
 function hideDialogue(){
@@ -4643,6 +4943,7 @@ function showTeamMatchResult(won){
   clearProgress(); /* 已結算，不再詢問續玩 */
 }
 function finishTeamMatch(won){
+  markPlayed(); /* 打完一場團賽也算玩過一局 */
   var T = S.team;
   T.lastMatchWon = won;
   T.matchScores[T.round] = [T.pointsMe, T.pointsOpp];
@@ -5108,7 +5409,7 @@ function showFinalIntro(done){
   $("introMeName").textContent = S.playerName + "隊";
   $("introMeFigs").innerHTML =
     introFigHtml(TEAM_ANIMALS[T.mates[0]].img, T.mates[0], "", "side", "fly-left", 150 * scale, "headband") +
-    introFigHtml("assets/player-celebrate.webp", S.playerName, "隊長", "center", "fly-center", 500 * scale, "") +
+    introFigHtml(celebrateSrc[S.gender], S.playerName, "隊長", "center", "fly-center", 500 * scale, "") +
     introFigHtml(TEAM_ANIMALS[T.mates[1]].img, T.mates[1], "", "side", "fly-right", 320 * scale, "sash");
   $("introMeStats").innerHTML = introStatsHtml([
     { lab: "16 強", text: "種子輪空", note: "保八晉級" },
@@ -6167,7 +6468,7 @@ function renderMateGrid(){
     b.setAttribute("aria-label", "選" + name + "當隊友" + (count ? "（已選 " + count + " 隻）" : ""));
     b.innerHTML = '<span class="badge">出戰' + (count > 1 ? " ×" + count : "") + '</span>' +
       '<div class="head"><img src="' + a.img + '" alt="" loading="lazy" decoding="async" /></div>' +
-      '<div class="n">' + name + '</div><div class="p">' + a.persona + '</div>';
+      '<div class="n">' + name + '</div><div class="p hint-small">' + a.persona + '</div>';
     b.addEventListener("click", function(){
       /* 可帶兩隻相同的：點卡加入，滿 2 位時換掉最早選的 */
       if(S.selectedMates.length >= 2) S.selectedMates.shift();
@@ -6222,9 +6523,8 @@ function setMode(mode){
   $("soloHow").style.display = mode === "team" ? "none" : "";
   $("teamRules").style.display = mode === "team" ? "" : "none";
   document.querySelector("#menuOverlay .rules").style.display = mode === "team" ? "none" : "";
-  document.querySelector("#menuOverlay .lead").textContent = mode === "team"
-    ? "挑 2 位動物隊友組隊，八強單淘汰一路晉級：3v3 局數制、各射各的，隊友會在旁邊喊話，決賽有選手介紹，迎戰一路晉級的強隊。每箭先答英文題，連對 3 題全隊無風。"
-    : "你和 7 位選手各射各的靶，共 12 箭。每箭先答英文題：答對瞄準圈變小、答錯變大，但都射得到靶心；圈內越靠近中心，落點機率越高，貼邊是少數。計分板即時跳名次，聽得到旁邊選手的上靶聲。";
+  /* 選關頁文字清理：不再放長段說明，模式卡只留一行，
+     完整玩法在「玩法說明」收折區（教學也會講） */
   $("startBtn").textContent = mode === "team" ? "開 始 比 賽" : "開 始 比 賽";
   renderMateGrid();
 }
@@ -6235,6 +6535,12 @@ $("rulesToggle").addEventListener("click", function(){
   this.setAttribute("aria-expanded", open ? "true" : "false");
   this.textContent = open ? "玩法說明 ▾" : "玩法說明 ▸";
 });
+$("genderSeg").addEventListener("click", function(e){
+  var btn = e.target.closest("button"); if(!btn) return;
+  applyGender(btn.dataset.gender, true); /* 記住選擇，下次自動用上次的 */
+});
+applyGender(S.gender, false);
+applyPlayedHints();
 $("modeGrid").addEventListener("click", function(e){
   var card = e.target.closest(".mode-card"); if(!card) return;
   setMode(card.dataset.mode);
@@ -6481,7 +6787,7 @@ function mpMakeRng(seedVal){
 function mpRand(){
   MP.rngState = ((MP.rngState || MP.seed || 1) + 0x6D2B79F5) >>> 0;
   var t = Math.imul(MP.rngState ^ (MP.rngState >>> 15), 1 | MP.rngState);
-  t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+  t ^= t + Math.imul(t ^ (t >>> 7), 61 | MP.rngState);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 function mpAiScoresSeeded(def, count, calmBoost, seedTag){
@@ -6597,6 +6903,10 @@ function mpApplyArrowMsg(msg){
   if(isNaN(idx) || idx < 0 || idx >= arrowsTarget()) return;
   p.scores[idx] = msg.scoreLabel;
   p.dists[idx] = Number(msg.dist) || 1.2;
+  if(msg.landing && typeof msg.landing.x === "number" && typeof msg.landing.y === "number"){
+    p.holes = p.holes || [];
+    p.holes[idx] = { x: msg.landing.x, y: msg.landing.y };
+  }
   while(p.revealed < p.scores.length && p.scores[p.revealed] !== undefined){
     revealScore(p);
     thud(((p.lane || 0) - 3) / 3.5, 0.22);
@@ -6709,7 +7019,7 @@ function mpShowPvpResult(won){
   $("finalRank").textContent = (won ? "🏆 3v3 線上對戰勝利！" : "🎯 3v3 線上對戰結束") + "　局分 " + T.pointsMe + " : " + T.pointsOpp;
   $("finalStats").textContent = cfg().label + " · 你的箭總計 " + T.playerArrowTotal + " 分 · 答對 " + S.correctCount + " / " + T.totalQuestions + " 題";
   var html = "";
-  S.players.forEach(function(p, i){
+  S.players.forEach(function(p){
     var sideLabel = p.side === "opp" ? "🔵 藍隊" : "🔴 紅隊";
     html += '<tr class="' + (p.me ? "me" : "") + '"><td class="r">' + sideLabel + '</td><td>' + p.name +
       '</td><td class="s">' + p.total + ' 分</td></tr>';
@@ -6829,7 +7139,6 @@ function startMultiplayerMatch(cfg){
   S.selectedMates = [aiMates[0] || "黑熊", aiMates[1] || "雲豹"];
   startTeamTournament();
 }
-
 function bridgeApplyInit(payload){
   if(!payload || typeof payload !== "object") return;
   var first = !Bridge.inited;
@@ -6972,7 +7281,11 @@ window.__archery = {
   tutorialSeen: tutorialSeen, speakZh: speakZh,
   saveProgress: saveProgress, loadProgress: loadProgress,
   clearProgress: clearProgress, restoreProgress: restoreProgress,
-  progressKeys: { tutorial: TUTORIAL_SEEN_KEY, progress: PROGRESS_KEY }
+  progressKeys: { tutorial: TUTORIAL_SEEN_KEY, progress: PROGRESS_KEY,
+                  gender: GENDER_KEY, played: PLAYED_KEY },
+  applyGender: applyGender, sharedTargetHoles: sharedTargetHoles,
+  HOLE_COLORS: HOLE_COLORS, flightDur: flightDur, mateSay: mateSay,
+  hideDialogue: hideDialogue
 };
 </script>
 </body>
