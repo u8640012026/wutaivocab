@@ -180,6 +180,7 @@ function WordArena1v1Inner({
   const [finishReason, setFinishReason] = useState('ko'); // 'ko' | 'timeup' | 'forfeit' | 'void_forfeit'
   const [stunNow, setStunNow] = useState(Date.now());
   const [matchRoundKey, setMatchRoundKey] = useState(0);
+  const [bossFocused, setBossFocused] = useState(false);
 
   // Enforce unlock progress for P1 (1P/2P) and P2 (2P) in setup phase (skipped in balancedArena)
   useEffect(() => {
@@ -208,6 +209,8 @@ function WordArena1v1Inner({
     aiDurationMs: 3900,
     aiStartedAt: 0,
     aiAccuracyBonus: 0,
+    bossPressure: 0,
+    leftQuestionShownAt: 0,
   });
   const timersRef = useRef([]);
   const onlineRewardedRef = useRef(false);
@@ -291,7 +294,15 @@ function WordArena1v1Inner({
 
   const nextAiTargetTime = useCallback((fighter, options = {}) => {
     const aiCfg = fighter.ai || {};
-    let baseMs = balancedArena ? 2350 : (aiCfg.reactionMs ?? 3000);
+    let baseMs = aiCfg.reactionMs ?? 3000;
+    let minMs = aiCfg.minReactionMs ?? 900;
+    if (matchMode === '1p' && !isOnline && fighter.tier === 'hard') {
+      const pressure = Math.max(0, Math.min(1, matchRef.current.bossPressure || 0));
+      if (pressure > 0) {
+        baseMs = baseMs + (1500 - baseMs) * pressure;
+        minMs = minMs + (1350 - minMs) * pressure;
+      }
+    }
     const rightMaxHp = matchRef.current.right?.maxHp || fighter.maxHp || ARENA_MAX_HP;
     const rightHpRatio = (matchRef.current.right?.hp ?? rightMaxHp) / rightMaxHp;
 
@@ -309,12 +320,12 @@ function WordArena1v1Inner({
     }
 
     const jitter = 1 + (Math.random() * 2 - 1) * (aiCfg.jitterRatio ?? 0.16);
-    const dur = Math.max(aiCfg.minReactionMs ?? 900, Math.round(baseMs * jitter));
+    const dur = Math.max(Math.round(minMs), Math.round(baseMs * jitter));
     const now = performance.now();
     matchRef.current.aiStartedAt = now;
     matchRef.current.aiDurationMs = dur;
     matchRef.current.aiNextActionAt = now + dur;
-  }, []);
+  }, [isOnline, matchMode]);
 
   // ── Return to Setup (Reset Transient Visual & Match State) ──
   const returnToSetup = useCallback(
@@ -327,6 +338,9 @@ function WordArena1v1Inner({
       matchRef.current.phase = 'setup';
       matchRef.current.isPaused = false;
       matchRef.current.aiAccuracyBonus = 0;
+      matchRef.current.bossPressure = 0;
+      matchRef.current.leftQuestionShownAt = 0;
+      setBossFocused(false);
       timeUpLockedRef.current = false;
       setIsPaused(false);
       setUsedPauseInMatch(false);
@@ -373,6 +387,9 @@ function WordArena1v1Inner({
     matchRef.current.left = initLeft;
     matchRef.current.right = initRight;
     matchRef.current.aiAccuracyBonus = 0;
+    matchRef.current.bossPressure = 0;
+    matchRef.current.leftQuestionShownAt = 0;
+    setBossFocused(false);
     onlineRewardedRef.current = false;
     timeUpLockedRef.current = false;
     matchStartMsRef.current = Date.now();
@@ -402,8 +419,9 @@ function WordArena1v1Inner({
     scheduleTimeout(() => {
       setRoundBanner({ title: 'FIGHT!', subtitle: '' });
       soundEngine.powerUp();
+      matchRef.current.leftQuestionShownAt = performance.now();
       if (matchMode === '1p') {
-        nextAiTargetTime(rightFighter);
+        nextAiTargetTime(effectiveRightFighter);
         if (qLeft?.en) speakWord(qLeft.en);
       }
       scheduleTimeout(() => setRoundBanner(null), 700);
@@ -819,6 +837,29 @@ function WordArena1v1Inner({
       const nextQuestion = isHuman
         ? buildArenaQuestion(activePool, normalizedWords, questionMode, cur.question?.wordId)
         : cur.question;
+
+      if (isHuman && side === 'left' && matchMode === '1p' && !isOnline) {
+        const nowPerf = performance.now();
+        const prevShown = matchRef.current.leftQuestionShownAt || nowPerf;
+        const answerMs = Math.max(0, nowPerf - prevShown);
+        matchRef.current.leftQuestionShownAt = nowPerf;
+        if (rightFighter.tier === 'hard') {
+          let nextPressure = matchRef.current.bossPressure || 0;
+          if (isCorrect) {
+            if (answerMs < 1100) {
+              nextPressure = Math.min(1, nextPressure + 0.3);
+            } else if (answerMs < 1600) {
+              nextPressure = Math.min(1, nextPressure + 0.15);
+            } else if (answerMs > 2200) {
+              nextPressure = Math.max(0, nextPressure - 0.18);
+            }
+          } else {
+            nextPressure = Math.max(0, nextPressure - 0.18);
+          }
+          matchRef.current.bossPressure = nextPressure;
+          setBossFocused(nextPressure >= 0.5);
+        }
+      }
 
       if (isCorrect) {
         const newCombo = cur.combo + 1;
@@ -1350,7 +1391,13 @@ function WordArena1v1Inner({
 
       if (now >= matchRef.current.aiNextActionAt) {
         const aiCfg = rightFighter.ai || {};
-        const baseAcc = aiCfg.baseAccuracy ?? (1 - (aiCfg.errorRate ?? 0.32));
+        const rawBaseAcc = aiCfg.baseAccuracy ?? (1 - (aiCfg.errorRate ?? 0.32));
+        const pressure =
+          matchMode === '1p' && !isOnline && rightFighter.tier === 'hard'
+            ? Math.max(0, Math.min(1, matchRef.current.bossPressure || 0))
+            : 0;
+        const baseAcc =
+          pressure > 0 ? rawBaseAcc + (0.9 - rawBaseAcc) * pressure : rawBaseAcc;
         const maxAcc = aiCfg.maxAccuracy ?? 0.95;
         const rightMaxHp = matchRef.current.right?.maxHp || rightFighter.maxHp || ARENA_MAX_HP;
         const hpRatio = (matchRef.current.right?.hp ?? rightMaxHp) / rightMaxHp;
@@ -2213,6 +2260,11 @@ function WordArena1v1Inner({
             {fighter.special?.id === 'titan_stack' && (state.titanStacks || 0) > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-yellow-400/90 text-slate-950 text-[9px] font-black shrink-0">
                 {`⚡×${state.titanStacks}`}
+              </span>
+            )}
+            {!isLeft && matchMode === '1p' && !isOnline && bossFocused && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600/90 dark:bg-rose-500/90 text-white text-[9px] font-black shrink-0 animate-pulse">
+                {isZh ? '⚡ 認真' : '⚡ Focused'}
               </span>
             )}
           </div>

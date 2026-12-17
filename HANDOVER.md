@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-17（《城堡戰爭》2.0–2.5× 動態距離／敵箭回防鏡頭修正＋正式站複驗必修項目全數修復）  
+> **最後整理**：2026-12-17（《競技對戰館 / Word Arena》高階魔王「遇強則強」動態升壓 ＋ 對戰館 1P vs 電腦恢復階級強弱感）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,10 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-17 《競技對戰館 / Word Arena》高階魔王「遇強則強」動態升壓 ＋ 對戰館 1P vs 電腦恢復階級強弱感（`src/games/wordArena/WordArenaGame.jsx`）**：
+  - **高階魔王動態迎戰（`bossPressure` `0.0 → 1.0`）**：1P 模式對戰 `tier === 'hard'`（`leopard_god`、`bear_titan`）時，追蹤玩家單題作答耗時；連擊 `< 1.1s`（`+0.30`）或 `< 1.6s`（`+0.15`）即升壓，答對率由 `76% / 78%` 平滑拉向 `90%`、反應秒數由 `1.95s / 2.1s` 收緊至 `1.5s`（下限放寬至 `1350 ms` 確保含浮動平均為 `1.5s`），並於血條旁顯示雙語 `⚡ 認真` / `⚡ Focused` 標籤；若玩家放慢（`> 2.2s`）或答錯則 `-0.18` 緩慢退回。
+  - **單字館 vs 對戰館 1P 雙軌保留**：單字館 1P 討伐維持魔王大尺寸與強體質；對戰館 1P vs 電腦（`balancedArena`）玩家自選角色與電腦雙方維持 `pvp` 平衡血量／傷害，同時移除原本統一覆寫 `2350 ms` 的寫法並修正首回合抽選傳入 `effectiveRightFighter`，恢復水鹿簡單（`4.2s / 60%`）→ 雲豹、黑熊較難的階級體感。通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
 
 - **2026-12-17 《霧臺反曲弓射箭賽》決賽對手動態微調與線上補位黑熊級 AI 實作（`public/games/archery-ranking/index.html` / `BattleGame.jsx`）**：
   - **決賽對手動態微調**：於 `endTeamSet()` 累計八強＋四強玩家本人實際每箭總分與箭數；進入決賽時於 `decideFinalOpponent()` 計算 `playerAvg`，若高於該物種決賽基礎能力（`oppMean(animal, 2)`），即微調為 `Math.min(物種上限, playerAvg + 物種加成)`（蛙 `+0.05`～熊 `+0.19` 遞增、蛙上限 `9.25`～熊上限 `9.60`）；玩家平均低於對手則不調整，且所有微調數值全程隱藏不露出；同步支援 `restoreProgress()` 續玩還原。
