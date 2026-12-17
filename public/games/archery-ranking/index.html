@@ -7139,24 +7139,25 @@ function startMultiplayerMatch(cfg){
   S.selectedMates = [aiMates[0] || "黑熊", aiMates[1] || "雲豹"];
   startTeamTournament();
 }
+function bridgeApplyNickname(rawNick){
+  var nick = String(rawNick || "").trim().slice(0,8) || "雲豹小勇士";
+  $("nameInput").value = nick;
+  S.playerName = nick;
+  if(S.players.length && S.players[0].me){
+    S.players[0].name = nick;
+    var meCell = S.mbCells && S.mbCells[railKey(S.players[0])];
+    if(meCell){
+      meCell.title = nick + "（4 號靶）";
+      meCell.setAttribute("aria-label", "4 號靶 " + nick);
+    }
+    renderScoreboard();
+  }
+}
 function bridgeApplyInit(payload){
   if(!payload || typeof payload !== "object") return;
   var first = !Bridge.inited;
   Bridge.inited = true; Bridge.fallback = false;
-  if(payload.nickname){
-    var nick = String(payload.nickname).trim().slice(0,8) || "雲豹小勇士";
-    $("nameInput").value = nick;
-    S.playerName = nick;
-    if(S.players.length && S.players[0].me){
-      S.players[0].name = nick;
-      var meCell = S.mbCells && S.mbCells[railKey(S.players[0])];
-      if(meCell){
-        meCell.title = nick + "（4 號靶）";
-        meCell.setAttribute("aria-label", "4 號靶 " + nick);
-      }
-      renderScoreboard();
-    }
-  }
+  if(payload.nickname) bridgeApplyNickname(payload.nickname);
   if(typeof payload.isNight === "boolean") setNight(payload.isNight);
   if(payload.lang) bridgeApplyLang(payload.lang);
   var band = bridgeGradeBand(payload.gradeBand);
@@ -7221,6 +7222,9 @@ window.addEventListener("message", function(ev){
   var payload = msg.payload || {};
   switch(msg.type){
     case "WUTAI_INIT": bridgeApplyInit(payload); break;
+    case "WUTAI_NICKNAME_CHANGE":
+      if(payload.nickname && (Bridge.mode === "1p" || S.phase === "menu")) bridgeApplyNickname(payload.nickname);
+      break;
     case "WUTAI_QUESTIONS": /* 補題包；年級切換後的第一包 replace 佇列 */
       bridgeEnqueue(payload.questions || msg.questions, Bridge.pendingReplace); break;
     case "WUTAI_THEME_CHANGE":

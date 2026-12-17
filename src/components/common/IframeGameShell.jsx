@@ -13,6 +13,7 @@ export const IframeGameShell = ({
   gameId,
   src,
   title,
+  nickname = '',
   honorMode,
   honorBook,
   practiceOnly = false,
@@ -81,6 +82,12 @@ export const IframeGameShell = ({
   useEffect(() => {
     postToGame({ type: 'WUTAI_LANG_CHANGE', payload: { lang } });
   }, [lang]);
+
+  // Real-time nickname sync (covers late StudentContext hydration or profile updates)
+  useEffect(() => {
+    if (!initSentRef.current || !nickname) return;
+    postToGame({ type: 'WUTAI_NICKNAME_CHANGE', payload: { nickname } });
+  }, [nickname]);
 
   // Listen to Bridge v1.0 messages from iframe (registered once so READY is never missed)
   useEffect(() => {

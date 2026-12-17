@@ -126,9 +126,20 @@ export const BattleGame = ({
     onHideHeader?.(Boolean(localActiveGame || (view === 'playing' && isArcheryBattleMode(gameMode))));
     return () => onHideHeader?.(false);
   }, [localActiveGame, view, gameMode, onHideHeader]);
+  const { currentStudent, isLoggedIn, addCoins } = useStudent();
+  const isGuestBattleUser = !currentStudent || !currentStudent.student_id || currentStudent.student_id === 'guest' || currentStudent.student_id === '999999' || String(currentStudent.grade) === '99';
+  const siteStudentNick = String(currentStudent?.nickname || '').trim();
+  const siteIdentityName = siteStudentNick || (isZh ? '訪客' : 'Guest');
+  const siteIdentityKey = `${currentStudent?.student_id || 'anon'}:${siteStudentNick}`;
+
   const [showNicknameModal, setShowNicknameModal] = useState(false);
   const [selectedArena, setSelectedArena] = useState(FIXED_ARENAS[0]);
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem('wutai_player_name') || '');
+  const [playerName, setPlayerName] = useState(() => {
+    if (siteStudentNick) return siteStudentNick;
+    const saved = (localStorage.getItem('wutai_player_name') || '').trim();
+    return saved || (isZh ? '訪客' : 'Guest');
+  });
+  const syncedOwnerRef = useRef(null);
   const [isHost, setIsHost] = useState(false);
   const [players, setPlayers] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
@@ -147,15 +158,23 @@ export const BattleGame = ({
   const gameModeRef = useRef('meteor');
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const hasSelectedUnits = true;
-  const { currentStudent, isLoggedIn, addCoins } = useStudent();
-  const isGuestBattleUser = !currentStudent || !currentStudent.student_id || currentStudent.student_id === 'guest' || currentStudent.student_id === '999999' || String(currentStudent.grade) === '99';
 
   useEffect(() => {
-    if (!playerName && currentStudent?.name) {
-      setPlayerName(currentStudent.name);
-      localStorage.setItem('wutai_player_name', currentStudent.name);
+    const storedName = (localStorage.getItem('wutai_player_name') || '').trim();
+    const storedOwner = localStorage.getItem('wutai_player_name_owner') || '';
+    const identityChanged = syncedOwnerRef.current !== null && syncedOwnerRef.current !== siteIdentityKey;
+    const shouldSyncFromSite =
+      identityChanged ||
+      !storedName ||
+      (storedOwner && storedOwner !== siteIdentityKey) ||
+      (!storedOwner && Boolean(siteStudentNick));
+    if (shouldSyncFromSite) {
+      setPlayerName(siteIdentityName);
+      localStorage.setItem('wutai_player_name', siteIdentityName);
+      localStorage.setItem('wutai_player_name_owner', siteIdentityKey);
     }
-  }, [playerName, currentStudent?.name]);
+    syncedOwnerRef.current = siteIdentityKey;
+  }, [siteIdentityKey, siteIdentityName, siteStudentNick]);
   const [showCodex, setShowCodex] = useState(false);
   const [isScopeModalOpen, setIsScopeModalOpen] = useState(false);
   const [modalBookId, setModalBookId] = useState('1');
@@ -2090,7 +2109,9 @@ export const BattleGame = ({
                 </button>
               </div>
               <p className="text-xs text-slate-400 mb-3">
-                {currentStudent?.name ? '已自動帶入登入姓名，也可自由修改對戰暱稱：' : '請輸入你的對戰暱稱（例：501小明）：'}
+                {siteStudentNick
+                  ? (isZh ? `已自動帶入全站暱稱「${siteStudentNick}」，如需微調可直接修改：` : `Synced site nickname "${siteStudentNick}". Edit if needed:`)
+                  : (isZh ? '訪客預設自動帶入「訪客」，也可自由修改對戰暱稱：' : 'Default guest name "Guest" is pre-filled. Edit if needed:')}
               </p>
               <input
                 type="text"
@@ -2098,7 +2119,10 @@ export const BattleGame = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setPlayerName(val);
-                  if (val.trim()) localStorage.setItem('wutai_player_name', val.trim());
+                  if (val.trim()) {
+                    localStorage.setItem('wutai_player_name', val.trim());
+                    localStorage.setItem('wutai_player_name_owner', siteIdentityKey);
+                  }
                 }}
                 maxLength={14}
                 placeholder="輸入戰鬥暱稱"
@@ -2150,7 +2174,7 @@ export const BattleGame = ({
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-amber-400/50 text-amber-200 text-xs font-black transition cursor-pointer"
               >
                 <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-                <span>{playerName?.trim() || '設定暱稱'}</span>
+                <span>{playerName?.trim() || siteIdentityName}</span>
               </button>
 
               {hubMode === 'multiplayer' && (
@@ -2359,8 +2383,15 @@ export const BattleGame = ({
                 <input
                   type="text"
                   value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value)}
-                  placeholder="輸入戰鬥暱稱 (例: 501小明)"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPlayerName(val);
+                    if (val.trim()) {
+                      localStorage.setItem('wutai_player_name', val.trim());
+                      localStorage.setItem('wutai_player_name_owner', siteIdentityKey);
+                    }
+                  }}
+                  placeholder={isZh ? '輸入戰鬥暱稱 (已自動帶入全站身分)' : 'Battle nickname (auto-synced)'}
                   className="w-full py-2 px-3 rounded-xl border border-purple-400/50 bg-slate-900/90 text-center font-black text-xs sm:text-sm text-white placeholder-purple-300/40 outline-none focus:border-pink-500 pr-14 shadow-inner"
                 />
                 {playerName && (
@@ -2368,12 +2399,13 @@ export const BattleGame = ({
                     type="button"
                     onClick={() => {
                       localStorage.removeItem('wutai_player_name');
+                      localStorage.removeItem('wutai_player_name_owner');
                       setPlayerName('');
                     }}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg text-[10px] font-black bg-purple-900/80 hover:bg-purple-800 text-purple-200 border border-purple-400/40 cursor-pointer"
-                    title="切換其他同學"
+                    title={isZh ? '切換其他同學' : 'Switch player'}
                   >
-                    換人
+                    {isZh ? '換人' : 'Switch'}
                   </button>
                 )}
               </div>

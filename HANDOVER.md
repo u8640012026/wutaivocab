@@ -121,6 +121,10 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-17 全站暱稱同步與連線房免重填修正（`ArcheryRankingGame` / `BattleGame` / `IframeGameShell`）**：
+  - 修正 `ArcheryRankingGame.jsx` 阻擋 `999999` 訪客暱稱問題（改為有登入身分暱稱即直接帶入如 `[訪客] 大武山歌者`，僅未登入/空白時退回「雲豹小勇士」），並於 `IframeGameShell.jsx` 與 `public/games/archery-ranking/index.html` 新增 `WUTAI_NICKNAME_CHANGE` 即時同步防止非同步載入時間差。
+  - 修正 `BattleGame.jsx` 誤讀不存在欄位 `currentStudent?.name` 之歷史 Bug，改為自動追蹤 `currentStudent?.nickname`（學生帶外層全站暱稱、未登入訪客預設帶入「訪客」並於切換帳號時同步更新），無須進連線房再重複輸入暱稱。
+
 - **2026-12-17 《霧臺反曲弓射箭賽》`archery-ranking-bridge-package3` 美術／物理／對話升級整合 + 連線三色靶洞啟用**：
   - 匯入 `archer-girl.webp`、`player-celebrate-girl.webp` 魯凱服飾馬尾女生版射手，選關頁支援男／女切換並存於 `wutai-archery-ranking:gender:v1`（站立射箭、決賽 intro、奪冠團照同步切換）。
   - 遠端靶列以支架腳錨定草地陰影（不漂浮／不雙排）、瞄準靶後改為樹線草地、70 公尺飛行時長調整為 `1.8s`；靶面改留淡淡小洞，並將連線館 `MP` 遠端真人 `landing` 座標接進 `sharedTargetHoles()` 與 `ownHoles()`，三人共用靶位即時顯示紅／綠／藍三色靶洞（`HOLE_COLORS`）。

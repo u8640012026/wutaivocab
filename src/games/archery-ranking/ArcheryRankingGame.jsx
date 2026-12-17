@@ -33,11 +33,9 @@ export const ArcheryRankingGame = ({
     if (playerNameOverride && String(playerNameOverride).trim()) {
       return String(playerNameOverride).trim().slice(0, 8);
     }
-    const sid = String(currentStudent?.student_id || '');
-    if (!sid || sid === '999999') return '雲豹小勇士';
     const raw = String(currentStudent?.nickname || '').trim();
     return raw ? raw.slice(0, 8) : '雲豹小勇士';
-  }, [playerNameOverride, currentStudent?.student_id, currentStudent?.nickname]);
+  }, [playerNameOverride, currentStudent?.nickname]);
 
   const honorBook = scope.isAlphabetMode
     ? 'abc'
@@ -108,6 +106,7 @@ export const ArcheryRankingGame = ({
       gameId="archery-ranking"
       src="/games/archery-ranking/index.html"
       title="霧臺反曲弓射箭賽 Wutai Archery Ranking"
+      nickname={playerNickname}
       honorMode={honorMode}
       honorBook={honorBook}
       practiceOnly={practiceOnly}
