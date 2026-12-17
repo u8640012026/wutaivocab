@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import {
-  Wrench,
   X,
   Plus,
   Minus,
@@ -30,6 +29,9 @@ import {
   PinOff,
   Undo2,
   Trash2,
+  Ellipsis,
+  Users,
+  PanelsTopLeft,
 } from 'lucide-react';
 import { soundEngine, speakEnglish } from '../../services/audio';
 import { LiveClassroomPanel } from './LiveClassroomPanel';
@@ -119,20 +121,15 @@ const formatSeconds = (totalSec) => {
 export function ClassroomDock({ lang = 'zh' }) {
   const isZh = lang !== 'en';
   const [isOpen, setIsOpen] = useState(false);
-  const [activeTool, setActiveTool] = useState('teams'); // 'teams' | 'timer' | 'dice' | 'annotate' | 'live'
+  const [activeTool, setActiveTool] = useState('teams');
+  const isMoreActive = activeTool === 'dice' || activeTool === 'annotate';
 
-  // ── 0. 雙懸浮獨立拖曳位置（課堂工具列預設右下角安全距離；小組記分板預設右上角，永不重疊）──
-  const drawerWidth = typeof window !== 'undefined' && window.innerWidth >= 640 ? 384 : 320;
+  const drawerWidth = typeof window === 'undefined'
+    ? 384
+    : Math.min(window.innerWidth >= 640 ? 384 : 320, window.innerWidth - 16);
   const drawerMaxHeight = typeof window !== 'undefined' ? Math.min(520, Math.round(window.innerHeight * 0.72)) : 520;
 
-  const [dockPos, setDockPos] = useState(() => {
-    if (typeof window === 'undefined') return { x: 860, y: 620 };
-    return clampViewportPos(window.innerWidth - 136, window.innerHeight - 64, 116, 40);
-  });
-  const [drawerPos, setDrawerPos] = useState(() => {
-    if (typeof window === 'undefined') return { x: 680, y: 140 };
-    return clampViewportPos(window.innerWidth - 404, Math.max(64, window.innerHeight - 540), 384, 480);
-  });
+  const [drawerPos, setDrawerPos] = useState({ x: 0, y: 0 });
   const [miniPos, setMiniPos] = useState(() => {
     if (typeof window === 'undefined') return { x: 760, y: 64 };
     return clampViewportPos(window.innerWidth - 260, 64, 240, 44);
@@ -143,8 +140,7 @@ export function ClassroomDock({ lang = 'zh' }) {
   });
 
   const drawerRef = useRef(null);
-  const dockDragRef = useRef(null);
-  const dockMovedRef = useRef(false);
+  const triggerRef = useRef(null);
   const drawerDragRef = useRef(null);
   const miniDragRef = useRef(null);
   const miniMovedRef = useRef(false);
@@ -153,7 +149,6 @@ export function ClassroomDock({ lang = 'zh' }) {
   useEffect(() => {
     const onResize = () => {
       const h = drawerRef.current?.offsetHeight || 460;
-      setDockPos((p) => clampViewportPos(p.x, p.y, 116, 40));
       setDrawerPos((p) => clampViewportPos(p.x, p.y, drawerWidth, h));
       setMiniPos((p) => clampViewportPos(p.x, p.y, 240, 44));
       setSfxPos((p) => clampViewportPos(p.x, p.y, 220, 48));
@@ -162,49 +157,33 @@ export function ClassroomDock({ lang = 'zh' }) {
     return () => window.removeEventListener('resize', onResize);
   }, [drawerWidth]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest?.('[role="dialog"]')) return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen]);
+
   const openDrawer = useCallback(
     (targetTab) => {
       if (targetTab) setActiveTool(targetTab);
+      const trigger = triggerRef.current?.getBoundingClientRect();
       setDrawerPos(
         clampViewportPos(
-          dockPos.x - drawerWidth + 116,
-          dockPos.y - drawerMaxHeight + 40,
+          (trigger?.right ?? window.innerWidth - 12) - drawerWidth,
+          (trigger?.bottom ?? 48) + 8,
           drawerWidth,
           drawerMaxHeight
         )
       );
       setIsOpen(true);
     },
-    [dockPos.x, dockPos.y, drawerWidth, drawerMaxHeight]
+    [drawerWidth, drawerMaxHeight]
   );
-
-  const startDockDrag = useCallback((e, width, height) => {
-    if (e.button !== undefined && e.button !== 0) return;
-    if (e.target.closest('[data-no-drag="true"]')) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    dockMovedRef.current = false;
-    dockDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: dockPos.x,
-      originY: dockPos.y,
-      width,
-      height,
-    };
-  }, [dockPos]);
-
-  const moveDockDrag = useCallback((e) => {
-    const drag = dockDragRef.current;
-    if (!drag) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (Math.hypot(dx, dy) > 5) dockMovedRef.current = true;
-    setDockPos(clampViewportPos(drag.originX + dx, drag.originY + dy, drag.width, drag.height));
-  }, []);
-
-  const endDockDrag = useCallback(() => {
-    dockDragRef.current = null;
-  }, []);
 
   const startDrawerDrag = useCallback(
     (e) => {
@@ -673,35 +652,23 @@ export function ClassroomDock({ lang = 'zh' }) {
         </div>
       )}
 
-      {/* 可拖曳懸浮課堂工具膠囊按鈕 */}
-      {!isOpen && (
-        <button
-          type="button"
-          data-testid="classroom-dock-toggle"
-          onPointerDown={(e) => startDockDrag(e, 116, 40)}
-          onPointerMove={moveDockDrag}
-          onPointerUp={endDockDrag}
-          onPointerCancel={endDockDrag}
-          onClick={() => {
-            if (dockMovedRef.current) {
-              dockMovedRef.current = false;
-              return;
-            }
-            openDrawer();
-          }}
-          style={{ left: dockPos.x, top: dockPos.y }}
-          title={isZh ? '拖曳擺放，或點擊展開霧臺課堂工具列' : 'Drag or open Classroom Dock'}
-          className="fixed z-40 px-2.5 py-2 rounded-2xl bg-indigo-600/90 hover:bg-indigo-500 text-white shadow-xl border border-white/25 backdrop-blur-md flex items-center gap-1.5 text-xs font-black cursor-grab active:cursor-grabbing touch-none select-none transition-colors"
-        >
-          <GripVertical className="w-3.5 h-3.5 opacity-75" />
-          <Wrench className="w-4 h-4" />
-          <span className="hidden sm:inline">{isZh ? '課堂工具' : 'Tools'}</span>
-        </button>
-      )}
+      <button
+        ref={triggerRef}
+        type="button"
+        data-testid="classroom-dock-toggle"
+        aria-controls="teaching-classroom-tools"
+        aria-expanded={isOpen}
+        onClick={() => isOpen ? setIsOpen(false) : openDrawer()}
+        className="flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+      >
+        <PanelsTopLeft aria-hidden="true" className="size-4" strokeWidth={1.65} />
+        <span>{isZh ? '課堂工具' : 'Classroom'}</span>
+      </button>
 
       {/* 半透明毛玻璃可全屏自由拖曳懸浮抽屜面板（保持掛載以保留連線室房號與學生名單） */}
       <aside
         ref={drawerRef}
+        id="teaching-classroom-tools"
         data-testid="classroom-dock-drawer"
         style={{ left: drawerPos.x, top: drawerPos.y, width: drawerWidth, maxHeight: drawerMaxHeight }}
         className={
@@ -717,43 +684,43 @@ export function ClassroomDock({ lang = 'zh' }) {
             onPointerMove={moveDrawerDrag}
             onPointerUp={endDrawerDrag}
             onPointerCancel={endDrawerDrag}
-            className="px-4 py-2.5 bg-gradient-to-r from-indigo-600/90 to-purple-600/90 backdrop-blur-md text-white flex items-center justify-between shrink-0 cursor-grab active:cursor-grabbing touch-none select-none"
+            className="px-4 py-2.5 border-b border-indigo-100 bg-gradient-to-r from-slate-50 to-indigo-50 text-slate-800 dark:border-slate-700 dark:from-slate-900 dark:to-indigo-950 dark:text-slate-100 flex items-center justify-between shrink-0 cursor-grab active:cursor-grabbing touch-none select-none"
           >
             <div className="flex items-center gap-2 font-black text-sm">
-              <GripHorizontal className="w-4 h-4 text-white/75" />
-              <Wrench className="w-4 h-4 text-amber-200" />
-              <span>{isZh ? '霧臺課堂萬用工具列' : 'Classroom Toolkit'}</span>
+              <GripHorizontal className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <span>{isZh ? '課堂工具' : 'Classroom tools'}</span>
             </div>
             <button
               type="button"
               data-no-drag="true"
               data-testid="classroom-dock-close"
               onClick={() => setIsOpen(false)}
-              className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-slate-700 cursor-pointer"
               aria-label={isZh ? '收起工具列' : 'Close Dock'}
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* 五大工具分頁 */}
           <div className="grid grid-cols-5 gap-1 p-1.5 bg-slate-100/70 dark:bg-slate-800/70 border-b border-white/40 dark:border-slate-700/60 shrink-0 text-[11px] font-black">
             {[
               { id: 'teams', labelZh: '計分', labelEn: 'Teams', Icon: Trophy },
               { id: 'timer', labelZh: '計時', labelEn: 'Timer', Icon: Timer },
-              { id: 'dice', labelZh: '骰子', labelEn: 'Dice', Icon: Dices },
-              { id: 'annotate', labelZh: '畫筆', labelEn: 'Pen', Icon: PenTool },
-              { id: 'live', labelZh: '連線', labelEn: 'Live', Icon: Radio },
+              { id: 'draw', labelZh: '抽學生', labelEn: 'Pick', Icon: Users },
+              { id: 'live', labelZh: 'QR 連線', labelEn: 'QR Live', Icon: Radio },
+              { id: 'more', labelZh: '更多', labelEn: 'More', Icon: Ellipsis },
             ].map((t) => {
               const TabIcon = t.Icon;
+              const selected = t.id === 'more' ? isMoreActive : activeTool === t.id;
               return (
                 <button
                   key={t.id}
                   type="button"
                   data-testid={`dock-tab-${t.id}`}
-                  onClick={() => setActiveTool(t.id)}
-                  className={`py-1.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1 ${
-                    activeTool === t.id
+                  onClick={() => setActiveTool(t.id === 'more' ? 'dice' : t.id)}
+                  aria-pressed={selected}
+                  className={`min-h-9 py-1.5 rounded-xl cursor-pointer transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 ${
+                    selected
                       ? 'bg-white/95 dark:bg-slate-700/95 text-indigo-600 dark:text-indigo-300 shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-white/40 dark:hover:bg-slate-700/40'
                   }`}
@@ -764,6 +731,31 @@ export function ClassroomDock({ lang = 'zh' }) {
               );
             })}
           </div>
+
+          {isMoreActive && (
+            <div className="flex shrink-0 gap-1.5 border-b border-slate-200 px-3 py-1.5 dark:border-slate-700">
+              {[
+                { id: 'dice', zh: '骰子', en: 'Dice', Icon: Dices },
+                { id: 'annotate', zh: '畫筆與音效', en: 'Pen & sound', Icon: PenTool },
+              ].map(({ id, zh, en, Icon }) => (
+                <button
+                  type="button"
+                  key={id}
+                  data-testid={`dock-tab-${id}`}
+                  aria-pressed={activeTool === id}
+                  onClick={() => setActiveTool(id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+                    activeTool === id
+                      ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="size-3.5" />
+                  {isZh ? zh : en}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* 工具內容捲動區 */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
@@ -1185,8 +1177,8 @@ export function ClassroomDock({ lang = 'zh' }) {
             )}
 
             {/* ── 5. QR Code 課堂即時連線室（常駐掛載避免切換分頁時換房清空） ── */}
-            <div className={activeTool === 'live' ? '' : 'hidden'}>
-              <LiveClassroomPanel lang={lang} />
+            <div className={activeTool === 'live' || activeTool === 'draw' ? '' : 'hidden'}>
+              <LiveClassroomPanel lang={lang} drawOnly={activeTool === 'draw'} />
             </div>
           </div>
         </aside>

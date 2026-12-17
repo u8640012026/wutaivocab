@@ -7,14 +7,19 @@ import {
   Sparkles,
   Send,
   RefreshCw,
+  Shuffle,
+  Speech,
+  CaseSensitive,
+  MessageSquare,
+  Drama,
 } from 'lucide-react';
 import { speakEnglish, soundEngine } from '../../services/audio';
 
 const CHALLENGES = [
-  { id: 'read', zh: '大聲朗讀 2 遍', en: 'Read aloud twice', emoji: '🗣️' },
-  { id: 'spell', zh: '拚出英文單字', en: 'Spell the word', emoji: '🔤' },
-  { id: 'sentence', zh: '用本單元句型造句', en: 'Make a sentence', emoji: '💬' },
-  { id: 'act', zh: '比手畫腳讓同學猜', en: 'Act it out!', emoji: '🎭' },
+  { id: 'read', zh: '大聲朗讀 2 遍', en: 'Read aloud twice', Icon: Speech },
+  { id: 'spell', zh: '拼出英文單字', en: 'Spell the word', Icon: CaseSensitive },
+  { id: 'sentence', zh: '用本單元句型造句', en: 'Make a sentence', Icon: MessageSquare },
+  { id: 'act', zh: '比手畫腳讓同學猜', en: 'Act it out!', Icon: Drama },
 ];
 
 export function UnitSpinnerTool({
@@ -130,19 +135,14 @@ export function UnitSpinnerTool({
         <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-800/60 bg-white/90 dark:bg-slate-900/90 p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xl">🎯</span>
+              <Shuffle aria-hidden="true" className="size-5 text-teal-700 dark:text-teal-300" />
               <h2 className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 truncate">
-                {isZh ? '單元單字句型抽籤機' : 'Unit Vocab & Sentence Spinner'}
+                {isZh ? '單字與句型轉盤' : 'Word & Sentence Spinner'}
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 shrink-0">
                 {unitLabel}
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {isZh
-                ? `已自動載入本單元 ${vocabPool.length} 個單字與 ${sentencePool.length} 個句型，公開開放全體師生使用。`
-                : `Auto-loaded ${vocabPool.length} words & ${sentencePool.length} sentences for this unit. Open to everyone.`}
-            </p>
           </div>
 
           <button
@@ -177,7 +177,7 @@ export function UnitSpinnerTool({
               {/* Slot 1: Vocabulary */}
               <div className="rounded-2xl border-2 border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between shadow-sm min-h-[140px]">
                 <div className="flex items-center justify-between text-[11px] font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-                  <span>{isZh ? '目標單字 Word' : 'Target Word'}</span>
+                  <span>{isZh ? '單字' : 'Word'}</span>
                   {pickedVocab?.en && (
                     <button
                       type="button"
@@ -191,7 +191,7 @@ export function UnitSpinnerTool({
                 </div>
                 <div className="my-2 text-center">
                   <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight break-words">
-                    {hideAnswer && !revealed ? '❓❓❓' : (pickedVocab?.en || '—')}
+                    {hideAnswer && !revealed ? '?' : (pickedVocab?.en || '—')}
                   </div>
                   <div className="text-sm font-bold text-slate-500 dark:text-slate-400 mt-1">
                     {pickedVocab?.zh || ''}
@@ -214,7 +214,7 @@ export function UnitSpinnerTool({
               {/* Slot 2: Sentence */}
               <div className="rounded-2xl border-2 border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between shadow-sm min-h-[140px]">
                 <div className="flex items-center justify-between text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                  <span>{isZh ? '單元句型 Sentence' : 'Sentence Pattern'}</span>
+                  <span>{isZh ? '句型' : 'Sentence'}</span>
                   {pickedSentence?.en && (
                     <button
                       type="button"
@@ -250,10 +250,10 @@ export function UnitSpinnerTool({
               {/* Slot 3: Classroom Challenge */}
               <div className="rounded-2xl border-2 border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between shadow-sm min-h-[140px]">
                 <div className="text-[11px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-                  {isZh ? '課堂任務 Challenge' : 'Class Challenge'}
+                  {isZh ? '課堂任務' : 'Class challenge'}
                 </div>
                 <div className="my-2 text-center">
-                  <div className="text-3xl mb-1">{pickedChallenge.emoji}</div>
+                  <pickedChallenge.Icon aria-hidden="true" className="mx-auto mb-2 size-7 text-amber-700 dark:text-amber-300" strokeWidth={1.6} />
                   <div className="text-base font-black text-slate-800 dark:text-slate-100">
                     {isZh ? pickedChallenge.zh : pickedChallenge.en}
                   </div>
@@ -271,7 +271,7 @@ export function UnitSpinnerTool({
                 className="px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-black text-sm sm:text-base shadow-lg shadow-indigo-500/25 flex items-center gap-2 active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
               >
                 {isSpinning ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Dices className="w-5 h-5" />}
-                <span>{isSpinning ? (isZh ? '抽籤中...' : 'Spinning...') : (isZh ? '隨機抽籤 SPIN!' : 'SPIN!')}</span>
+                <span>{isSpinning ? (isZh ? '抽題中…' : 'Spinning…') : (isZh ? '隨機抽題' : 'Draw a prompt')}</span>
               </button>
 
               {onSendToBoard && pickedVocab?.en && (
@@ -306,7 +306,7 @@ export function UnitSpinnerTool({
                       onClick={() => h.vocab?.en && speakEnglish(h.vocab.en)}
                       className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
                     >
-                      <span>{h.challenge.emoji}</span>
+                      <h.challenge.Icon aria-hidden="true" className="size-3.5" />
                       <span>{h.vocab?.en}</span>
                     </button>
                   ))}

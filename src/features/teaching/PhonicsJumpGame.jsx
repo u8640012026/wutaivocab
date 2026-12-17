@@ -13,6 +13,8 @@ import {
   Music,
   Zap,
   ArrowLeftRight,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { speakEnglish, stopSpeech, soundEngine } from '../../services/audio';
 import { INITIAL_CARDS } from '../phonics/data/phonicsData';
@@ -185,6 +187,7 @@ export function PhonicsJumpGame({
   selectedUnit = '0',
   lang = 'zh',
   standalone = false,
+  embeddedStage = false,
 }) {
   const isZh = lang !== 'en';
 
@@ -520,23 +523,23 @@ export function PhonicsJumpGame({
   const isStageOpen = phase === 'countdown' || phase === 'playing' || phase === 'paused' || phase === 'finished';
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 bg-gradient-to-b from-slate-50 to-amber-50/40 dark:from-slate-950 dark:to-slate-900">
+    <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 bg-gradient-to-b from-slate-50 to-sky-50/50 dark:from-slate-950 dark:to-slate-900">
       {/* ── Teacher Setup Panel ── */}
-      <div className="max-w-3xl mx-auto space-y-4">
-        <div className="rounded-2xl border-2 border-amber-300/80 dark:border-amber-700/60 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm">
+      <div className={isStageOpen ? 'hidden' : 'max-w-3xl mx-auto space-y-4'}>
+        <div className="rounded-2xl border border-sky-200/80 bg-white p-4 shadow-sm dark:border-sky-900/80 dark:bg-slate-900 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-rose-500 text-white flex items-center justify-center shadow-md text-xl">
-                🦘
+              <div className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-sky-50 to-sky-100 text-sky-800 dark:from-sky-950 dark:to-sky-900/70 dark:text-sky-200">
+                <ArrowLeftRight aria-hidden="true" className="size-5" strokeWidth={1.65} />
               </div>
               <div>
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                  {isZh ? 'Phonics Jump! 聽音節拍左右跳' : 'Phonics Jump! Beat TPR Game'}
+                  {isZh ? '聽音左右跳' : 'Phonics Jump'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isZh
-                    ? '學生排隊對齊螢幕中線，跟著鼓點聽音左右跳，跳錯可一鍵暫停淘汰！'
-                    : 'Students line up on the center line, listen on the beat, and jump left or right!'}
+                    ? '站在中線，聽音後跟著節拍往左或往右跳。'
+                    : 'Start at the centre line, listen, and jump left or right on beat.'}
                 </p>
               </div>
             </div>
@@ -586,7 +589,9 @@ export function PhonicsJumpGame({
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
                     }`}
                   >
-                    {s.label} {isLeft ? '⬅️' : isRight ? '➡️' : ''}
+                    {s.label}
+                    {isLeft && <ArrowLeft aria-hidden="true" className="inline size-3" />}
+                    {isRight && <ArrowRight aria-hidden="true" className="inline size-3" />}
                   </button>
                 );
               })}
@@ -604,7 +609,7 @@ export function PhonicsJumpGame({
                   <optgroup key={groupName} label={groupName}>
                     {items.map((s) => (
                       <option key={s.id} value={s.id}>
-                        ⬅️ {s.label} ({s.words.slice(0, 3).join(', ')})
+                        {s.label} ({s.words.slice(0, 3).join(', ')})
                       </option>
                     ))}
                   </optgroup>
@@ -634,7 +639,7 @@ export function PhonicsJumpGame({
                   <optgroup key={groupName} label={groupName}>
                     {items.map((s) => (
                       <option key={s.id} value={s.id}>
-                        ➡️ {s.label} ({s.words.slice(0, 3).join(', ')})
+                        {s.label} ({s.words.slice(0, 3).join(', ')})
                       </option>
                     ))}
                   </optgroup>
@@ -651,7 +656,7 @@ export function PhonicsJumpGame({
                 title={isZh ? '點擊試聽發音' : 'Tap to hear phoneme'}
               >
                 <div className="text-[10px] font-bold text-sky-600 dark:text-sky-400 flex items-center justify-center gap-1">
-                  <span>{isZh ? '⬅️ 往左跳' : '⬅️ JUMP LEFT'}</span>
+                  <span>{isZh ? '往左跳' : 'Jump left'}</span>
                   <Volume2 className="w-3 h-3" />
                 </div>
                 <div className="text-2xl font-black text-sky-700 dark:text-sky-200">{activePair.leftLabel}</div>
@@ -666,7 +671,7 @@ export function PhonicsJumpGame({
                 title={isZh ? '點擊試聽發音' : 'Tap to hear phoneme'}
               >
                 <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-1">
-                  <span>{isZh ? '往右跳 ➡️' : 'JUMP RIGHT ➡️'}</span>
+                  <span>{isZh ? '往右跳' : 'Jump right'}</span>
                   <Volume2 className="w-3 h-3" />
                 </div>
                 <div className="text-2xl font-black text-rose-700 dark:text-rose-200">{activePair.rightLabel}</div>
@@ -819,14 +824,14 @@ export function PhonicsJumpGame({
             className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white font-black text-base sm:text-lg shadow-lg shadow-orange-500/30 flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
           >
             <Play className="w-5 h-5 fill-current" />
-            <span>{isZh ? 'START! 進入全螢幕跳躍舞台' : 'START! Full-Screen Stage'}</span>
+            <span>{isZh ? '開始跳躍挑戰' : 'Start the challenge'}</span>
           </button>
         </div>
       </div>
 
       {/* ── Full-Screen Distraction-Free Stage ── */}
       {isStageOpen && (
-        <div className="fixed inset-0 z-[120] bg-slate-950 text-white flex flex-col select-none overflow-hidden">
+        <div className={`${embeddedStage ? 'absolute z-30' : 'fixed z-[120]'} inset-0 bg-slate-950 text-white flex flex-col select-none overflow-hidden`}>
           {/* Minimal Top Bar */}
           <div className="shrink-0 px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 bg-slate-900/80 border-b border-white/10 z-20">
             <div className="flex items-center gap-2">
@@ -852,10 +857,10 @@ export function PhonicsJumpGame({
                     : 'bg-white/10 text-slate-300'
                 }`}
               >
-                {beatPhase === 'listen' && (isZh ? '👂 聽音預備' : '👂 LISTEN')}
-                {beatPhase === 'cue' && '⚡ JUMP!'}
-                {beatPhase === 'reveal' && (isZh ? '✅ 對答案' : '✅ ANSWER')}
-                {beatPhase === 'reset' && (isZh ? '🔄 回中線' : '🔄 CENTER')}
+                {beatPhase === 'listen' && (isZh ? '聽音預備' : 'Listen')}
+                {beatPhase === 'cue' && (isZh ? '跳！' : 'Jump!')}
+                {beatPhase === 'reveal' && (isZh ? '對答案' : 'Answer')}
+                {beatPhase === 'reset' && (isZh ? '回中線' : 'Back to centre')}
               </span>
               <div className="hidden xs:flex items-center gap-1">
                 {Array.from({ length: jumpCount }).map((_, idx) => (
@@ -897,7 +902,8 @@ export function PhonicsJumpGame({
                 type="button"
                 onClick={handleExitStage}
                 className="p-2 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white cursor-pointer"
-                title={isZh ? '結束' : 'Exit'}
+                aria-label={isZh ? '結束這一輪' : 'End this round'}
+                title={isZh ? '結束這一輪' : 'End this round'}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -943,7 +949,8 @@ export function PhonicsJumpGame({
                 )}
               </button>
               <span className="mt-4 text-xs sm:text-sm font-bold text-sky-300/70 flex items-center gap-1">
-                <span>{isZh ? '⬅️ 往左跳' : '⬅️ LEFT'}</span>
+                <ArrowLeft aria-hidden="true" className="size-4" />
+                <span>{isZh ? '往左跳' : 'Left'}</span>
                 <Volume2 className="w-3.5 h-3.5 opacity-70" />
               </span>
             </div>
@@ -976,7 +983,8 @@ export function PhonicsJumpGame({
                 )}
               </button>
               <span className="mt-4 text-xs sm:text-sm font-bold text-rose-300/70 flex items-center gap-1">
-                <span>{isZh ? '往右跳 ➡️' : 'RIGHT ➡️'}</span>
+                <span>{isZh ? '往右跳' : 'Right'}</span>
+                <ArrowRight aria-hidden="true" className="size-4" />
                 <Volume2 className="w-3.5 h-3.5 opacity-70" />
               </span>
             </div>
@@ -1009,7 +1017,7 @@ export function PhonicsJumpGame({
                       : 'bg-rose-500/25 border border-rose-400 text-rose-200'
                   }`}
                 >
-                  <span>{item.side === 'left' ? '⬅️' : '➡️'}</span>
+                  {item.side === 'left' ? <ArrowLeft aria-hidden="true" className="size-4" /> : <ArrowRight aria-hidden="true" className="size-4" />}
                   <span>{item.label}</span>
                   {showWordOnReveal && <span className="text-xs opacity-80">({item.word})</span>}
                 </div>
@@ -1033,7 +1041,7 @@ export function PhonicsJumpGame({
           {phase === 'paused' && (
             <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-md flex flex-col items-center justify-center p-6 z-30">
               <div className="max-w-sm w-full rounded-3xl bg-slate-900 border-2 border-amber-400/60 p-6 text-center space-y-4 shadow-2xl">
-                <div className="text-4xl">⏸️</div>
+                <Pause aria-hidden="true" className="mx-auto size-9 text-sky-200" />
                 <h3 className="text-xl font-black text-white">
                   {isZh ? '遊戲暫停中' : 'Game Paused'}
                 </h3>
@@ -1097,7 +1105,7 @@ export function PhonicsJumpGame({
               <div className="max-w-sm w-full rounded-3xl bg-slate-900 border-2 border-emerald-400/70 p-6 text-center space-y-4 shadow-2xl">
                 <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto" />
                 <h3 className="text-2xl font-black text-white">
-                  {isZh ? '本回合挑戰完成！🎉' : 'Round Complete! 🎉'}
+                  {isZh ? '本回合完成' : 'Round complete'}
                 </h3>
                 <p className="text-sm text-slate-300">
                   {isZh

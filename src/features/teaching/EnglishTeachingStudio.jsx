@@ -16,7 +16,7 @@ import {
   Puzzle,
   PenTool,
   Type,
-  Wrench,
+  LayoutGrid,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -42,7 +42,7 @@ const MAIN_TABS = [
   { id: 'vocab', Icon: Layers, labelZh: '單字', labelEn: 'Vocab' },
   { id: 'sentence', Icon: Puzzle, labelZh: '句型', labelEn: 'Sentences' },
   { id: 'board', Icon: PenTool, labelZh: '板書', labelEn: 'Board' },
-  { id: 'tools', Icon: Wrench, labelZh: '教具', labelEn: 'Tools' },
+  { id: 'tools', Icon: LayoutGrid, labelZh: '活動', labelEn: 'Activities' },
 ];
 
 const readInitialStudioState = () => {
@@ -94,6 +94,7 @@ export function EnglishTeachingStudio({
   const [selectedUnit, setSelectedUnit] = useState(initialState.selectedUnit);
   const [incomingBoardText, setIncomingBoardText] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isActivityExpanded, setIsActivityExpanded] = useState(false);
 
   const [isScopeMenuOpen, setIsScopeMenuOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -213,6 +214,7 @@ export function EnglishTeachingStudio({
   const handleSendToBoard = useCallback((text) => {
     if (!text) return;
     setIncomingBoardText(text);
+    setIsActivityExpanded(false);
     setActiveTab('board');
   }, []);
 
@@ -261,20 +263,17 @@ export function EnglishTeachingStudio({
       ro?.disconnect();
       window.removeEventListener('resize', updateOffset);
     };
-  }, [selectedBook, selectedUnit, uiLang]);
+  }, [selectedBook, selectedUnit, uiLang, isActivityExpanded]);
 
   return (
     <div
       ref={rootRef}
       className="h-[100dvh] w-full flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors"
     >
-      {/* ════════════════════════════════════════════════════════════════ */}
-      {/* 單一常駐主頂欄：桌面左錨([首頁][館名][冊課▾])＋緊鄰[4大模組]對齊下方子列；手機極簡[🏠][冊課▾][4模][⚙️] */}
-      {/* ════════════════════════════════════════════════════════════════ */}
-      <header className="h-13 px-2 sm:px-4 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 shadow-xs z-40">
-        <div className="flex items-center gap-1.5 md:gap-3 min-w-0 flex-1">
+      <header className={isActivityExpanded ? 'hidden' : 'min-h-12 px-2 py-1.5 sm:px-4 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shrink-0 z-40 sm:flex-nowrap'}>
+        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3">
           {/* 左側錨點：回首頁 + 館名（手機隱藏）+ 冊課選擇膠囊 */}
-          <div ref={leftAnchorRef} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div ref={leftAnchorRef} className="order-1 flex items-center gap-1.5 shrink-0 sm:order-none sm:gap-2">
             <button
               type="button"
               onClick={onBackToPortal}
@@ -285,8 +284,8 @@ export function EnglishTeachingStudio({
               <span className="hidden lg:inline">{uiLang === 'zh' ? '首頁' : 'Home'}</span>
             </button>
 
-            <div className="hidden md:flex items-center gap-1.5">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-purple-600 via-indigo-600 to-fuchsia-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <div className="hidden lg:flex items-center gap-1.5">
+              <div className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 flex items-center justify-center shrink-0">
                 <GraduationCap className="w-4 h-4" />
               </div>
               <h1 className="font-heading font-black text-sm lg:text-base text-slate-800 dark:text-slate-100 whitespace-nowrap">
@@ -318,7 +317,7 @@ export function EnglishTeachingStudio({
             {isScopeMenuOpen && (
               <div
                 data-testid="curriculum-scope-popover"
-                className="absolute left-0 top-full mt-2 w-[310px] sm:w-[400px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 z-50"
+                className="absolute left-0 top-full mt-2 w-[310px] max-w-[calc(100vw-3.5rem)] sm:w-[400px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 z-50"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-black text-slate-500 dark:text-slate-400 flex items-center gap-1">
@@ -400,7 +399,7 @@ export function EnglishTeachingStudio({
           {/* 4 大主分頁切換（緊鄰冊課錨點右側，與第二排子模組垂直對齊） */}
           <nav
             aria-label="Teaching Studio Tabs"
-            className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 sm:p-1 rounded-xl border border-slate-200 dark:border-slate-700 overflow-x-auto scrollbar-none"
+            className="order-3 flex w-full items-center overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-0.5 [scrollbar-width:none] dark:border-slate-700 dark:bg-slate-800 sm:order-none sm:w-auto sm:p-1 [&::-webkit-scrollbar]:hidden"
           >
             {MAIN_TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -410,7 +409,8 @@ export function EnglishTeachingStudio({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-2 sm:px-3.5 py-1 rounded-lg text-xs sm:text-sm font-black transition-all flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-h-8 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold transition-colors sm:min-h-0 sm:flex-none sm:px-3.5 sm:text-sm ${
                     active
                       ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -424,8 +424,8 @@ export function EnglishTeachingStudio({
           </nav>
         </div>
 
-        {/* 右側：全螢幕（手機隱藏）+ 介面顯示設定 */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1 sm:order-none sm:ml-0">
+          <ClassroomDock lang={uiLang} />
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -546,12 +546,12 @@ export function EnglishTeachingStudio({
             unitSentences={unitSentences}
             lang={uiLang}
             onSendToBoard={handleSendToBoard}
+            isExpanded={isActivityExpanded}
+            onExpandedChange={setIsActivityExpanded}
           />
         )}
       </main>
 
-      {/* 右側霧臺課堂萬用工具列（神獸計分板、計時器、3D 骰子、螢幕畫筆、QR 即時連線室） */}
-      <ClassroomDock lang={uiLang} />
     </div>
   );
 }

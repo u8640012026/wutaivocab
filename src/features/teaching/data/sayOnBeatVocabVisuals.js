@@ -1,3 +1,6 @@
+import { resolveWordVisual } from './teachingWordVisuals.js';
+export { resolveWordVisual } from './teachingWordVisuals.js';
+
 /**
  * Say The Word On Beat — 節拍時間軸、4 階段隨機排列引擎與國小課本單字圖示庫
  *
@@ -94,8 +97,8 @@ function pickRandom(arr) {
 
 /**
  * 依據老師選定的單字列表，隨機生成 4 輪 × 8 格的題目配置
- * @param {Array<{en: string, zh: string, emoji?: string}>} selectedWords
- * @param {Array<{en: string, zh: string, emoji?: string}>} fallbackPool
+ * @param {Array<{en: string, zh: string}>} selectedWords
+ * @param {Array<{en: string, zh: string}>} fallbackPool
  * @returns {Array<{round: number, patternName: string, cards: Array}>}
  */
 export function generateFourRoundSchedule(selectedWords = [], fallbackPool = []) {
@@ -142,124 +145,4 @@ export function generateFourRoundSchedule(selectedWords = [], fallbackPool = [])
   }
 
   return rounds;
-}
-
-/**
- * 國小 Here We Go 1–8 冊高頻單字 Emoji 圖示對照表
- */
-const WORD_EMOJI_MAP = {
-  // 數字
-  one: '1️⃣', two: '2️⃣', three: '3️⃣', four: '4️⃣', five: '5️⃣',
-  six: '6️⃣', seven: '7️⃣', eight: '8️⃣', nine: '9️⃣', ten: '🔟',
-  eleven: '1️⃣1️⃣', twelve: '1️⃣2️⃣', thirteen: '1️⃣3️⃣', fourteen: '1️⃣4️⃣', fifteen: '1️⃣5️⃣',
-  twenty: '2️⃣0️⃣', thirty: '3️⃣0️⃣', forty: '4️⃣0️⃣', fifty: '5️⃣0️⃣', hundred: '💯',
-  // 動物
-  ant: '🐜', bear: '🐻', bee: '🐝', bird: '🐦', bug: '🐛',
-  butterfly: '🦋', cat: '🐱', chicken: '🐔', cow: '🐄', crab: '🦀',
-  deer: '🦌', dog: '🐶', dolphin: '🐬', duck: '🦆', elephant: '🐘',
-  fish: '🐟', fox: '🦊', frog: '🐸', giraffe: '🦒', goat: '🐐',
-  hippo: '🦛', horse: '🐴', kangaroo: '🦘', koala: '🐨', lion: '🦁',
-  monkey: '🐵', mouse: '🐭', octopus: '🐙', owl: '🦉', panda: '🐼',
-  penguin: '🐧', pig: '🐷', rabbit: '🐰', rat: '🐀', rooster: '🐓',
-  shark: '🦈', sheep: '🐑', snake: '🐍', spider: '🕷️', tiger: '🐯',
-  turtle: '🐢', whale: '🐋', wolf: '🐺', zebra: '🦓',
-  // 食物與飲料
-  apple: '🍎', banana: '🍌', bread: '🍞', burger: '🍔', cake: '🍰',
-  candy: '🍬', carrot: '🥕', cheese: '🧀', chocolate: '🍫', coffee: '☕',
-  cookie: '🍪', corn: '🌽', donut: '🍩', egg: '🥚', fries: '🍟',
-  grape: '🍇', grapes: '🍇', hamburger: '🍔', honey: '🍯', hotdog: '🌭',
-  'ice cream': '🍨', jam: '🍯', juice: '🧃', lemon: '🍋', mango: '🥭',
-  meat: '🥩', milk: '🥛', noodle: '🍜', noodles: '🍜', nut: '🥜',
-  orange: '🍊', peach: '🍑', pear: '🍐', pie: '🥧', pineapple: '🍍',
-  pizza: '🍕', popcorn: '🍿', rice: '🍚', salad: '🥗', sandwich: '🥪',
-  soda: '🥤', soup: '🥣', steak: '🥩', strawberry: '🍓', sushi: '🍣',
-  tea: '🍵', tomato: '🍅', water: '💧', watermelon: '🍉',
-  // 顏色
-  black: '⬛', blue: '🔵', brown: '🟤', green: '🟢', gray: '🩶',
-  pink: '🩷', purple: '🟣', red: '🔴', white: '⬜', yellow: '🟡',
-  // 物品與文具
-  bag: '👜', ball: '⚽', balloon: '🎈', bed: '🛏️', bell: '🔔',
-  bike: '🚲', boat: '⛵', book: '📖', box: '📦', bus: '🚌',
-  camera: '📷', candle: '🕯️', car: '🚗', chair: '🪑', clock: '🕐',
-  computer: '💻', cup: '🥤', desk: '🪑', doll: '🪆', door: '🚪',
-  eraser: '🧽', fan: '🪭', flower: '🌸', gift: '🎁', glasses: '👓',
-  guitar: '🎸', hat: '🎩', house: '🏠', igloo: '🧊', key: '🔑',
-  kite: '🪁', lamp: '💡', map: '🗺️', marker: '🖍️', money: '💵',
-  mop: '🧹', pen: '🖊️', pencil: '✏️', phone: '📱', piano: '🎹',
-  plane: '✈️', robot: '🤖', ruler: '📏', ship: '🚢', shoe: '👟',
-  shoes: '👟', skirt: '👗', socks: '🧦', sofa: '🛋️', star: '⭐',
-  sun: '☀️', table: '🪑', tent: '⛺', train: '🚂', tree: '🌳',
-  umbrella: '☂️', van: '🚐', watch: '⌚', window: '🪟', yo: '🪀',
-  'yo-yo': '🪀',
-  // 人物、家庭與職業
-  baby: '👶', boy: '👦', brother: '👦', cook: '👨‍🍳', dad: '👨',
-  doctor: '🩺', driver: '🚕', farmer: '👨‍🌾', father: '👨', friend: '🤝',
-  girl: '👧', grandpa: '👴', grandma: '👵', king: '🤴', mom: '👩',
-  mother: '👩', nurse: '👩‍⚕️', police: '👮', 'police officer': '👮',
-  queen: '👑', singer: '🎤', sister: '👧', student: '🎒', teacher: '👩‍🏫',
-  // 身體部位
-  arm: '💪', ear: '👂', ears: '👂', eye: '👀', eyes: '👀',
-  face: '😊', foot: '🦶', feet: '🦶', hair: '💇', hand: '✋',
-  hands: '🙌', head: '🗣️', leg: '🦵', mouth: '👄', nose: '👃',
-  tooth: '🦷', teeth: '🦷',
-  // 地點與建築
-  bank: '🏦', beach: '🏖️', bookstore: '📚', cinema: '🎬', classroom: '🏫',
-  farm: '🌾', hospital: '🏥', kitchen: '🍳', library: '🏛️', market: '🛒',
-  mountain: '⛰️', museum: '🏛️', park: '🏞️', pool: '🏊', restaurant: '🍽️',
-  school: '🏫', shop: '🏪', station: '🚉', store: '🏪', supermarket: '🛒',
-  zoo: '🦁',
-  // 天氣、季節與自然
-  cloud: '☁️', cloudy: '☁️', cold: '🥶', cool: '😎', hot: '🥵',
-  moon: '🌙', rain: '🌧️', rainbow: '🌈', rainy: '🌧️', snow: '❄️',
-  snowy: '❄️', spring: '🌸', summer: '☀️', sunny: '☀️', warm: '🌤️',
-  wind: '💨', windy: '💨', winter: '⛄',
-  // 動作與情緒
-  angry: '😠', brush: '🪥', clean: '🧹', cry: '😭', dance: '💃',
-  draw: '🎨', drink: '🥤', eat: '🍽️', fly: '🦅', happy: '😄',
-  hungry: '😋', jump: '🦘', laugh: '😂', listen: '🎧', look: '👀',
-  play: '🎮', read: '📖', run: '🏃', sad: '😢', sing: '🎤',
-  sleep: '😴', smile: '😊', swim: '🏊', thirsty: '🥤', tired: '🥱',
-  walk: '🚶', wash: '🧼', write: '✍️',
-  // 節慶與其他
-  birthday: '🎂', christmas: '🎄', halloween: '🎃', ghost: '👻',
-  bat: '🦇', witch: '🧙‍♀️', pumpkin: '🎃', mooncake: '🥮',
-  heart: '❤️', music: '🎵', time: '⏰',
-};
-
-/**
- * 依單字解析最適合的視覺呈現：
- * 1. 優先使用指定 emoji / 內建 Emoji 對照表
- * 2. 若無直覺 Emoji（例如抽象詞彙），回傳 fallbackZh 供卡片顯示超大中文提示
- */
-export function resolveWordVisual(word) {
-  if (!word) return { type: 'text', emoji: '✨', fallbackZh: '' };
-  if (word.emoji) return { type: 'emoji', emoji: word.emoji, fallbackZh: word.zh || '' };
-
-  const cleanEn = String(word.en || '')
-    .toLowerCase()
-    .replace(/[!?.]+$/g, '')
-    .trim();
-
-  if (WORD_EMOJI_MAP[cleanEn]) {
-    return { type: 'emoji', emoji: WORD_EMOJI_MAP[cleanEn], fallbackZh: word.zh || '' };
-  }
-
-  // 嘗試去掉複數 s / es
-  const singular = cleanEn.endsWith('s') ? cleanEn.slice(0, -1) : '';
-  if (singular && WORD_EMOJI_MAP[singular]) {
-    return { type: 'emoji', emoji: WORD_EMOJI_MAP[singular], fallbackZh: word.zh || '' };
-  }
-
-  // 嘗試片語最後一個字
-  const parts = cleanEn.split(/\s+/);
-  const lastWord = parts[parts.length - 1];
-  if (lastWord && WORD_EMOJI_MAP[lastWord]) {
-    return { type: 'emoji', emoji: WORD_EMOJI_MAP[lastWord], fallbackZh: word.zh || '' };
-  }
-
-  return {
-    type: 'zh-card',
-    emoji: null,
-    fallbackZh: word.zh || word.en || '?',
-  };
 }

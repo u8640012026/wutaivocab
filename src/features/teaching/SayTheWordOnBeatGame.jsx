@@ -15,6 +15,9 @@ import {
   ChevronDown,
   ChevronUp,
   Upload,
+  Drum,
+  Headphones,
+  CircleCheck,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { speakEnglish, stopSpeech } from '../../services/audio';
@@ -229,6 +232,7 @@ export function SayTheWordOnBeatGame({
   const [skipSilence, setSkipSilence] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [showWordPicker, setShowWordPicker] = useState(false);
+  const [showAudioSettings, setShowAudioSettings] = useState(false);
   const [isReadingPreview, setIsReadingPreview] = useState(false);
   const [useLocalOriginal, setUseLocalOriginal] = useState(() => {
     try {
@@ -398,6 +402,7 @@ export function SayTheWordOnBeatGame({
     async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      e.target.value = '';
       try {
         stopAudioSource();
         setPlayState('idle');
@@ -420,7 +425,7 @@ export function SayTheWordOnBeatGame({
 
   const computeBeatFromTrackSec = useCallback(
     (trackSec) => {
-      const firstBeat = activeTiming.firstBeatSec + beatShiftSec;
+      const firstBeat = activeTiming.firstBeatSec + (useLocalOriginal ? beatShiftSec : 0);
       const floatBeat = (trackSec - firstBeat) / activeTiming.beatIntervalSec;
       if (floatBeat < 0) {
         return {
@@ -475,7 +480,7 @@ export function SayTheWordOnBeatGame({
         activeCell: sayIdx,
       };
     },
-    [activeTiming, beatShiftSec]
+    [activeTiming, beatShiftSec, useLocalOriginal]
   );
 
   const startLoopFromOffset = useCallback(
@@ -705,15 +710,15 @@ export function SayTheWordOnBeatGame({
             </button>
           )}
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xl sm:text-2xl">🥁</span>
+            <Drum aria-hidden="true" className="size-5 shrink-0 text-violet-700 dark:text-violet-300 sm:size-6" strokeWidth={1.65} />
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-black tracking-tight truncate">
-                {uiLang === 'zh' ? 'Say The Word On Beat 節拍唸單字' : 'Say The Word On Beat'}
+                {uiLang === 'zh' ? '節拍唸單字' : 'Say the Word on Beat'}
               </h1>
               <p className="hidden sm:block text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                 {uiLang === 'zh'
-                  ? `Book ${activeBook} · ${currentUnitMeta?.titleZh || `Unit ${activeUnit}`} · Space 暫停 / R 重來`
-                  : `Book ${activeBook} · Unit ${activeUnit} · Space Pause / R Reset`}
+                  ? currentUnitMeta?.titleZh || `第 ${activeBook} 冊 · Unit ${activeUnit}`
+                  : `Book ${activeBook} · Unit ${activeUnit}`}
               </p>
             </div>
           </div>
@@ -780,7 +785,29 @@ export function SayTheWordOnBeatGame({
 
           <button
             type="button"
-            onClick={() => setShowWordPicker((v) => !v)}
+            aria-expanded={showAudioSettings}
+            onClick={() => {
+              setShowAudioSettings((open) => !open);
+              setShowWordPicker(false);
+            }}
+            className={`flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+              showAudioSettings
+                ? 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Music aria-hidden="true" className="size-4" strokeWidth={1.65} />
+            <span>{uiLang === 'zh' ? (useLocalOriginal ? '本機音樂' : '音樂') : (useLocalOriginal ? 'Local music' : 'Music')}</span>
+            <ChevronDown aria-hidden="true" className={`size-3 transition-transform ${showAudioSettings ? 'rotate-180' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={showWordPicker}
+            onClick={() => {
+              setShowWordPicker((v) => !v);
+              setShowAudioSettings(false);
+            }}
             className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 border transition-colors cursor-pointer ${
               showWordPicker
                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
@@ -788,7 +815,7 @@ export function SayTheWordOnBeatGame({
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
+            <span>
               {uiLang === 'zh' ? `選字 (${selectedWords.length})` : `Words (${selectedWords.length})`}
             </span>
             {showWordPicker ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -805,10 +832,8 @@ export function SayTheWordOnBeatGame({
         </div>
       </div>
 
-      {/* 可收合：單字勾選與速度設定面板 */}
-      {showWordPicker && (
-        <div className="shrink-0 px-3 sm:px-6 py-3 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {showAudioSettings && (
+        <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-3 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-extrabold text-slate-500 dark:text-slate-400">
                 {uiLang === 'zh' ? '速度:' : 'Speed:'}
@@ -820,7 +845,7 @@ export function SayTheWordOnBeatGame({
                   onClick={() => setPlaybackRate(sp.value)}
                   className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                     playbackRate === sp.value
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                   }`}
                 >
@@ -838,7 +863,7 @@ export function SayTheWordOnBeatGame({
                 <span>{uiLang === 'zh' ? '跳過前奏空白' : 'Skip Intro Silence'}</span>
               </label>
 
-              <label className="ml-2 inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 cursor-pointer select-none">
+              <label className="ml-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={useLocalOriginal}
@@ -846,12 +871,11 @@ export function SayTheWordOnBeatGame({
                     const checked = e.target.checked;
                     stopAudioSource();
                     setPlayState('idle');
-                    if (!checked) setCustomAudioName('');
                     setUseLocalOriginal(checked);
                   }}
                   className="rounded accent-amber-500"
                 />
-                <span>{uiLang === 'zh' ? '使用本機原音樂 (183 BPM)' : 'Use Local Original Beat'}</span>
+                <span>{uiLang === 'zh' ? '使用本機音樂' : 'Use local music'}</span>
               </label>
 
               <input
@@ -864,7 +888,7 @@ export function SayTheWordOnBeatGame({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 flex items-center gap-1 cursor-pointer"
+                className="flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200 dark:hover:bg-violet-900"
                 title={uiLang === 'zh' ? '從電腦選取本地 MP3 音檔（不上傳伺服器）' : 'Pick local MP3 file (in-browser only)'}
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -873,7 +897,7 @@ export function SayTheWordOnBeatGame({
 
               {useLocalOriginal && customAudioName && (
                 <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[180px]" title={customAudioName}>
-                  ✓ {customAudioName}
+                  {customAudioName}
                 </span>
               )}
 
@@ -898,7 +922,11 @@ export function SayTheWordOnBeatGame({
                 </div>
               )}
             </div>
-
+        </div>
+      )}
+      {showWordPicker && (
+        <div className="shrink-0 px-3 sm:px-6 py-3 bg-white/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -945,7 +973,7 @@ export function SayTheWordOnBeatGame({
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 opacity-70'
                   }`}
                 >
-                  {vis.emoji && <span>{vis.emoji}</span>}
+                  {vis.image && <img src={vis.image} alt="" className="size-5 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />}
                   <span>{w.en}</span>
                   <span className="text-[10px] opacity-80">{w.zh}</span>
                   {active && <Check className="w-3 h-3" />}
@@ -975,12 +1003,12 @@ export function SayTheWordOnBeatGame({
 
             {beatState.phase === 'reveal' && (
               <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-sky-500/15 text-sky-700 dark:text-sky-300 animate-pulse">
-                {uiLang === 'zh' ? '🥁 看圖記位置 (Reveal)' : '🥁 Watch & Remember!'}
+                {uiLang === 'zh' ? '看圖記位置' : 'Watch and remember'}
               </span>
             )}
             {beatState.phase === 'say' && (
               <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-amber-500/20 text-amber-700 dark:text-amber-300 animate-pulse">
-                {uiLang === 'zh' ? '👏 卡拍唸出來！(Say It!)' : '👏 Say It On Beat!'}
+                {uiLang === 'zh' ? '跟著節拍唸' : 'Say it on beat'}
               </span>
             )}
             {currentRoundData.patternLabel && (
@@ -1024,7 +1052,9 @@ export function SayTheWordOnBeatGame({
           {(beatState.phase === 'leadin' || beatState.phase === 'intro') && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center rounded-3xl bg-slate-900/90 dark:bg-slate-950/92 backdrop-blur-md text-white p-6 text-center shadow-2xl border border-indigo-500/30">
               <div className="text-5xl sm:text-7xl mb-4 animate-bounce">
-                {beatState.phase === 'leadin' ? '🎧' : beatState.introBeat < 4 ? '🥁' : '🔥'}
+                {beatState.phase === 'leadin'
+                  ? <Headphones aria-hidden="true" className="mx-auto size-14 text-indigo-500 dark:text-indigo-300" strokeWidth={1.5} />
+                  : <Drum aria-hidden="true" className="mx-auto size-14 text-violet-500 dark:text-violet-300" strokeWidth={1.5} />}
               </div>
               <h2 className="text-3xl sm:text-6xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-300 bg-clip-text text-transparent">
                 {beatState.phase === 'leadin'
@@ -1047,7 +1077,7 @@ export function SayTheWordOnBeatGame({
 
           {beatState.phase === 'finished' && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center rounded-3xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-6 text-center shadow-2xl border border-emerald-500/40">
-              <div className="text-6xl mb-3">🎉</div>
+              <CircleCheck aria-hidden="true" className="mx-auto mb-3 size-12 text-teal-700 dark:text-teal-300" strokeWidth={1.5} />
               <h2 className="text-2xl sm:text-4xl font-black text-emerald-600 dark:text-emerald-400">
                 {uiLang === 'zh' ? '4 輪挑戰全部完成！' : 'All 4 Rounds Complete!'}
               </h2>
@@ -1107,13 +1137,15 @@ export function SayTheWordOnBeatGame({
 
                   {isRevealed ? (
                     <>
-                      {vis.emoji ? (
-                        <div className="text-5xl sm:text-7xl leading-none mb-1.5 drop-shadow-sm">
-                          {vis.emoji}
-                        </div>
+                      {vis.image ? (
+                        <img
+                          src={vis.image}
+                          alt={vis.fallbackZh}
+                          className="mb-1.5 size-14 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert sm:size-24"
+                        />
                       ) : (
-                        <div className="text-2xl sm:text-3xl font-black text-indigo-700 dark:text-indigo-300 text-center leading-tight px-1">
-                          {vis.fallbackZh}
+                        <div className={`text-indigo-700 dark:text-indigo-300 text-center leading-tight px-1 ${vis.numeral ? 'text-4xl font-bold tabular-nums sm:text-6xl' : 'text-2xl font-black sm:text-3xl'}`}>
+                          {vis.numeral || vis.fallbackZh}
                         </div>
                       )}
 
@@ -1123,7 +1155,7 @@ export function SayTheWordOnBeatGame({
                         </div>
                       )}
 
-                      {displayMode === 'image-en-zh' && vis.emoji && card.zh && (
+                      {displayMode === 'image-en-zh' && (vis.image || vis.numeral) && card.zh && (
                         <div className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 text-center">
                           {card.zh}
                         </div>

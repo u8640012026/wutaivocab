@@ -20,6 +20,7 @@ import { QUIZ_QUESTIONS } from '../phonics/data/phonicsData';
 import { PhonicsCardView } from '../phonics/components/PhonicsCardView';
 import { speakWord, playCardSnapSound } from '../phonics/utils/audio';
 import { soundEngine } from '../../services/audio';
+import { resolveWordVisual } from './data/teachingWordVisuals';
 
 const shuffleSeeded = (items, seedStr) => {
   const arr = [...items];
@@ -37,6 +38,13 @@ const shuffleSeeded = (items, seedStr) => {
   }
   return arr;
 };
+
+function ListeningWordPicture({ question }) {
+  const { image, numeral } = resolveWordVisual({ en: question.word, zh: question.meaningZh });
+  if (image) return <img src={image} alt="" className="size-10 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />;
+  if (numeral) return <span aria-hidden="true" className="text-2xl font-bold tabular-nums">{numeral}</span>;
+  return null;
+}
 
 export function PhonicsListeningQuiz({
   allCards = [],
@@ -97,7 +105,6 @@ export function PhonicsListeningQuiz({
         distractors: d.distractors || [],
         meaningZh: d.meaningZh || '',
         meaningEn: d.word,
-        emoji: d.emoji || '',
         categoryHint: d.isLetterDrill ? 'basic_consonants' : 'short_vowels',
         isLetterDrill: Boolean(d.isLetterDrill),
       }));
@@ -402,7 +409,7 @@ export function PhonicsListeningQuiz({
               </button>
             </div>
             <div className="flex items-center justify-center gap-3">
-              <span className="text-3xl">{currentQ.emoji}</span>
+              <ListeningWordPicture question={currentQ} />
               <div className="text-left">
                 {showTeacherWord ? (
                   <p className="font-phonics text-2xl font-black text-slate-900 dark:text-white tracking-wide">
@@ -467,7 +474,7 @@ export function PhonicsListeningQuiz({
           <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-black text-base sm:text-lg animate-pop">
             <CheckCircle className="w-6 h-6" />
             <span>{lang === 'zh' ? `答對了！${currentQ.word} (${currentQ.meaningZh})` : `Great job! ${currentQ.word}`}</span>
-            <span className="text-2xl">{currentQ.emoji}</span>
+            <ListeningWordPicture question={currentQ} />
           </div>
         )}
 

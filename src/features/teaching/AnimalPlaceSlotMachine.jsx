@@ -12,31 +12,47 @@ import {
   Dices,
   Sparkles,
   Trash2,
+  BookOpen,
+  Hospital,
+  Landmark,
+  LibraryBig,
+  Mailbox,
+  ShoppingBasket,
+  Ticket,
+  Trees,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
+import { resolveWordVisual } from './data/teachingWordVisuals';
 
 const PLACES = [
-  { id: 'bank', name: 'bank', zh: '銀行', emoji: '🏦', prep: 'at the' },
-  { id: 'bookstore', name: 'bookstore', zh: '書店', emoji: '📚', prep: 'at the' },
-  { id: 'hospital', name: 'hospital', zh: '醫院', emoji: '🏥', prep: 'at the' },
-  { id: 'library', name: 'library', zh: '圖書館', emoji: '📖', prep: 'at the' },
-  { id: 'museum', name: 'museum', zh: '博物館', emoji: '🏛️', prep: 'at the' },
-  { id: 'park', name: 'park', zh: '公園', emoji: '🌳', prep: 'at the' },
-  { id: 'post office', name: 'post office', zh: '郵局', emoji: '📮', prep: 'at the' },
-  { id: 'supermarket', name: 'supermarket', zh: '超市', emoji: '🛒', prep: 'at the' },
+  { id: 'bank', name: 'bank', zh: '銀行', Icon: Landmark, prep: 'at the' },
+  { id: 'bookstore', name: 'bookstore', zh: '書店', Icon: BookOpen, prep: 'at the' },
+  { id: 'hospital', name: 'hospital', zh: '醫院', Icon: Hospital, prep: 'at the' },
+  { id: 'library', name: 'library', zh: '圖書館', Icon: LibraryBig, prep: 'at the' },
+  { id: 'museum', name: 'museum', zh: '博物館', Icon: Landmark, prep: 'at the' },
+  { id: 'park', name: 'park', zh: '公園', Icon: Trees, prep: 'at the' },
+  { id: 'post office', name: 'post office', zh: '郵局', Icon: Mailbox, prep: 'at the' },
+  { id: 'supermarket', name: 'supermarket', zh: '超市', Icon: ShoppingBasket, prep: 'at the' },
 ];
 
 const ANIMALS = [
-  { id: 'elephant', name: 'elephant', plural: 'elephants', zh: '大象', emoji: '🐘' },
-  { id: 'horse', name: 'horse', plural: 'horses', zh: '馬', emoji: '🐴' },
-  { id: 'lion', name: 'lion', plural: 'lions', zh: '獅子', emoji: '🦁' },
-  { id: 'monkey', name: 'monkey', plural: 'monkeys', zh: '猴子', emoji: '🐒' },
-  { id: 'tiger', name: 'tiger', plural: 'tigers', zh: '老虎', emoji: '🐯' },
-  { id: 'turtle', name: 'turtle', plural: 'turtles', zh: '烏龜', emoji: '🐢' },
-  { id: 'zebra', name: 'zebra', plural: 'zebras', zh: '斑馬', emoji: '🦓' },
-  { id: 'koala', name: 'koala', plural: 'koalas', zh: '無尾熊', emoji: '🐨' },
+  { id: 'elephant', name: 'elephant', plural: 'elephants', zh: '大象' },
+  { id: 'horse', name: 'horse', plural: 'horses', zh: '馬' },
+  { id: 'lion', name: 'lion', plural: 'lions', zh: '獅子' },
+  { id: 'monkey', name: 'monkey', plural: 'monkeys', zh: '猴子' },
+  { id: 'tiger', name: 'tiger', plural: 'tigers', zh: '老虎' },
+  { id: 'turtle', name: 'turtle', plural: 'turtles', zh: '烏龜' },
+  { id: 'zebra', name: 'zebra', plural: 'zebras', zh: '斑馬' },
+  { id: 'koala', name: 'koala', plural: 'koalas', zh: '無尾熊' },
 ];
+
+function AnimalPicture({ animal, className }) {
+  const { image } = resolveWordVisual({ en: animal.name, zh: animal.zh });
+  return image && (
+    <img src={image} alt="" className={`shrink-0 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert ${className}`} />
+  );
+}
 
 const NUMBER_WORDS = [
   '', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
@@ -53,21 +69,20 @@ const LABELS = {
     quizOn: '猜謎隱藏',
     soundOn: '音效開',
     soundOff: '靜音',
-    reelPlace: '地點 Place',
-    reelCount: '數量 Count',
-    reelAnimal: '動物 Animal',
+    reelPlace: '地點',
+    reelCount: '數量',
+    reelAnimal: '動物',
     ready: '準備就緒',
     spinning: '抽籤中...',
-    spinBtn: '拉霸抽籤 SPIN!',
-    spinAgain: '再抽一次 SPIN!',
+    spinBtn: '開始抽題',
+    spinAgain: '再抽一次',
     speakBtn: '朗讀句子',
     revealBtn: '揭曉數量',
-    stageTitle: '動物生成區',
-    emptyStage: '按下「拉霸抽籤 SPIN!」就會在這裡生成 1～20 隻動物喔！',
+    stageTitle: '數數看',
+    emptyStage: '抽題後顯示動物',
     historyTitle: '最近紀錄',
     clear: '清除',
     noHistory: '尚無抽籤紀錄',
-    promptIdle: '按下 SPIN 抽出地點與動物！',
     singularLabel: '單數 (There is)',
     pluralLabel: '複數 (There are)',
     hiddenHint: '數數看有幾隻？',
@@ -91,11 +106,10 @@ const LABELS = {
     speakBtn: 'Read Aloud',
     revealBtn: 'Reveal Count',
     stageTitle: 'Animal Stage',
-    emptyStage: 'Press SPIN to generate 1 to 20 matching animals here!',
+    emptyStage: 'Animals appear after a draw',
     historyTitle: 'Recent Spins',
     clear: 'Clear',
     noHistory: 'No spins yet',
-    promptIdle: 'Press SPIN to generate a place and animals!',
     singularLabel: 'Singular (There is)',
     pluralLabel: 'Plural (There are)',
     hiddenHint: 'How many are there?',
@@ -353,7 +367,7 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
     ? t.spinning
     : current
     ? buildSentence(current.place, current.count, current.animal, !showCount, false)
-    : t.promptIdle;
+    : '';
 
   return (
     <div
@@ -389,7 +403,7 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
             )}
             <div className="min-w-0">
               <h1 className="text-base sm:text-xl font-black tracking-tight flex items-center gap-1.5 truncate">
-                <span>🎰</span>
+                <Ticket aria-hidden="true" className="size-5" strokeWidth={1.65} />
                 <span className="truncate">{t.title}</span>
               </h1>
               <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400">
@@ -451,15 +465,6 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
 
         {/* Slot Machine Cabinet */}
         <section className="bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-sm">
-          <div className="flex items-center gap-1.5 mb-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 ml-1">
-              LUCKY SPIN
-            </span>
-          </div>
-
           <div className="flex items-stretch gap-3 sm:gap-4">
             {/* 3 Reels */}
             <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
@@ -469,7 +474,7 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
                   {t.reelPlace}
                 </span>
                 <div className={`flex flex-col items-center text-center transition-transform ${reelStatus.place ? 'animate-pulse scale-95' : ''}`}>
-                  <div className="text-4xl sm:text-5xl leading-none mb-1.5">{reelPlace.emoji}</div>
+                  <reelPlace.Icon aria-hidden="true" className="mb-1.5 size-9 text-teal-700 dark:text-teal-300 sm:size-11" strokeWidth={1.5} />
                   <div className="text-sm sm:text-base font-extrabold capitalize">
                     {uiLang === 'zh' ? `${reelPlace.name} (${reelPlace.zh})` : reelPlace.name}
                   </div>
@@ -497,7 +502,7 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
                   {t.reelAnimal}
                 </span>
                 <div className={`flex flex-col items-center text-center transition-transform ${reelStatus.animal ? 'animate-pulse scale-95' : ''}`}>
-                  <div className="text-4xl sm:text-5xl leading-none mb-1.5">{reelAnimal.emoji}</div>
+                  <AnimalPicture animal={reelAnimal} className="mb-1.5 size-10 text-teal-700 dark:text-teal-300 sm:size-12" />
                   <div className="text-sm sm:text-base font-extrabold capitalize">
                     {uiLang === 'zh' ? `${reelAnimal.name} (${reelAnimal.zh})` : reelAnimal.name}
                   </div>
@@ -550,24 +555,26 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
         </section>
 
         {/* Sentence Banner */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-            <p className="text-sm sm:text-base font-bold tracking-wide">{sentenceText}</p>
-          </div>
-          {current && quizMode && !revealed && !spinning && (
-            <button
-              type="button"
-              onClick={() => {
-                setRevealed(true);
-                playLock(880);
-              }}
-              className="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors cursor-pointer"
-            >
-              {t.revealBtn}
-            </button>
-          )}
-        </section>
+        {current && (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+              <p className="text-sm sm:text-base font-bold tracking-wide">{sentenceText}</p>
+            </div>
+            {quizMode && !revealed && !spinning && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRevealed(true);
+                  playLock(880);
+                }}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-colors cursor-pointer"
+              >
+                {t.revealBtn}
+              </button>
+            )}
+          </section>
+        )}
 
         {/* Generated Animals Stage */}
         <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
@@ -575,7 +582,8 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
             <h2 className="text-sm font-bold flex items-center gap-2">
               {current && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950">
-                  {current.place.emoji} {current.place.name}
+                  <current.place.Icon aria-hidden="true" className="size-3.5" />
+                  {current.place.name}
                   {uiLang === 'zh' ? ` (${current.place.zh})` : ''}
                 </span>
               )}
@@ -597,7 +605,7 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
                     className="w-full aspect-square max-w-[74px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-col items-center justify-center select-none shadow-xs animate-fadeIn"
                     style={{ animationDelay: `${Math.min(idx * 35, 600)}ms` }}
                   >
-                    <span className="text-2xl sm:text-4xl leading-none">{current.animal.emoji}</span>
+                    <AnimalPicture animal={current.animal} className="size-8 text-teal-700 dark:text-teal-300 sm:size-11" />
                     <span className="text-xs font-mono text-slate-400 dark:text-slate-500 mt-1">
                       {showCount ? `#${idx + 1}` : '•'}
                     </span>
@@ -634,7 +642,8 @@ export function AnimalPlaceSlotMachine({ embedded = false, onBack, onHome }) {
                   key={`${h.place.id}-${h.animal.id}-${h.count}-${i}`}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200"
                 >
-                  {h.place.emoji} {h.place.name} · {h.count}× {h.animal.emoji} {h.animal.name}
+                  <h.place.Icon aria-hidden="true" className="size-3.5" />
+                  {h.place.name} · {h.count} × {h.animal.name}
                 </span>
               ))
             )}

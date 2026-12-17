@@ -11,8 +11,6 @@ import { Compass, X, Play, CheckCircle2 } from 'lucide-react';
 const ALLOWED_PILL_VIEWS = new Set([
   'lobby',
   'langlab',
-  'phonics',
-  'teaching',
   'textbook',
   'town',
   'leaderboard'
