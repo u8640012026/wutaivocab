@@ -29,6 +29,18 @@ import { ArcheryRankingGame } from '../archery-ranking/ArcheryRankingGame';
 import { PLAYABLE_FIGHTERS } from '../wordArena/arenaRoster';
 
 const ARCHERY_FILL_NAMES = ['山豬', '水鹿', '飛鼠', '百步蛇', '雲豹', '老鷹', '山羌', '獼猴'];
+const ARCHERY_COOP_ANIMAL_NAMES = ['青蛙', '山兔', '水鹿', '飛鼠', '山豬', '百步蛇', '雲豹', '黑熊'];
+
+const pickRandomAnimalNames = (pool, count, seed) => {
+  const arr = [...pool];
+  let s = (Number(seed) || 12345) >>> 0;
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr.slice(0, count);
+};
 const getMaxPlayersForMode = (mode) => (
   mode === 'archery-pvp' ? 6 : mode === 'archery-coop' ? 3 : 4
 );
@@ -1583,19 +1595,21 @@ export const BattleGame = ({
             else if (blue.length < 3) blue.push(slot);
             else if (red.length < 3) red.push(slot);
           });
+          const fillPool = pickRandomAnimalNames(ARCHERY_FILL_NAMES, 6, nextArcherySeed);
           let aiCounter = 0;
           while (red.length < 3) {
-            red.push({ isAi: true, name: ARCHERY_FILL_NAMES[aiCounter % ARCHERY_FILL_NAMES.length] });
+            red.push({ isAi: true, name: fillPool[aiCounter % fillPool.length] });
             aiCounter += 1;
           }
           while (blue.length < 3) {
-            blue.push({ isAi: true, name: ARCHERY_FILL_NAMES[(aiCounter + 3) % ARCHERY_FILL_NAMES.length] });
+            blue.push({ isAi: true, name: fillPool[aiCounter % fillPool.length] });
             aiCounter += 1;
           }
           nextArcheryRoster = { subMode: 'pvp', red, blue };
         } else {
           const coop = sorted.slice(0, 3).map((p) => ({ deviceId: p.deviceId, name: p.name, isAi: false }));
-          nextArcheryRoster = { subMode: 'coop', coop, aiMates: ['黑熊', '雲豹'] };
+          const coopAiMates = pickRandomAnimalNames(ARCHERY_COOP_ANIMAL_NAMES, 2, nextArcherySeed);
+          nextArcheryRoster = { subMode: 'coop', coop, aiMates: coopAiMates };
         }
         archeryRosterRef.current = nextArcheryRoster;
         archerySeedRef.current = nextArcherySeed;
@@ -3373,7 +3387,7 @@ export const BattleGame = ({
         dist: archeryDistance,
         seed: archerySeedRef.current,
         meTeam: orderedMe,
-        aiMates: roster?.aiMates || ['黑熊', '雲豹'],
+        aiMates: roster?.aiMates || pickRandomAnimalNames(ARCHERY_COOP_ANIMAL_NAMES, 2, archerySeedRef.current),
       };
     }
 

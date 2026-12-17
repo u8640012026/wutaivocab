@@ -4446,13 +4446,27 @@ var TOURNAMENT_TEAMS = [
    四強中段（約 8.3-8.6）、決賽趨近三熊（名目封頂 8.88，
    偏態分布後實際約 8.9-9.0、10 分率約三成、7 分以下稀少），
    低星動物晉級後幾乎追平，決賽誰來都不好打。 */
-function oppMean(animal, round){
+var FINAL_OPP_BONUS = {
+  "青蛙": 0.05, "山兔": 0.07, "水鹿": 0.09, "飛鼠": 0.11,
+  "山豬": 0.13, "百步蛇": 0.15, "雲豹": 0.17, "黑熊": 0.19
+};
+var FINAL_OPP_CAP = {
+  "青蛙": 9.25, "山兔": 9.30, "水鹿": 9.35, "飛鼠": 9.40,
+  "山豬": 9.45, "百步蛇": 9.50, "雲豹": 9.55, "黑熊": 9.60
+};
+function oppMean(animal, round, playerAvg){
   var grown = 95 - (95 - TEAM_ANIMALS[animal].base) / Math.pow(2, round);
   var cap = [7.6, 8.62, 8.88][round], slope = [0.07, 0.04, 0.012][round];
-  return cap - (95 - grown) * slope;
+  var base = cap - (95 - grown) * slope;
+  if(round === 2 && typeof playerAvg === "number" && playerAvg > base){
+    var bonus = FINAL_OPP_BONUS[animal] != null ? FINAL_OPP_BONUS[animal] : 0.19;
+    var maxCap = FINAL_OPP_CAP[animal] != null ? FINAL_OPP_CAP[animal] : 9.60;
+    return Math.min(maxCap, playerAvg + bonus);
+  }
+  return base;
 }
-function oppDef(member, round){
-  var mean = oppMean(member.animal, round);
+function oppDef(member, round, playerAvg){
+  var mean = oppMean(member.animal, round, playerAvg);
   var vol = TEAM_ANIMALS[member.animal].vol * [1.9, 1.15, 1.15][round];
   return { name: member.name, animal: member.animal, mean: mean, team: true,
            vol: Math.min(round === 2 ? 0.75 : 1.9, vol),
@@ -4488,11 +4502,11 @@ var TEAM_ROUNDS = [
   { name: "四強", target: 3, oppName: "飛鼠隊", opps: [] },
   { name: "決賽", target: 5, oppName: "黑熊隊", opps: [] }
 ];
-function syncRoundOpp(round, teamIdx){
+function syncRoundOpp(round, teamIdx, playerAvg){
   var team = TOURNAMENT_TEAMS[teamIdx];
   TEAM_ROUNDS[round].oppName = team.name;
   TEAM_ROUNDS[round].oppTeamIdx = teamIdx;
-  TEAM_ROUNDS[round].opps = team.members.map(function(m){ return oppDef(m, round); });
+  TEAM_ROUNDS[round].opps = team.members.map(function(m){ return oppDef(m, round, playerAvg); });
   return team;
 }
 /* 單淘汰樹狀圖 8 隊（節點出領隊大頭）：pair 相鄰兩隊打一場，
@@ -4688,6 +4702,8 @@ function newTeamState(){
     },
     oppTeamByRound: [1, qfWinners[1], null],
     roundTeamAvg: [null, null, null], /* 每輪全隊每箭平均（intro 戰績用真實表現） */
+    playerRoundStats: [{ sum: 0, count: 0 }, { sum: 0, count: 0 }, { sum: 0, count: 0 }],
+    finalPlayerAvg: null,
     matchArrowTotals: { me: 0, opp: 0, arrows: 0 },
     finalHistory: null, introDone: false, finalMusicLevel: -1,
     totalQuestions: 0, playerArrowTotal: 0, champion: false, finished: false,
@@ -4707,7 +4723,12 @@ function decideFinalOpponent(){
   T.simScores.sf[1] = simMatchScore(winner === a ? 0 : 1, 1,
     teamRating(a, 1) - teamRating(b, 1));
   T.oppTeamByRound[2] = winner;
-  syncRoundOpp(2, winner);
+  var qfS = (T.playerRoundStats && T.playerRoundStats[0]) || { sum: 0, count: 0 };
+  var sfS = (T.playerRoundStats && T.playerRoundStats[1]) || { sum: 0, count: 0 };
+  var totalPlayerSum = (qfS.sum || 0) + (sfS.sum || 0);
+  var totalPlayerArrows = (qfS.count || 0) + (sfS.count || 0);
+  T.finalPlayerAvg = totalPlayerArrows > 0 ? totalPlayerSum / totalPlayerArrows : null;
+  syncRoundOpp(2, winner, T.finalPlayerAvg);
   var team = TOURNAMENT_TEAMS[winner];
   var avgStar = team.members.reduce(function(x, m){
     return x + TEAM_ANIMALS[m.animal].star; }, 0) / 3;
@@ -4859,6 +4880,26 @@ function endTeamSet(){
   T.matchArrowTotals.me += tot.me;
   T.matchArrowTotals.opp += tot.opp;
   T.matchArrowTotals.arrows += T.arrowsPerSet * 3;
+  if(!T.playerRoundStats) T.playerRoundStats = [{ sum: 0, count: 0 }, { sum: 0, count: 0 }, { sum: 0, count: 0 }];
+  var statSlot = T.playerRoundStats[T.round];
+  if(statSlot){
+    var pSum = 0, pCnt = 0;
+    if(MP.active && MP.subMode === "coop"){
+      S.players.forEach(function(pl){
+        if(pl.source !== "human") return;
+        pSum += Number(pl.total) || 0;
+        pCnt += (pl.scores && pl.scores.length) ? pl.scores.length : T.arrowsPerSet;
+      });
+    } else {
+      var meP = S.players[0];
+      if(meP && meP.me){
+        pSum = Number(meP.total) || 0;
+        pCnt = (meP.scores && meP.scores.length) ? meP.scores.length : T.arrowsPerSet;
+      }
+    }
+    statSlot.sum += pSum;
+    statSlot.count += pCnt;
+  }
   if(T.shootOff){
     if(tot.me === tot.opp){
       var cm = teamClosest("me"), co = teamClosest("opp");
@@ -6098,7 +6139,7 @@ function restoreProgress(snap){
     S.team.pendingAction = null;
     [0,1,2].forEach(function(round){
       var idx = S.team.oppTeamByRound && S.team.oppTeamByRound[round];
-      if(idx != null) syncRoundOpp(round, idx);
+      if(idx != null) syncRoundOpp(round, idx, round === 2 ? S.team.finalPlayerAvg : null);
     });
   }
   Bridge.completeSent = false; Bridge.honor = null;
@@ -6811,6 +6852,14 @@ function mpFillAiDefFixed(customName){
   var nm = customName || FILL_AI_NAMES[Math.floor(mpRand() * FILL_AI_NAMES.length)];
   return { name: nm, mean: 9.05, vol: 0.55, miss: 0, team: true };
 }
+function mpPickLeftAiName(leftId){
+  var pool = MP.subMode === "coop" ? Object.keys(TEAM_ANIMALS) : FILL_AI_NAMES.slice();
+  var used = S.players.map(function(pl){ return pl.name; });
+  var avail = pool.filter(function(n){ return used.indexOf(n) < 0; });
+  var choices = avail.length ? avail : pool;
+  var rnd = mpMakeRng(mpHashSeed(String(MP.seed) + "|leftname|" + String(leftId || "")));
+  return choices[Math.floor(rnd() * choices.length)];
+}
 function mpInitSetPlayers(T, rd, fx){
   var meSlot = (MP.cfg && Array.isArray(MP.cfg.meTeam) && MP.cfg.meTeam[0]) || { name: S.playerName, deviceId: MP.myDeviceId };
   S.players = [{
@@ -6829,10 +6878,11 @@ function mpInitSetPlayers(T, rd, fx){
   }];
   if(T.schedule === "single-match"){
     var meList = (MP.cfg && MP.cfg.meTeam) ? MP.cfg.meTeam.slice(1, 3) : [];
-    while(meList.length < 2) meList.push({ isAi: true, name: FILL_AI_NAMES[meList.length % FILL_AI_NAMES.length] });
+    while(meList.length < 2) meList.push({ isAi: true, name: FILL_AI_NAMES[Math.floor(mpRand() * FILL_AI_NAMES.length)] });
     meList.forEach(function(slot, i){
-      if(slot.isAi){
-        var def = mpFillAiDefFixed(slot.name);
+      var leftFill = slot.deviceId && MP.leftMap && MP.leftMap[slot.deviceId];
+      if(slot.isAi || leftFill){
+        var def = mpFillAiDefFixed(leftFill || slot.name);
         var made = mpAiScoresSeeded(def, T.arrowsPerSet, 0, "pvp-me-" + T.setNo + "-" + (T.shootOff ? 1 : 0) + "-" + i);
         S.players.push({ name: def.name, me: false, side: "mate", source: "ai", def: def,
           scores: made.scores, dists: made.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: i });
@@ -6842,10 +6892,11 @@ function mpInitSetPlayers(T, rd, fx){
       }
     });
     var oppList = (MP.cfg && MP.cfg.oppTeam) ? MP.cfg.oppTeam.slice(0, 3) : [];
-    while(oppList.length < 3) oppList.push({ isAi: true, name: FILL_AI_NAMES[(oppList.length + 3) % FILL_AI_NAMES.length] });
+    while(oppList.length < 3) oppList.push({ isAi: true, name: FILL_AI_NAMES[Math.floor(mpRand() * FILL_AI_NAMES.length)] });
     oppList.forEach(function(slot, i){
-      if(slot.isAi){
-        var def = mpFillAiDefFixed(slot.name);
+      var leftFill = slot.deviceId && MP.leftMap && MP.leftMap[slot.deviceId];
+      if(slot.isAi || leftFill){
+        var def = mpFillAiDefFixed(leftFill || slot.name);
         var made = mpAiScoresSeeded(def, T.arrowsPerSet, 0, "pvp-opp-" + T.setNo + "-" + (T.shootOff ? 1 : 0) + "-" + i);
         S.players.push({ name: def.name, me: false, side: "opp", source: "ai", def: def,
           scores: made.scores, dists: made.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: 3 + i });
@@ -6855,19 +6906,26 @@ function mpInitSetPlayers(T, rd, fx){
       }
     });
   } else {
-    var humanMates = (MP.cfg && Array.isArray(MP.cfg.meTeam))
-      ? MP.cfg.meTeam.slice(1).filter(function(m){ return m && !m.isAi; })
+    var coopSlots = (MP.cfg && Array.isArray(MP.cfg.meTeam))
+      ? MP.cfg.meTeam.slice(1).filter(function(m){ return m && !m.isAi; }).slice(0, 2)
       : [];
-    humanMates.slice(0, 2).forEach(function(slot, i){
-      S.players.push({ name: slot.name, me: false, side: "mate", source: "human", deviceId: slot.deviceId,
-        scores: [], dists: [], revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: i });
+    coopSlots.forEach(function(slot, i){
+      var leftFill = slot.deviceId && MP.leftMap && MP.leftMap[slot.deviceId];
+      if(leftFill){
+        var fillDef = mpFillAiDefFixed(leftFill);
+        var fillMade = mpAiScoresSeeded(fillDef, T.arrowsPerSet, 0, "coop-left-" + T.round + "-" + T.setNo + "-" + (T.shootOff ? 1 : 0) + "-" + i);
+        S.players.push({ name: fillDef.name, me: false, side: "mate", source: "ai", def: fillDef,
+          scores: fillMade.scores, dists: fillMade.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: i });
+      } else {
+        S.players.push({ name: slot.name, me: false, side: "mate", source: "human", deviceId: slot.deviceId,
+          scores: [], dists: [], revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: i });
+      }
     });
-    var aiOffset = humanMates.length;
+    var aiOffset = coopSlots.length;
     T.mates.slice(0, Math.max(0, 2 - aiOffset)).forEach(function(name, i){
-      var def = { name: name, mean: mateMean(name, T.round) + fx.mateBoost,
-                  vol: Math.max(0.75, TEAM_ANIMALS[name].vol), miss: 0, team: true };
+      var def = mpFillAiDefFixed(name);
       var made = mpAiScoresSeeded(def, T.arrowsPerSet, 0, "coop-mate-" + T.round + "-" + T.setNo + "-" + (T.shootOff ? 1 : 0) + "-" + i);
-      S.players.push({ name: name, me: false, side: "mate", source: "ai", def: def,
+      S.players.push({ name: def.name, me: false, side: "mate", source: "ai", def: def,
         scores: made.scores, dists: made.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: aiOffset + i });
     });
     rd.opps.forEach(function(oppDef, i){
@@ -7049,9 +7107,13 @@ function mpHandleNetRecv(payload){
     var leftId = payload.deviceId;
     var p = S.players.filter(function(pl){ return pl.deviceId === leftId && pl.source === "human"; })[0];
     if(p){
+      var oldName = p.name;
+      var fillName = (MP.leftMap && MP.leftMap[leftId]) || mpPickLeftAiName(leftId);
+      if(!MP.leftMap) MP.leftMap = {};
+      MP.leftMap[leftId] = fillName;
       p.source = "ai";
-      p.name = p.name + " (AI)";
-      p.def = mpFillAiDefFixed(p.name);
+      p.name = fillName;
+      p.def = mpFillAiDefFixed(fillName);
       var T2 = S.team;
       if(T2){
         var made = mpAiScoresSeeded(p.def, T2.arrowsPerSet, 0, "left-" + leftId + "-" + T2.setNo);
@@ -7064,7 +7126,7 @@ function mpHandleNetRecv(payload){
         }
       }
       renderScoreboard();
-      banner("⚠️ " + p.name + " 離線，由 AI 補位繼續", 2200);
+      banner("⚠️ " + oldName + " 離線，由 " + fillName + " 補位繼續", 2200);
       if(S.phase === "mpwait") mpTryFinishSet();
     }
   }
@@ -7079,6 +7141,7 @@ function startMultiplayerMatch(cfg){
   MP.seed = Number(cfg.seed) || 12345;
   MP.rngState = MP.seed;
   MP.pendingArrows = [];
+  MP.leftMap = {};
   MP.cfg = cfg;
   clearTimeout(MP.autoAdvanceTimer);
   if(Tutorial.active) endTutorial(false, false);
@@ -7134,9 +7197,12 @@ function startMultiplayerMatch(cfg){
     startTeamMatch(0);
     return;
   }
-  var defaultAnimals = ["黑熊", "雲豹"];
-  var aiMates = Array.isArray(cfg.aiMates) && cfg.aiMates.length ? cfg.aiMates : defaultAnimals;
-  S.selectedMates = [aiMates[0] || "黑熊", aiMates[1] || "雲豹"];
+  var coopPool = Object.keys(TEAM_ANIMALS);
+  var pickCoopA = coopPool[Math.floor(mpRand() * coopPool.length)];
+  var coopPoolB = coopPool.filter(function(n){ return n !== pickCoopA; });
+  var pickCoopB = coopPoolB[Math.floor(mpRand() * coopPoolB.length)];
+  var aiMates = Array.isArray(cfg.aiMates) && cfg.aiMates.length ? cfg.aiMates : [pickCoopA, pickCoopB];
+  S.selectedMates = [aiMates[0] || pickCoopA, aiMates[1] || pickCoopB];
   startTeamTournament();
 }
 function bridgeApplyNickname(rawNick){
@@ -7274,7 +7340,8 @@ window.__archery = {
   mateStarSum: mateStarSum, itemEffects: itemEffects,
   bracketState: bracketState, bracketModel: bracketModel, showBracket: showBracket, teamTotals: teamTotals,
   showFinalIntro: showFinalIntro, decideFinalOpponent: decideFinalOpponent,
-  simMatchWinner: simMatchWinner, teamRating: teamRating, oppMean: oppMean,
+  simMatchWinner: simMatchWinner, teamRating: teamRating, oppMean: oppMean, oppDef: oppDef,
+  FINAL_OPP_BONUS: FINAL_OPP_BONUS, FINAL_OPP_CAP: FINAL_OPP_CAP, TEAM_ROUNDS: TEAM_ROUNDS,
   bgmSet: bgmSet, get BGM(){ return BGM; }, get BGM_TRACKS(){ return BGM_TRACKS; },
   victoryCelebrate: victoryCelebrate, victoryCheerStop: victoryCheerStop,
   get victoryCheerActive(){ return !!victoryCheer; },

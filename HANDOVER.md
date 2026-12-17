@@ -121,6 +121,10 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-17 《霧臺反曲弓射箭賽》決賽對手動態微調與線上補位黑熊級 AI 實作（`public/games/archery-ranking/index.html` / `BattleGame.jsx`）**：
+  - **決賽對手動態微調**：於 `endTeamSet()` 累計八強＋四強玩家本人實際每箭總分與箭數；進入決賽時於 `decideFinalOpponent()` 計算 `playerAvg`，若高於該物種決賽基礎能力（`oppMean(animal, 2)`），即微調為 `Math.min(物種上限, playerAvg + 物種加成)`（蛙 `+0.05`～熊 `+0.19` 遞增、蛙上限 `9.25`～熊上限 `9.60`）；玩家平均低於對手則不調整，且所有微調數值全程隱藏不露出；同步支援 `restoreProgress()` 續玩還原。
+  - **線上補位與斷線接手 AI**：`archery-pvp` 與 `archery-coop` 缺額補位改以隨機種子抽選動物名，並統一賦予黑熊級數值（`mean: 9.05, vol: 0.55`）；斷線接手（`player-left`）改由隨機動物名補位並以 `MP.leftMap` 跨局／跨輪延續至後續回合；正常出賽對手 AI 與 1P 單人團賽自選隊友維持原物種數值不變。
+
 - **2026-12-17 全站暱稱同步與連線房免重填修正（`ArcheryRankingGame` / `BattleGame` / `IframeGameShell`）**：
   - 修正 `ArcheryRankingGame.jsx` 阻擋 `999999` 訪客暱稱問題（改為有登入身分暱稱即直接帶入如 `[訪客] 大武山歌者`，僅未登入/空白時退回「雲豹小勇士」），並於 `IframeGameShell.jsx` 與 `public/games/archery-ranking/index.html` 新增 `WUTAI_NICKNAME_CHANGE` 即時同步防止非同步載入時間差。
   - 修正 `BattleGame.jsx` 誤讀不存在欄位 `currentStudent?.name` 之歷史 Bug，改為自動追蹤 `currentStudent?.nickname`（學生帶外層全站暱稱、未登入訪客預設帶入「訪客」並於切換帳號時同步更新），無須進連線房再重複輸入暱稱。
