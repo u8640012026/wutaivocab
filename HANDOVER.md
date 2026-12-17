@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-17（《霧臺反曲弓射箭賽 / Archery Ranking》Bridge v1.0 全站對接 ＋ 連線 3v3 PvP / 3P 合作八強賽上線 ＋ `bridgeQuestionEngine.js` 共用引擎抽取完成）  
+> **最後整理**：2026-12-17（《城堡戰爭》2.0–2.5× 動態距離／敵箭回防鏡頭修正＋正式站複驗必修項目全數修復）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -120,6 +120,16 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-17 正式站複驗必修修正 ＋《霧臺城堡戰爭》2.0–2.5× 視窗距離與鏡頭回防修正**：
+  1. **城堡戰爭距離與鏡頭重構 (`public/games/castle-war/index.html`)**：
+     - 兩城間距改採實際可視視窗寬 `viewW(reqVisH)` 隨機抽取 `2.0–2.5×`（取代舊 `REF_SCREEN_W = 640`），桌機寬螢幕 (`1280x720` / `1440x800`) 與超寬螢幕 (`1920x700`) 開局均只見我方城堡、敵城完全在畫面右側之外；簡介鏡頭自動掃至敵城再回我方城堡。
+     - `ARROW_V` 改依 `viewW` 等比縮放（不依單局 `distFactor` 固定角度）並同步縮放 `kamikaze` 飛行速率，使長距離皆可命中、飛行時間隨距離拉長，且最佳仰角依距離／地形／高山保持分散。
+     - 新增 `defendUntil` 與 `enemyThreat` 優先級：`enemyArrows` 越線來襲或命中我方（含防護罩／弓手／城牆／神風）時，即使我方箭仍在空中飛向敵城，鏡頭立刻切為 `defend` 火速回防我方城堡；修正 `75s` 誤判勝利、`G.slotPending`/`phase==='slot'` 防跳過金光池拉霸、`homeCam()` 左界安全距離、天空鏡像與前景地塊延伸消除橫條紋，以及年級預覽連動刷新。
+  2. **題庫引擎與射箭競技館對接修正 (`src/utils/bridgeQuestionEngine.js` / `src/games/battle/BattleGame.jsx` / `public/games/archery-ranking/index.html`)**：
+     - 修正訪客 `999999` (`grade=99`) 被誤當高年級、自 `abc` 切換中高年級仍卡字母題、3 字母短字產生錯字干擾與辨錯題中文劇透問題，並加入單局字彙與填空題去重，低年級 100% 鎖定聽音辨意題型。
+     - `BattleGame` 1P 進入 `ArcheryRankingGame` 時透過 `playerNameOverride` 同步帶入競技館暱稱；射箭賽程表保留 8 字暱稱、標註同分依 X／10 環排序、顯示 `剛射 X(10)` 並即時重算無風氣泡定位。
+     - 無頭 Chrome 跨 5 解析度（`1440x800` / `1280x720` / `1920x700` / `1024x768` / `375x667` × 10 局）實測確認兩城距離倍率全數落於 `2.00–2.50`、敵城 0 同框、跟箭／敵箭回防切換與 12 題無重複抽題通過。
 
 - **2026-12-17 《霧臺反曲弓射箭賽 / Wutai Archery Ranking》Bridge v1.0 全站對接與多人連線雙子模式上線（`?view=archery-ranking`）**：
   1. **遊戲與懶載入資產置入 (`public/games/archery-ranking/`)**：

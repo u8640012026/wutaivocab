@@ -37,13 +37,22 @@ export function resolveBridgeScope({ settings, qualifyingBook, grade, gradeBandO
   const bookRaw = String(settings?.selectedBook ?? settings?.book ?? qualifyingBook ?? '').trim();
   const bookLower = bookRaw.toLowerCase();
   const rawGradeStr = String(settings?.alphaGrade ?? grade ?? '').replace(/^0+/, '');
-  const gradeNum = Number(rawGradeStr) || 0;
+  const parsedGrade = Number(rawGradeStr) || 0;
+  // Guest (99) and Teacher (98) must NOT be treated as grade >= 5!
+  const gradeNum = (parsedGrade >= 1 && parsedGrade <= 6) ? parsedGrade : 0;
+
+  const isExplicitHigherBand =
+    gradeBandOverride === 'mid' ||
+    gradeBandOverride === 'middle' ||
+    gradeBandOverride === 'high' ||
+    gradeBandOverride === 'upper';
 
   const isAlphabetMode =
-    bookLower === 'abc' ||
-    units.includes('abc') ||
-    Boolean(settings?.alphaMode) ||
-    (units.length === 0 && (gradeNum === 1 || gradeNum === 2));
+    !isExplicitHigherBand &&
+    (bookLower === 'abc' ||
+      units.includes('abc') ||
+      Boolean(settings?.alphaMode) ||
+      (units.length === 0 && (gradeNum === 1 || gradeNum === 2)));
 
   const alphaGrade =
     gradeNum === 2
@@ -92,7 +101,7 @@ export function resolveBridgeScope({ settings, qualifyingBook, grade, gradeBandO
   };
 }
 
-function normalizeVocabPool(words = [], units = [], bookRaw = '') {
+function normalizeVocabPool(words = [], units = [], bookRaw = '', gradeBand = 'lower') {
   const source = Array.isArray(words) && words.length > 0 ? words : FALLBACK_WORDS;
   const seenEn = new Set();
   const allClean = [];
@@ -126,6 +135,17 @@ function normalizeVocabPool(words = [], units = [], bookRaw = '') {
     if (bookFiltered.length >= 4) {
       return { activePool: bookFiltered, distractorPool: allClean.length >= 4 ? allClean : bookFiltered, allEnSet: seenEn };
     }
+  }
+
+  // When no explicit book/units are selected, scope default pool to the target gradeBand
+  const bandBooks = gradeBand === 'upper'
+    ? new Set(['5', '6', '7', '8'])
+    : gradeBand === 'middle'
+    ? new Set(['1', '2', '3', '4'])
+    : new Set(['1', '2']);
+  const bandFiltered = allClean.filter((w) => bandBooks.has(w.book));
+  if (bandFiltered.length >= 4) {
+    return { activePool: bandFiltered, distractorPool: allClean.length >= 4 ? allClean : bandFiltered, allEnSet: seenEn };
   }
 
   const fallback = allClean.length >= 4 ? allClean : FALLBACK_WORDS.map((w, idx) => ({
@@ -305,6 +325,51 @@ function buildAlphabetQuestion(scope, rng, idPrefix) {
   };
 }
 
+function buildLowerListenQuestion(target, distractorPool, rng, idPrefix) {
+  const distractors = SHUFFLE(
+    distractorPool.filter((w) => w.en.toLowerCase() !== target.en.toLowerCase() && w.zh !== target.zh)
+  ).slice(0, 3);
+
+  const pickMeaning = rng.next() < 0.7;
+  if (pickMeaning) {
+    const options = SHUFFLE([
+      { id: 'opt-c', label: target.zh, isCorrect: true },
+      ...distractors.map((d, i) => ({ id: `opt-d-${i}`, label: d.zh, isCorrect: false })),
+    ]);
+    return {
+      id: `${idPrefix}-lzh-${target.id}-${Math.floor(rng.next() * 1e6)}`,
+      qType: 'choose',
+      badgeZh: '聽音選意思',
+      badgeEn: 'Listen & Pick Meaning',
+      promptZh: '🔊 聽發音，選出正確的意思',
+      promptEn: '🔊 Listen and pick the meaning',
+      hintText: `🔊 ${target.en}`,
+      ttsText: target.en,
+      options,
+      correctAnswerLabel: target.zh,
+      vocabWord: { en: target.en, zh: target.zh },
+    };
+  }
+
+  const options = SHUFFLE([
+    { id: 'opt-c', label: target.en, isCorrect: true },
+    ...distractors.map((d, i) => ({ id: `opt-d-${i}`, label: d.en, isCorrect: false })),
+  ]);
+  return {
+    id: `${idPrefix}-len-${target.id}-${Math.floor(rng.next() * 1e6)}`,
+    qType: 'choose',
+    badgeZh: '聽音選字',
+    badgeEn: 'Listen & Pick Word',
+    promptZh: `🔊 聽發音，選出聽到的英文單字`,
+    promptEn: `🔊 Listen and pick the word`,
+    hintText: `意思：${target.zh}`,
+    ttsText: target.en,
+    options,
+    correctAnswerLabel: target.en,
+    vocabWord: { en: target.en, zh: target.zh },
+  };
+}
+
 function buildChooseQuestion(target, distractorPool, rng, idPrefix) {
   const distractors = SHUFFLE(
     distractorPool.filter((w) => w.en.toLowerCase() !== target.en.toLowerCase() && w.zh !== target.zh)
@@ -350,21 +415,31 @@ function buildChooseQuestion(target, distractorPool, rng, idPrefix) {
   };
 }
 
-function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix) {
-  const spellable = pool.filter((w) => /^[a-zA-Z]{3,14}$/.test(w.en));
-  if (spellable.length < 4) return null;
+function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix, usedWordKeys) {
+  // Require 4–14 letters so 3-letter words like "are" don't yield awkward typos like "ara"
+  const allSpellable = pool.filter((w) => /^[a-zA-Z]{4,14}$/.test(w.en));
+  if (allSpellable.length < 4) return null;
+  const freshSpellable = usedWordKeys
+    ? allSpellable.filter((w) => !usedWordKeys.has(w.en.toLowerCase()))
+    : allSpellable;
+  const spellable = freshSpellable.length > 0 ? freshSpellable : allSpellable;
 
-  const findMisspelledMode = rng.next() < 0.5;
+  const findMisspelledMode = rng.next() < 0.35;
   if (findMisspelledMode) {
-    const picked = SHUFFLE(spellable).slice(0, 4);
-    const badTarget = picked[0];
+    const targetPool = SHUFFLE(spellable);
+    const badTarget = targetPool[0];
+    const otherRealWords = SHUFFLE(
+      allSpellable.filter((w) => w.en.toLowerCase() !== badTarget.en.toLowerCase())
+    ).slice(0, 3);
+    if (otherRealWords.length < 3) return null;
     const misspellings = generateMisspellings(badTarget.en, allEnSet, 1);
     if (misspellings.length === 0) return null;
 
+    if (usedWordKeys) usedWordKeys.add(badTarget.en.toLowerCase());
     const typo = misspellings[0];
     const options = SHUFFLE([
       { id: 'opt-c', label: typo, isCorrect: true },
-      ...picked.slice(1).map((w, i) => ({ id: `opt-d-${i}`, label: w.en, isCorrect: false })),
+      ...otherRealWords.map((w, i) => ({ id: `opt-d-${i}`, label: w.en, isCorrect: false })),
     ]);
 
     return {
@@ -372,9 +447,9 @@ function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix) {
       qType: 'spellCheck',
       badgeZh: '辨錯字',
       badgeEn: 'Spot Typo',
-      promptZh: `找出拼錯的單字！（應為 ${badTarget.zh}）`,
-      promptEn: `Find the misspelled word! (${badTarget.zh})`,
-      hintText: `正解拼法：${badTarget.en}`,
+      promptZh: '找出拼錯的單字！',
+      promptEn: 'Find the misspelled word!',
+      hintText: `正解拼法：${badTarget.en}（${badTarget.zh}）`,
       ttsText: badTarget.en,
       options,
       correctAnswerLabel: `${typo} → ${badTarget.en}`,
@@ -385,6 +460,7 @@ function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix) {
   const target = rng.pick(spellable);
   const misspellings = generateMisspellings(target.en, allEnSet, 3);
   if (misspellings.length < 3) return null;
+  if (usedWordKeys) usedWordKeys.add(target.en.toLowerCase());
 
   const options = SHUFFLE([
     { id: 'opt-c', label: target.en, isCorrect: true },
@@ -394,7 +470,7 @@ function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix) {
   return {
     id: `${idPrefix}-sp-ok-${target.id}-${Math.floor(rng.next() * 1e6)}`,
     qType: 'spellCheck',
-    badgeZh: '辨拼字',
+    badgeZh: '看中文選拼字',
     badgeEn: 'Spelling Check',
     promptZh: `選出「${target.zh}」的正確拼法`,
     promptEn: `Pick the correct spelling for "${target.zh}"`,
@@ -406,9 +482,15 @@ function buildSpellCheckQuestion(pool, allEnSet, rng, idPrefix) {
   };
 }
 
-function buildClozeQuestion(clozeMcqPool, sentencePool, rng, idPrefix) {
+function buildClozeQuestion(clozeMcqPool, sentencePool, rng, idPrefix, usedClozeIds) {
   if (clozeMcqPool && clozeMcqPool.length > 0) {
-    const q = rng.pick(clozeMcqPool);
+    const unusedMcqs = usedClozeIds
+      ? clozeMcqPool.filter((q) => !usedClozeIds.has(q.id))
+      : clozeMcqPool;
+    const pickPool = unusedMcqs.length > 0 ? unusedMcqs : clozeMcqPool;
+    if (unusedMcqs.length === 0 && usedClozeIds) usedClozeIds.clear();
+    const q = rng.pick(pickPool);
+    if (usedClozeIds) usedClozeIds.add(q.id);
     const correctAns = q.options[0];
     const cleanDistractors = SHUFFLE(
       q.options.slice(1).filter((o) => !String(o).includes('✕'))
@@ -484,11 +566,29 @@ export function createBridgeQuestionGenerator({
   idPrefix = 'cw',
 }) {
   const scope = resolveBridgeScope({ settings, qualifyingBook, grade, gradeBandOverride });
-  const { activePool, distractorPool, allEnSet } = normalizeVocabPool(words, scope.units, scope.bookRaw);
+  const { activePool, distractorPool, allEnSet } = normalizeVocabPool(words, scope.units, scope.bookRaw, scope.gradeBand);
   const sentencePool = normalizeSentencePool(scope.units, scope.bookRaw);
   const clozeMcqPool = normalizeClozeMcqPool(scope.units, scope.bookRaw);
   let lastWordKey = '';
+  const usedWordKeys = new Set();
+  const usedClozeIds = new Set();
   let typeBag = [];
+
+  const pickUnusedTarget = () => {
+    const unused = activePool.filter((w) => !usedWordKeys.has(w.en.toLowerCase()));
+    if (unused.length > 0) {
+      const picked = rng.pick(unused);
+      usedWordKeys.add(picked.en.toLowerCase());
+      lastWordKey = picked.en;
+      return picked;
+    }
+    usedWordKeys.clear();
+    const candidates = activePool.filter((w) => w.en !== lastWordKey);
+    const picked = rng.pick(candidates.length > 0 ? candidates : activePool);
+    usedWordKeys.add(picked.en.toLowerCase());
+    lastWordKey = picked.en;
+    return picked;
+  };
 
   const refillBag = () => {
     if (scope.gradeBand === 'middle') {
@@ -514,22 +614,25 @@ export function createBridgeQuestionGenerator({
         return buildAlphabetQuestion(scope, rng, idPrefix);
       }
 
+      if (scope.gradeBand === 'lower') {
+        const target = pickUnusedTarget();
+        return buildLowerListenQuestion(target, distractorPool, rng, idPrefix);
+      }
+
       if (typeBag.length === 0) refillBag();
       const desiredType = typeBag.pop();
 
       if (desiredType === 'cloze') {
-        const q = buildClozeQuestion(clozeMcqPool, sentencePool, rng, idPrefix);
+        const q = buildClozeQuestion(clozeMcqPool, sentencePool, rng, idPrefix, usedClozeIds);
         if (q) return q;
       }
 
       if (desiredType === 'spellCheck') {
-        const q = buildSpellCheckQuestion(activePool, allEnSet, rng, idPrefix);
+        const q = buildSpellCheckQuestion(activePool, allEnSet, rng, idPrefix, usedWordKeys);
         if (q) return q;
       }
 
-      const candidates = activePool.filter((w) => w.en !== lastWordKey);
-      const target = rng.pick(candidates.length > 0 ? candidates : activePool);
-      lastWordKey = target.en;
+      const target = pickUnusedTarget();
       return buildChooseQuestion(target, distractorPool, rng, idPrefix);
     },
   };

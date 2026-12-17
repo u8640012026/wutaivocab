@@ -2004,6 +2004,7 @@ export const BattleGame = ({
           words={words}
           settings={settings}
           practiceOnly={true}
+          playerNameOverride={playerName.trim() || undefined}
           onBack={() => setLocalActiveGame(null)}
         />
       );

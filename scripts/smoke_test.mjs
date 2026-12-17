@@ -520,6 +520,7 @@ async function run() {
           if (!document.body) return 'empty';
           const text = document.body.innerText || '';
           if (text.includes('正在同步雲端單字庫') || text.includes('Adventure World Loading') || text.includes('高山祕境') || text.includes('Forest Wisdom') || text.includes('冒險境界')) return 'syncing';
+          if (document.querySelector('[data-iframe-game] iframe')) return 'ready';
           if (text.length > 30) return 'ready';
           return 'loading';
         })()
@@ -1707,15 +1708,18 @@ async function run() {
     client.exceptions = [];
     await client.send('Page.navigate', { url: `${BASE_URL}/?view=castle-war&${cwCase.query}` });
     await waitForAppReady();
-    await new Promise(r => setTimeout(r, 800));
     const cwCheck = await client.evaluate(`
       (async () => {
-        const shell = document.querySelector('[data-iframe-game="castle-war"]');
-        const iframe = shell && shell.querySelector('iframe');
-        if (!shell || !iframe) return { ok: false, reason: 'missing iframe shell' };
-        const doc = iframe.contentDocument;
-        if (!doc) return { ok: false, reason: 'cannot access same-origin iframe document' };
-        const startBtn = doc.getElementById('startBtn');
+        let doc = null, startBtn = null;
+        for (let i = 0; i < 20; i++) {
+          const shell = document.querySelector('[data-iframe-game="castle-war"]');
+          const iframe = shell && shell.querySelector('iframe');
+          doc = iframe && iframe.contentDocument;
+          startBtn = doc && doc.getElementById('startBtn');
+          if (startBtn && doc.defaultView?.__cw?.Bridge?.active) break;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        if (!doc) return { ok: false, reason: 'missing iframe shell or contentDocument' };
         if (!startBtn) return { ok: false, reason: 'missing #startBtn inside iframe' };
         startBtn.click();
         await new Promise(r => setTimeout(r, 400));
@@ -1742,15 +1746,18 @@ async function run() {
     client.exceptions = [];
     await client.send('Page.navigate', { url: `${BASE_URL}/?view=archery-ranking&${arCase.query}` });
     await waitForAppReady();
-    await new Promise(r => setTimeout(r, 850));
     const arCheck = await client.evaluate(`
       (async () => {
-        const shell = document.querySelector('[data-iframe-game="archery-ranking"]');
-        const iframe = shell && shell.querySelector('iframe');
-        if (!shell || !iframe) return { ok: false, reason: 'missing iframe shell' };
-        const doc = iframe.contentDocument;
-        if (!doc) return { ok: false, reason: 'cannot access same-origin iframe document' };
-        const startBtn = doc.getElementById('startBtn');
+        let doc = null, startBtn = null;
+        for (let i = 0; i < 20; i++) {
+          const shell = document.querySelector('[data-iframe-game="archery-ranking"]');
+          const iframe = shell && shell.querySelector('iframe');
+          doc = iframe && iframe.contentDocument;
+          startBtn = doc && doc.getElementById('startBtn');
+          if (startBtn && doc.defaultView?.__archery?.Bridge?.active) break;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        if (!doc) return { ok: false, reason: 'missing iframe shell or contentDocument' };
         if (!startBtn) return { ok: false, reason: 'missing #startBtn inside iframe' };
         startBtn.click();
         await new Promise(r => setTimeout(r, 450));

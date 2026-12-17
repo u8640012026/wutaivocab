@@ -1874,8 +1874,8 @@
             <h2>選年級（英文難度，跟距離分開）</h2>
             <div class="seg" id="gradeSeg">
               <button data-grade="low" class="sel">低年級<small>聽音選意思</small></button>
-              <button data-grade="mid">中年級<small>看中文選拼字</small></button>
-              <button data-grade="high">高年級<small>句型填空</small></button>
+              <button data-grade="mid">中年級<small>詞義＋拼字</small></button>
+              <button data-grade="high">高年級<small>綜合・填空</small></button>
             </div>
             <div class="name-row">
               <label for="nameInput">暱稱</label>
@@ -2503,7 +2503,7 @@ function renderScoreboard(flashName){
         '<div class="row1"><span class="side">' + (p.side === "opp" ? "對手" : "我隊") + '</span>' +
         '<span class="name">' + p.name + '</span></div>' +
         '<div class="row2"><span class="total">' + p.total + '</span>' +
-        '<span class="last">' + (p.last != null ? "剛射 <b>" + p.last + "</b>" : p.revealed + "/" + arrowsTarget() + " 箭") + '</span></div>' +
+        '<span class="last">' + (p.last != null ? "剛射 <b>" + (p.last === "X" ? "X(10)" : p.last) + "</b>" : p.revealed + "/" + arrowsTarget() + " 箭") + '</span></div>' +
         '<div class="dots">' + dots + '</div></div>';
     });
     $("scoreboard").style.gridTemplateColumns = "repeat(6, 1fr)";
@@ -2525,7 +2525,7 @@ function renderScoreboard(flashName){
     html += '<div class="card' + (p.me ? " me" : "") + (flashName === p.name ? " flash" : "") + '">' +
       '<div class="row1"><span class="rank">' + rank + '</span><span class="name">' + p.name + '</span>' + delta + '</div>' +
       '<div class="row2"><span class="total">' + p.total + '</span>' +
-      '<span class="last">' + (p.last != null ? "剛射 <b>" + p.last + "</b>" : p.revealed + "/" + TOTAL_ARROWS + " 箭") + '</span></div>' +
+      '<span class="last">' + (p.last != null ? "剛射 <b>" + (p.last === "X" ? "X(10)" : p.last) + "</b>" : p.revealed + "/" + TOTAL_ARROWS + " 箭") + '</span></div>' +
       '<div class="dots">' + dots + '</div></div>';
   });
   $("scoreboard").innerHTML = html;
@@ -3101,7 +3101,7 @@ function endGame(){
   if(myRank === 1) victoryCelebrate(); else bgmSet("menu");
   $("finalRank").textContent = medal + "　" + me.name + "　" + me.total + " 分";
   $("finalStats").textContent = cfg().label + " · 答對 " + S.correctCount + " / " + TOTAL_ARROWS +
-    " 題 · 最高連對 " + S.bestStreak + " · X 環 " + me.xs + " 支、10 環 " + me.tens + " 支";
+    " 題 · 最高連對 " + S.bestStreak + " · X(10) 環 " + me.xs + " 支、10 環 " + me.tens + " 支（同分依 X／10 環數排序）";
   var html = "";
   order.forEach(function(p, i){
     html += '<tr class="' + (p.me ? "me" : "") + '"><td class="r">' + (i+1) + '</td><td>' + p.name +
@@ -3864,14 +3864,17 @@ function drawArrow(tipX, tipY, ang, len, alpha){
 }
 
 /* ================= target chips (wind / timer) ================= */
-function showTargetChips(){ $("windChip").style.display = "flex"; $("timerChip").style.display = "flex"; }
+function showTargetChips(){
+  $("windChip").style.display = "flex"; $("timerChip").style.display = "flex";
+  positionTargetChips(aimGeometry());
+}
 function hideTargetChips(){ $("windChip").style.display = "none"; $("timerChip").style.display = "none"; }
 function positionTargetChips(aim){
   var wc = $("windChip"), tc = $("timerChip");
   wc.style.left = clamp(aim.cx + aim.R*1.28, 84, W-84) + "px"; wc.style.top = Math.max(64, aim.cy - aim.R*0.92) + "px";
   tc.style.left = clamp(aim.cx - aim.R*1.28, 56, W-56) + "px"; tc.style.top = Math.max(64, aim.cy - aim.R*0.92) + "px";
   var wv = windVector();
-  if(S.calmArrow){
+  if(S.calmArrow || (S.mode === "team" && S.team && S.team.calmSet)){
     wc.classList.add("calm");
     $("windArrow").style.transform = "rotate(0deg)";
     $("windArrow").textContent = "☁";
@@ -5459,7 +5462,7 @@ function showBracket(stage, title, sub, btnText, action){
     var t = BRACKET_TEAMS[teamIdx], st = model.teams[teamIdx];
     var isOutHere = st.out && st.reached === level;
     var name = t.me
-      ? (S.playerName.length > 4 ? S.playerName.slice(0, 4) : S.playerName)
+      ? (S.playerName.length > 8 ? S.playerName.slice(0, 8) : S.playerName)
       : t.name;
     var xmark = isOutHere
       ? '<svg class="xmark" viewBox="0 0 100 100" style="--rot:' + ((teamIdx * 37) % 21 - 10) + 'deg" aria-hidden="true">' +
@@ -6401,7 +6404,7 @@ function bridgeValidQuestions(list){
 function bridgeEnqueue(list, replace){
   var qs = bridgeValidQuestions(list);
   if(!qs.length) return 0;
-  qs = shuffle(qs); /* 洗牌出題 */
+  /* 外殼已依單字週期去重洗牌，保留順序避免跨週期混洗造成同局重字 */
   Bridge.queue = replace ? qs : Bridge.queue.concat(qs);
   Bridge.active = true; Bridge.requested = false; Bridge.pendingReplace = false;
   return qs.length;
