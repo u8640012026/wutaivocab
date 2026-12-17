@@ -14,7 +14,7 @@ import {
   Trophy, Play, RefreshCw, Lock, CheckCircle2, AlertCircle,
   Eye, Maximize2, Minimize2, Sparkles, Flame, Skull, Crown,
   UserX, Gamepad2, BookOpen, Check, Settings2, SlidersHorizontal, ChevronRight, X, ShieldCheck,
-  Bot, Wifi, Edit3, Layers
+  Bot, Wifi, Edit3, Layers, Target
 } from 'lucide-react';
 import { MeteorCanvas3D } from '../meteor/MeteorCanvas3D';
 import { MeteorEasterEggs2D } from '../meteor/MeteorEasterEggs2D';
@@ -25,7 +25,16 @@ import { PowerUpCodexModal } from '../memory/PowerUpCodexModal';
 import { WordArenaGame } from '../wordArena/WordArenaGame';
 import { DotsAndBoxesGame } from '../dots/DotsAndBoxesGame';
 import { CastleWarGame } from '../castle-war/CastleWarGame';
+import { ArcheryRankingGame } from '../archery-ranking/ArcheryRankingGame';
 import { PLAYABLE_FIGHTERS } from '../wordArena/arenaRoster';
+
+const ARCHERY_FILL_NAMES = ['山豬', '水鹿', '飛鼠', '百步蛇', '雲豹', '老鷹', '山羌', '獼猴'];
+const getMaxPlayersForMode = (mode) => (
+  mode === 'archery-pvp' ? 6 : mode === 'archery-coop' ? 3 : 4
+);
+const isArcheryBattleMode = (mode) => (
+  mode === 'archery-pvp' || mode === 'archery-coop'
+);
 
 const POSTER_BATTLE = '/assets/lobby/theme_battle.jpg';
 
@@ -103,17 +112,20 @@ export const BattleGame = ({
   onHideHeader,
   autoJoinCode = null
 }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isZh = lang === 'zh-TW';
   const battleUnitsRef = useRef(settings?.selectedUnits || []);
   const [view, setView] = useState('menu'); // 'menu' | 'lobby' | 'playing' | 'result'
   const [hubMode, setHubMode] = useState(() => (autoJoinCode ? 'multiplayer' : 'select')); // 'select' | 'local-setup' | 'multiplayer'
   const [localPlayerMode, setLocalPlayerMode] = useState('1p'); // '1p' | '2p'
-  const [localActiveGame, setLocalActiveGame] = useState(null); // null | 'word-arena' | 'dots'
+  const [localActiveGame, setLocalActiveGame] = useState(null); // null | 'word-arena' | 'dots' | 'castle-war' | 'archery-ranking'
+
+  const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'word-arena' | 'memory' | 'archery-pvp' | 'archery-coop'
 
   useEffect(() => {
-    onHideHeader?.(Boolean(localActiveGame));
+    onHideHeader?.(Boolean(localActiveGame || (view === 'playing' && isArcheryBattleMode(gameMode))));
     return () => onHideHeader?.(false);
-  }, [localActiveGame, onHideHeader]);
+  }, [localActiveGame, view, gameMode, onHideHeader]);
   const [showNicknameModal, setShowNicknameModal] = useState(false);
   const [selectedArena, setSelectedArena] = useState(FIXED_ARENAS[0]);
   const [playerName, setPlayerName] = useState(() => localStorage.getItem('wutai_player_name') || '');
@@ -121,11 +133,17 @@ export const BattleGame = ({
   const [players, setPlayers] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [pinInput, setPinInput] = useState('');
-  const [gameMode, setGameMode] = useState('meteor'); // 'meteor' | 'word-arena' | 'memory'
   const [myArenaFighterId, setMyArenaFighterId] = useState('rukai_warrior');
   const [opponentArenaFighterId, setOpponentArenaFighterId] = useState('rukai_warrior');
   const arenaFighterTsRef = useRef({});
   const arenaIncomingRef = useRef(null);
+  const archeryBridgeRef = useRef(null);
+  const archeryRosterRef = useRef(null);
+  const archerySeedRef = useRef(12345);
+  const archerySettledRef = useRef(false);
+  const archeryActiveIdsRef = useRef(new Set());
+  const [archeryTeamPref, setArcheryTeamPref] = useState('auto'); // 'auto' | 'red' | 'blue'
+  const [archeryDistance, setArcheryDistance] = useState(30); // 10 | 30 | 70
   const gameModeRef = useRef('meteor');
   useEffect(() => { gameModeRef.current = gameMode; }, [gameMode]);
   const hasSelectedUnits = true;
@@ -663,8 +681,9 @@ export const BattleGame = ({
       setErrorMsg(`【${arena.name}】正在激烈激戰中，已被鎖定！請選擇其他擂台。`);
       return;
     }
-    if (cur && cur.count >= 4) {
-      setErrorMsg(`【${arena.name}】已滿員 (4/4 人)！請選擇其他擂台。`);
+    const maxAllowed = getMaxPlayersForMode(cur?.gameMode || 'meteor');
+    if (cur && cur.count >= maxAllowed) {
+      setErrorMsg(`【${arena.name}】已滿員 (${maxAllowed}/${maxAllowed} 人)！請選擇其他擂台。`);
       return;
     }
 
@@ -727,6 +746,16 @@ export const BattleGame = ({
   // 房主切換對抗模式 (即時廣播同步至全房)
   const handleSelectGameMode = (newMode) => {
     if (!isHost) return;
+    const nextMax = getMaxPlayersForMode(newMode);
+    if (players.length > nextMax) {
+      showNotice(
+        isZh
+          ? `目前房內有 ${players.length} 人，超過該模式上限 (${nextMax} 人)！請先請部分成員離開或選 3v3 射箭。`
+          : `Room has ${players.length} players (max ${nextMax} for this mode).`,
+        'warning'
+      );
+      return;
+    }
     setGameMode(newMode);
     if (channelRef.current) {
       const me = players.find(p => p.deviceId === myDeviceIdRef.current);
@@ -739,12 +768,13 @@ export const BattleGame = ({
         lives: me?.lives ?? 3,
         score: me?.score ?? 0,
         joinedAt: me?.joinedAt || Date.now(),
+        teamSide: archeryTeamPref,
         gameMode: newMode
       });
       channelRef.current.send({
         type: 'broadcast',
         event: 'mode-change',
-        payload: { gameMode: newMode }
+        payload: { gameMode: newMode, archeryDistance }
       });
       if (newMode === 'word-arena') {
         arenaFightersMapRef.current[myDeviceIdRef.current] = myArenaFighterId;
@@ -758,9 +788,44 @@ export const BattleGame = ({
     const labelMap = {
       meteor: '☄️ 星空防衛戰',
       'word-arena': '⚔️ 單字快打擂台 (1v1 / 2v2)',
+      'archery-pvp': '🏹 反曲弓 3v3 對戰 (2~6人 PvP)',
+      'archery-coop': '🏆 反曲弓 3P 合作八強 (1~3人 Co-op)',
       memory: '🃏 星際記憶翻牌'
     };
     showNotice(`對決模式已切換為：${labelMap[newMode] || labelMap.meteor}`, 'info');
+  };
+
+  const handleSelectArcheryTeam = (side) => {
+    soundEngine.click();
+    setArcheryTeamPref(side);
+    if (channelRef.current) {
+      const me = players.find(p => p.deviceId === myDeviceIdRef.current);
+      channelRef.current.track({
+        deviceId: myDeviceIdRef.current,
+        name: playerName.trim(),
+        isHost,
+        status: me?.status || 'waiting',
+        isDead: Boolean(me?.isDead),
+        lives: me?.lives ?? 3,
+        score: me?.score ?? 0,
+        joinedAt: myJoinTimestampRef.current,
+        teamSide: side,
+        ...(isHost ? { gameMode: gameModeRef.current } : {})
+      }).catch(() => {});
+    }
+  };
+
+  const handleSelectArcheryDistance = (distVal) => {
+    if (!isHost) return;
+    soundEngine.click();
+    setArcheryDistance(distVal);
+    if (channelRef.current) {
+      channelRef.current.send({
+        type: 'broadcast',
+        event: 'mode-change',
+        payload: { gameMode: gameModeRef.current, archeryDistance: distVal }
+      });
+    }
   };
 
   const handleSelectArenaFighter = (fighterId) => {
@@ -1088,9 +1153,15 @@ export const BattleGame = ({
             }
           }
 
-          // 2. 超員即時退出判定 (全校每房最多 4 人)
-          if (activeList.length > 4) {
-            setErrorMsg(`【${arena.name}】已滿員 (4/4 人)！請選擇其他擂台或先挑戰單人模式。`);
+          // 2. 超員即時退出判定 (支援 3v3 射箭 6 人 / 3P 合作 3 人 / 其餘 4 人)
+          const roomHost = activeList.find(p => p.isHost);
+          const effectiveRoomMode = roomHost?.gameMode || gameModeRef.current;
+          if (!isHost && roomHost?.gameMode && roomHost.gameMode !== gameModeRef.current && viewRef.current === 'lobby') {
+            setGameMode(roomHost.gameMode);
+          }
+          const maxRoomAllowed = getMaxPlayersForMode(effectiveRoomMode);
+          if (activeList.length > maxRoomAllowed) {
+            setErrorMsg(`【${arena.name}】已滿員 (${maxRoomAllowed}/${maxRoomAllowed} 人)！請選擇其他擂台或先挑戰單人模式。`);
             handleLeaveRoom();
             return;
           }
@@ -1136,8 +1207,18 @@ export const BattleGame = ({
             }
           }
 
-          // 5. 存活人數即時判定 (支援 2 人、3 人、4 人對決結算與中途全員離線處理)
+          // 5. 存活人數即時判定 (支援 2~6 人對決結算與中途離線補位)
           if (viewRef.current === 'playing') {
+            if (isArcheryBattleMode(gameModeRef.current)) {
+              const presentIds = new Set(activeList.map(p => p.deviceId));
+              for (const prevId of archeryActiveIdsRef.current) {
+                if (prevId !== myDeviceIdRef.current && !presentIds.has(prevId)) {
+                  archeryBridgeRef.current?.sendNetRecv?.({ kind: 'player-left', deviceId: prevId });
+                }
+              }
+              archeryActiveIdsRef.current = presentIds;
+              return;
+            }
             if (gameModeRef.current === 'word-arena') {
               const targetOppId = arenaOpponentDeviceIdRef.current;
               const oppStillHere = targetOppId
@@ -1195,10 +1276,19 @@ export const BattleGame = ({
             const labelMap = {
               meteor: '☄️ 星空防衛戰',
               'word-arena': '⚔️ 單字快打擂台 (1v1 / 2v2)',
+              'archery-pvp': '🏹 反曲弓 3v3 對戰 (2~6人 PvP)',
+              'archery-coop': '🏆 反曲弓 3P 合作八強 (1~3人 Co-op)',
               memory: '🃏 星際記憶翻牌'
             };
             showNotice(`房主已切換對決模式為：${labelMap[payload.gameMode] || labelMap.meteor}`, 'info');
           }
+          if (payload?.archeryDistance) {
+            setArcheryDistance(payload.archeryDistance);
+          }
+        })
+        .on('broadcast', { event: 'archery-net' }, ({ payload }) => {
+          if (!payload || payload.senderId === myDeviceIdRef.current) return;
+          archeryBridgeRef.current?.sendNetRecv?.(payload.data);
         })
         .on('broadcast', { event: 'arena-fighter' }, ({ payload }) => {
           if (payload?.senderId && payload?.fighterId) {
@@ -1255,6 +1345,16 @@ export const BattleGame = ({
           if (payload?.fightersMap && typeof payload.fightersMap === 'object') {
             arenaFightersMapRef.current = { ...arenaFightersMapRef.current, ...payload.fightersMap };
           }
+          if (payload?.archeryRoster) {
+            archeryRosterRef.current = payload.archeryRoster;
+          }
+          if (payload?.archerySeed) {
+            archerySeedRef.current = payload.archerySeed;
+          }
+          if (payload?.archeryDistance) {
+            setArcheryDistance(payload.archeryDistance);
+          }
+          archerySettledRef.current = false;
           const resolvedHostFighter = payload?.hostFighterId || payload?.fightersMap?.[payload?.hostDeviceId];
           if (resolvedHostFighter) {
             setOpponentArenaFighterId(resolvedHostFighter);
@@ -1334,7 +1434,7 @@ export const BattleGame = ({
           });
         })
         .on('broadcast', { event: 'game-over' }, ({ payload }) => {
-          if (gameModeRef.current === 'word-arena') return;
+          if (gameModeRef.current === 'word-arena' || isArcheryBattleMode(gameModeRef.current)) return;
           // 收到全房結束結算指令
           if (payload?.leaderboard) {
             setFinalLeaderboard(payload.leaderboard);
@@ -1443,6 +1543,46 @@ export const BattleGame = ({
       }
       setArena2v2Roster(next2v2Roster);
 
+      let nextArcheryRoster = null;
+      const nextArcherySeed = Math.floor(10000 + Math.random() * 900000);
+      if (isArcheryBattleMode(gameMode)) {
+        const sorted = [...players].sort(
+          (a, b) => (a.isHost ? 0 : 1) - (b.isHost ? 0 : 1) || (a.joinedAt || 0) - (b.joinedAt || 0) || a.deviceId.localeCompare(b.deviceId)
+        );
+        if (gameMode === 'archery-pvp') {
+          const red = [];
+          const blue = [];
+          const undecided = [];
+          sorted.forEach((p) => {
+            const slot = { deviceId: p.deviceId, name: p.name, isAi: false };
+            if (p.teamSide === 'red' && red.length < 3) red.push(slot);
+            else if (p.teamSide === 'blue' && blue.length < 3) blue.push(slot);
+            else undecided.push(slot);
+          });
+          undecided.forEach((slot) => {
+            if (red.length <= blue.length && red.length < 3) red.push(slot);
+            else if (blue.length < 3) blue.push(slot);
+            else if (red.length < 3) red.push(slot);
+          });
+          let aiCounter = 0;
+          while (red.length < 3) {
+            red.push({ isAi: true, name: ARCHERY_FILL_NAMES[aiCounter % ARCHERY_FILL_NAMES.length] });
+            aiCounter += 1;
+          }
+          while (blue.length < 3) {
+            blue.push({ isAi: true, name: ARCHERY_FILL_NAMES[(aiCounter + 3) % ARCHERY_FILL_NAMES.length] });
+            aiCounter += 1;
+          }
+          nextArcheryRoster = { subMode: 'pvp', red, blue };
+        } else {
+          const coop = sorted.slice(0, 3).map((p) => ({ deviceId: p.deviceId, name: p.name, isAi: false }));
+          nextArcheryRoster = { subMode: 'coop', coop, aiMates: ['黑熊', '雲豹'] };
+        }
+        archeryRosterRef.current = nextArcheryRoster;
+        archerySeedRef.current = nextArcherySeed;
+        archerySettledRef.current = false;
+      }
+
       await channelRef.current.track({
         deviceId: myDeviceIdRef.current,
         name: playerName.trim(),
@@ -1467,7 +1607,10 @@ export const BattleGame = ({
           matchId: nextMatchId,
           hostDeviceId: myDeviceIdRef.current,
           guestDeviceId: opp?.deviceId || '',
-          arena2v2Roster: next2v2Roster
+          arena2v2Roster: next2v2Roster,
+          archeryRoster: nextArcheryRoster,
+          archerySeed: nextArcherySeed,
+          archeryDistance
         }
       });
       startGame(gameMode);
@@ -1530,7 +1673,11 @@ export const BattleGame = ({
     // 請求全螢幕沉浸體驗 (支援 iPad)
     enterFullscreen();
 
-    if (activeMode === 'word-arena') {
+    if (activeMode === 'word-arena' || isArcheryBattleMode(activeMode)) {
+      if (isArcheryBattleMode(activeMode)) {
+        archeryActiveIdsRef.current = new Set(playersRef.current.map(p => p.deviceId));
+        archerySettledRef.current = false;
+      }
       setCurrentMeteor(null);
       return;
     }
@@ -1851,6 +1998,17 @@ export const BattleGame = ({
       );
     }
 
+    if (localActiveGame === 'archery-ranking') {
+      return (
+        <ArcheryRankingGame
+          words={words}
+          settings={settings}
+          practiceOnly={true}
+          onBack={() => setLocalActiveGame(null)}
+        />
+      );
+    }
+
     const LOCAL_BATTLE_GAMES = [
       {
         id: 'word-arena',
@@ -1873,16 +2031,28 @@ export const BattleGame = ({
         badge: localPlayerMode === '1p' ? '1P vs AI' : '2P 同機棋盤',
       },
       ...(localPlayerMode === '1p'
-        ? [{
-            id: 'castle-war',
-            title: '霧臺城堡戰爭',
-            enTitle: 'CASTLE WAR',
-            desc: '答題拉霸強化弓手軍團，張弓調整仰角轟垮山豬將軍城堡！',
-            icon: Flame,
-            accent: 'from-rose-600 to-amber-500',
-            border: 'border-rose-400/50',
-            badge: '1P vs AI 練兵',
-          }]
+        ? [
+            {
+              id: 'castle-war',
+              title: '霧臺城堡戰爭',
+              enTitle: 'CASTLE WAR',
+              desc: '答題拉霸強化弓手軍團，張弓調整仰角轟垮山豬將軍城堡！',
+              icon: Flame,
+              accent: 'from-rose-600 to-amber-500',
+              border: 'border-rose-400/50',
+              badge: '1P vs AI 練兵',
+            },
+            {
+              id: 'archery-ranking',
+              title: isZh ? '霧臺反曲弓射箭賽' : 'Wutai Archery Ranking',
+              enTitle: 'ARCHERY RANKING',
+              desc: isZh ? '10/30/70m 反曲弓個人排名賽與動物隊友 3v3 八強淘汰賽！' : '10/30/70m recurve solo ranking & 3v3 bracket tournament!',
+              icon: Target,
+              accent: 'from-emerald-600 to-teal-500',
+              border: 'border-emerald-400/50',
+              badge: isZh ? '1P 個人/團賽' : '1P Solo/Team',
+            },
+          ]
         : []),
     ];
 
@@ -2098,7 +2268,7 @@ export const BattleGame = ({
                       </span>
                       <h3 className="text-lg sm:text-2xl font-black text-white">多人連線</h3>
                       <p className="text-xs text-slate-300 mt-1 hidden sm:block">
-                        進入 1001～1003 三大即時連線擂台，最多 4 人同房競技！
+                        {isZh ? '進入 1001～1003 三大即時連線擂台，支援 4 人防衛戰或 6 人 3v3 射箭！' : 'Join rooms 1001–1003 for live 2–6 player battles!'}
                       </p>
                     </div>
                   </div>
@@ -2187,7 +2357,9 @@ export const BattleGame = ({
               ⚔️ 星際連線死鬥競技場
             </h2>
             <p className="text-[11px] sm:text-xs font-bold text-purple-200/80 max-w-xl mx-auto mb-3">
-              全校最多同時開放 3 組擂台（每組 2~4 人），跨載具秒速連線！連對 3 題發動突襲赤紅隕石，連對 5 題施加重力壓制！
+              {isZh
+                ? '全校開放 3 組擂台：支援 2~4 人防衛／快打，以及最多 6 人反曲弓 3v3 對戰與 3P 合作八強賽！'
+                : '3 school arenas: 2–4P Meteor/Word Arena, 2–6P 3v3 Archery PvP & 1–3P Co-op Tournament!'}
             </p>
 
             {/* 兩欄並排：左側暱稱輸入、右側 4 碼 PIN 快速加入 */}
@@ -2321,7 +2493,7 @@ export const BattleGame = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {FIXED_ARENAS.map((arena) => {
               const state = arenaStates[arena.id] || { count: 0, isBattling: false, hostName: '', playerNames: [] };
-              const maxRoomPlayers = 4;
+              const maxRoomPlayers = getMaxPlayersForMode(state.gameMode || 'meteor');
               const isEmpty = (state.count === 0 || state.isGhost) && !state.isBattling;
               const isWaiting = !state.isGhost && state.count > 0 && state.count < maxRoomPlayers && !state.isBattling;
               const isFullOrBattling = !state.isGhost && (state.isBattling || state.count >= maxRoomPlayers);
@@ -2485,7 +2657,7 @@ export const BattleGame = ({
             })}
           </div>
 
-          {Object.values(arenaStates).every(s => s.isBattling || s.count >= 4) && (
+          {Object.values(arenaStates).every(s => s.isBattling || s.count >= getMaxPlayersForMode(s.gameMode || 'meteor')) && (
             <div className="mt-6 p-4 rounded-2xl bg-amber-950/70 border-2 border-amber-400/50 text-center animate-fadeIn">
               <p className="text-sm font-black text-amber-300 mb-1">
                 ⚔️ 全校三大擂台目前全數客滿激戰中 (12/12 滿員)！
@@ -2654,7 +2826,7 @@ export const BattleGame = ({
               </div>
 
               {isHost ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => handleSelectGameMode('meteor')}
@@ -2666,8 +2838,8 @@ export const BattleGame = ({
                   >
                     <span className="text-base">☄️</span>
                     <div className="text-left">
-                      <div>星空防衛戰</div>
-                      <div className="text-[9px] font-normal text-slate-400">2~4人突襲戰</div>
+                      <div>{isZh ? '星空防衛戰' : 'Meteor'}</div>
+                      <div className="text-[9px] font-normal text-slate-400">{isZh ? '2~4人突襲戰' : '2–4P Raid'}</div>
                     </div>
                   </button>
 
@@ -2682,8 +2854,40 @@ export const BattleGame = ({
                   >
                     <span className="text-base">⚔️</span>
                     <div className="text-left">
-                      <div>單字快打擂台</div>
-                      <div className="text-[9px] font-normal text-slate-400">2人1v1 · 3~4人2v2</div>
+                      <div>{isZh ? '單字快打擂台' : 'Word Arena'}</div>
+                      <div className="text-[9px] font-normal text-slate-400">{isZh ? '2人1v1 · 3~4人2v2' : '1v1 / 2v2'}</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGameMode('archery-pvp')}
+                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      gameMode === 'archery-pvp'
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200 shadow-[0_0_15px_rgba(16,185,129,0.35)] ring-1 ring-emerald-300'
+                        : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-base">🏹</span>
+                    <div className="text-left">
+                      <div>{isZh ? '反曲弓 3v3' : 'Archery 3v3'}</div>
+                      <div className="text-[9px] font-normal text-slate-400">{isZh ? '2~6人 PvP對戰' : '2–6P PvP'}</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGameMode('archery-coop')}
+                    className={`p-2 rounded-xl border-2 font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      gameMode === 'archery-coop'
+                        ? 'border-teal-400 bg-teal-500/25 text-teal-200 shadow-[0_0_15px_rgba(20,184,166,0.35)] ring-1 ring-teal-300'
+                        : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-base">🏆</span>
+                    <div className="text-left">
+                      <div>{isZh ? '射箭合作八強' : 'Archery Co-op'}</div>
+                      <div className="text-[9px] font-normal text-slate-400">{isZh ? '1~3人 Co-op vs AI' : '1–3P vs AI'}</div>
                     </div>
                   </button>
 
@@ -2698,8 +2902,8 @@ export const BattleGame = ({
                   >
                     <span className="text-base">🃏</span>
                     <div className="text-left">
-                      <div>星際翻牌</div>
-                      <div className="text-[9px] font-normal text-slate-400">籌備建置中</div>
+                      <div>{isZh ? '星際翻牌' : 'Memory'}</div>
+                      <div className="text-[9px] font-normal text-slate-400">{isZh ? '籌備建置中' : 'Coming Soon'}</div>
                     </div>
                   </button>
                 </div>
@@ -2710,11 +2914,72 @@ export const BattleGame = ({
                       ? '☄️ 星空防衛戰 (3D/2D 搶答突襲)'
                       : gameMode === 'word-arena'
                         ? '⚔️ 單字快打擂台 (2人1v1 / 3~4人2v2)'
-                        : '🃏 星際記憶翻牌 (八大功能牌對決)'}
+                        : gameMode === 'archery-pvp'
+                          ? (isZh ? '🏹 反曲弓 3v3 玩家對戰 (2~6人 PvP)' : '🏹 Archery 3v3 PvP (2–6P)')
+                          : gameMode === 'archery-coop'
+                            ? (isZh ? '🏆 反曲弓 3P 合作八強戰 (vs AI)' : '🏆 Archery 3P Co-op Tournament')
+                            : '🃏 星際記憶翻牌 (八大功能牌對決)'}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-purple-300">
-                    同步房主中
+                    {isZh ? '同步房主中' : 'Synced'}
                   </span>
+                </div>
+              )}
+
+              {/* 反曲弓射箭連線專屬：距離與分隊設定 */}
+              {isArcheryBattleMode(gameMode) && (
+                <div className="mt-2 p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-400/35 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black text-emerald-300">
+                    <span>
+                      {gameMode === 'archery-pvp'
+                        ? (isZh ? '🏹 3v3 紅藍對抗（空位自動補熊級 AI）' : '🏹 3v3 Red vs Blue (AI fills empty slots)')
+                        : (isZh ? '🏆 1~3人同隊挑戰八強錦標賽（空位補 AI）' : '🏆 1–3P Co-op 8-Team Bracket (AI fills empty)')}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[10, 30, 70].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => handleSelectArcheryDistance(d)}
+                          className={`px-2 py-0.5 rounded-md border font-black transition cursor-pointer ${
+                            archeryDistance === d
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                              : 'bg-slate-900/70 text-slate-300 border-white/10 hover:border-white/30'
+                          } ${!isHost ? 'opacity-80 cursor-default' : ''}`}
+                        >
+                          {d}m
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {gameMode === 'archery-pvp' && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-slate-300">
+                        {isZh ? '我的分隊偏好：' : 'My Team:'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { id: 'auto', labelZh: '自動平衡', labelEn: 'Auto' },
+                          { id: 'red', labelZh: '🔴 紅隊', labelEn: '🔴 Red' },
+                          { id: 'blue', labelZh: '🔵 藍隊', labelEn: '🔵 Blue' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleSelectArcheryTeam(opt.id)}
+                            className={`px-2.5 py-0.5 rounded-lg border text-[10px] font-black cursor-pointer transition ${
+                              archeryTeamPref === opt.id
+                                ? 'bg-amber-400 text-slate-950 border-amber-200'
+                                : 'bg-slate-900/80 text-slate-300 border-white/15 hover:border-white/35'
+                            }`}
+                          >
+                            {isZh ? opt.labelZh : opt.labelEn}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2774,7 +3039,7 @@ export const BattleGame = ({
                 <div className="flex items-center gap-2">
                   <span className="flex items-center gap-1">
                     <Users className="w-3.5 h-3.5 text-purple-400" />
-                    <span>參賽成員 ({players.length}/4 人)</span>
+                    <span>參賽成員 ({players.length}/{getMaxPlayersForMode(gameMode)} 人)</span>
                   </span>
                   <span className="font-mono text-[10px] font-bold text-amber-300 bg-amber-950/80 px-2 py-0.5 rounded-lg border border-amber-500/40">
                     ⏳ {Math.floor(lobbyIdleCountdown / 60)}:{String(lobbyIdleCountdown % 60).padStart(2, '0')}
@@ -2813,6 +3078,17 @@ export const BattleGame = ({
                       <span className="truncate max-w-[140px] sm:max-w-[180px]">
                         {p.name} {p.deviceId === myDeviceIdRef.current ? '(你)' : ''}
                       </span>
+                      {p.teamSide && gameMode === 'archery-pvp' && (
+                        <span className={`text-[10px] font-black px-1.5 py-0.2 rounded-md border shrink-0 ${
+                          p.teamSide === 'red'
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                            : p.teamSide === 'blue'
+                              ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+                              : 'bg-slate-700/60 text-slate-300 border-slate-600'
+                        }`}>
+                          {p.teamSide === 'red' ? '🔴 紅隊' : p.teamSide === 'blue' ? '🔵 藍隊' : '⚡ 自動'}
+                        </span>
+                      )}
                       {p.isHost && (
                         <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0">
                           👑 房主
@@ -2835,7 +3111,7 @@ export const BattleGame = ({
                 ))}
 
                 {/* 顯示空位等待插槽 */}
-                {Array.from({ length: Math.max(0, 4 - players.length) }).map((_, emptyIdx) => (
+                {Array.from({ length: Math.max(0, getMaxPlayersForMode(gameMode) - players.length) }).map((_, emptyIdx) => (
                   <div
                     key={`empty-${emptyIdx}`}
                     className="p-2 rounded-xl border border-dashed border-white/15 bg-slate-950/40 flex items-center justify-center text-[11px] font-bold text-slate-500 gap-1.5"
@@ -2850,21 +3126,28 @@ export const BattleGame = ({
             {/* 下半部：開戰控制按鈕 */}
             <div className="pt-2 border-t border-white/10 shrink-0 mt-2">
               {isHost ? (
-                <Button3D
-                  variant={players.length >= 2 ? "rose" : "slate"}
-                  size="md"
-                  disabled={players.length < 2}
-                  onClick={handleStartGameBroadcast}
-                  className="w-full shadow-lg shadow-rose-500/25"
-                  icon={Play}
-                >
-                  {players.length < 2
-                    ? '等待同學加入 (至少 2 人)...'
-                    : players.length === 4
-                      ? '🚀 開戰！(4 人滿員決戰)'
-                      : `🚀 開戰！(${players.length} 人即刻開局)`
-                  }
-                </Button3D>
+                (() => {
+                  const minPlayers = gameMode === 'archery-coop' ? 1 : 2;
+                  const maxPlayers = getMaxPlayersForMode(gameMode);
+                  const canStart = players.length >= minPlayers;
+                  return (
+                    <Button3D
+                      variant={canStart ? "rose" : "slate"}
+                      size="md"
+                      disabled={!canStart}
+                      onClick={handleStartGameBroadcast}
+                      className="w-full shadow-lg shadow-rose-500/25"
+                      icon={Play}
+                    >
+                      {!canStart
+                        ? `等待同學加入 (至少 ${minPlayers} 人)...`
+                        : players.length === maxPlayers
+                          ? `🚀 開戰！(${maxPlayers} 人滿員決戰)`
+                          : `🚀 開戰！(${players.length} 人即刻開局)`
+                      }
+                    </Button3D>
+                  );
+                })()
               ) : (
                 <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 text-center animate-pulse">
                   <p className="text-xs font-black text-pink-300">
@@ -2880,7 +3163,7 @@ export const BattleGame = ({
 
         {/* ── 底部提示條 ── */}
         <footer className="relative z-20 w-full text-center py-1 shrink-0 text-[10px] text-slate-400 font-bold">
-          霧臺國小星際連線擂台 • 自動心跳保活 • 支援 2~4 人跨載具秒速連線
+          霧臺國小星際連線擂台 • 自動心跳保活 • 支援 2~6 人跨載具秒速連線
         </footer>
       </div>
     );
@@ -3025,6 +3308,82 @@ export const BattleGame = ({
             返回擂台大廳
           </Button3D>
         </div>
+      </div>
+    );
+  }
+
+  // ── 畫面 4B：反曲弓射箭連線 (3v3 PvP / 3P 合作八強賽) ──
+  if (isArcheryBattleMode(gameMode)) {
+    const roster = archeryRosterRef.current;
+    const myId = myDeviceIdRef.current;
+    let mpConfig = null;
+    if (gameMode === 'archery-pvp' && roster?.subMode === 'pvp') {
+      const inBlue = roster.blue?.some((s) => !s.isAi && s.deviceId === myId);
+      const rawMeTeam = inBlue ? roster.blue : roster.red;
+      const rawOppTeam = inBlue ? roster.red : roster.blue;
+      const meIdx = rawMeTeam.findIndex((s) => !s.isAi && s.deviceId === myId);
+      const orderedMe = meIdx >= 0
+        ? [rawMeTeam[meIdx], ...rawMeTeam.slice(0, meIdx), ...rawMeTeam.slice(meIdx + 1)]
+        : [{ deviceId: myId, name: playerName.trim() || 'P1', isAi: false }, ...rawMeTeam.slice(1)];
+      mpConfig = {
+        matchId: arenaMatchIdRef.current || `archery-pvp-${Date.now()}`,
+        myDeviceId: myId,
+        isHost,
+        subMode: 'pvp',
+        dist: archeryDistance,
+        seed: archerySeedRef.current,
+        meTeam: orderedMe,
+        oppTeam: rawOppTeam,
+      };
+    } else {
+      const coopList = roster?.coop || [{ deviceId: myId, name: playerName.trim() || 'P1', isAi: false }];
+      const meIdx = coopList.findIndex((s) => !s.isAi && s.deviceId === myId);
+      const orderedMe = meIdx >= 0
+        ? [coopList[meIdx], ...coopList.slice(0, meIdx), ...coopList.slice(meIdx + 1)]
+        : [{ deviceId: myId, name: playerName.trim() || 'P1', isAi: false }, ...coopList];
+      mpConfig = {
+        matchId: arenaMatchIdRef.current || `archery-coop-${Date.now()}`,
+        myDeviceId: myId,
+        isHost,
+        subMode: 'coop',
+        dist: archeryDistance,
+        seed: archerySeedRef.current,
+        meTeam: orderedMe,
+        aiMates: roster?.aiMates || ['黑熊', '雲豹'],
+      };
+    }
+
+    return (
+      <div className="fixed inset-0 z-[70] bg-slate-950">
+        <ArcheryRankingGame
+          words={words}
+          settings={{ ...settings, selectedUnits: battleUnitsRef.current }}
+          practiceOnly={true}
+          mode={gameMode}
+          roomId={selectedArena?.id}
+          playerNameOverride={playerName.trim()}
+          multiplayerConfig={mpConfig}
+          hideSettlementOverlay={true}
+          bridgeRef={archeryBridgeRef}
+          onBridgeMessage={(msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'WUTAI_NET_SEND' && channelRef.current) {
+              channelRef.current.send({
+                type: 'broadcast',
+                event: 'archery-net',
+                payload: { senderId: myDeviceIdRef.current, data: msg.payload },
+              });
+            } else if (msg.type === 'WUTAI_GAME_COMPLETE') {
+              if (archerySettledRef.current) return;
+              archerySettledRef.current = true;
+              if (msg.payload?.won) {
+                const book = battleUnitsRef.current[0]?.split('-')[0] || '1';
+                recordBattleWin({ book, name: playerName.trim() });
+              }
+            }
+          }}
+          onBack={handleLeaveRoom}
+        />
       </div>
     );
   }

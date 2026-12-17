@@ -164,6 +164,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: 'Quiz slot & archery siege'
   },
   {
+    id: 'adv_game_archery_ranking',
+    category: 'game',
+    targetView: 'archery-ranking',
+    icon: '🎯',
+    colorTheme: 'emerald',
+    weight: 10,
+    titleZh: '霧臺反曲弓射箭賽',
+    titleEn: 'Wutai Archery Ranking',
+    shortZh: '10/30/70m 個人與八強賽',
+    shortEn: 'Recurve solo & 3v3 bracket'
+  },
+  {
     id: 'adv_game_escape',
     category: 'game',
     targetView: 'escape',

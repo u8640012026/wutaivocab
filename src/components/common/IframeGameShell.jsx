@@ -16,8 +16,15 @@ export const IframeGameShell = ({
   honorMode,
   honorBook,
   practiceOnly = false,
+  hideSettlementOverlay = false,
+  winTitleZh = '🎉 守城大捷！成績結算',
+  winTitleEn = '🎉 Victory! Match Summary',
+  loseTitleZh = '💪 再接再厲！戰績結算',
+  loseTitleEn = '💪 Nice Try! Match Summary',
   buildInitPayload,
   buildMoreQuestions,
+  onBridgeMessage,
+  bridgeRef,
   onBack,
 }) => {
   const { lang } = useI18n();
@@ -27,17 +34,43 @@ export const IframeGameShell = ({
   const [completion, setCompletion] = useState(null);
   const [iframeKey, setIframeKey] = useState(0);
   const initSentRef = useRef(false);
-  const callbacksRef = useRef({ buildInitPayload, buildMoreQuestions, toggleTheme, onBack });
+  const callbacksRef = useRef({
+    buildInitPayload,
+    buildMoreQuestions,
+    onBridgeMessage,
+    toggleTheme,
+    onBack,
+    hideSettlementOverlay,
+  });
 
   useEffect(() => {
-    callbacksRef.current = { buildInitPayload, buildMoreQuestions, toggleTheme, onBack };
-  }, [buildInitPayload, buildMoreQuestions, toggleTheme, onBack]);
+    callbacksRef.current = {
+      buildInitPayload,
+      buildMoreQuestions,
+      onBridgeMessage,
+      toggleTheme,
+      onBack,
+      hideSettlementOverlay,
+    };
+  }, [buildInitPayload, buildMoreQuestions, onBridgeMessage, toggleTheme, onBack, hideSettlementOverlay]);
 
   const postToGame = (msg) => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     win.postMessage(msg, window.location.origin);
   };
+
+  useEffect(() => {
+    if (!bridgeRef) return undefined;
+    bridgeRef.current = {
+      postToGame,
+      sendNetRecv: (payload) => postToGame({ type: 'WUTAI_NET_RECV', payload }),
+      sendHonorResult: (payload) => postToGame({ type: 'WUTAI_HONOR_RESULT', payload }),
+    };
+    return () => {
+      bridgeRef.current = null;
+    };
+  }, [bridgeRef]);
 
   // Real-time theme sync
   useEffect(() => {
@@ -53,6 +86,7 @@ export const IframeGameShell = ({
   useEffect(() => {
     const handleMessage = (event) => {
       if (event.origin !== window.location.origin) return;
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
       const data = event.data;
       if (!data || typeof data !== 'object') return;
 
@@ -65,10 +99,11 @@ export const IframeGameShell = ({
         }
         case 'WUTAI_REQUEST_QUESTIONS': {
           const count = Number(data.count) || 30;
-          const questions = callbacksRef.current.buildMoreQuestions?.(count, data.gradeBand) || [];
+          const requestedBand = data.gradeBand || data.payload?.gradeBand || null;
+          const questions = callbacksRef.current.buildMoreQuestions?.(count, requestedBand) || [];
           postToGame({
             type: 'WUTAI_QUESTIONS',
-            payload: { questions, replace: Boolean(data.replace) },
+            payload: { questions, replace: Boolean(data.replace || requestedBand) },
           });
           break;
         }
@@ -86,12 +121,20 @@ export const IframeGameShell = ({
             durationSec: Math.max(1, Math.round(Number(p.durationSec) || 1)),
             wrongItems: Array.isArray(p.wrongItems) ? p.wrongItems : [],
           };
-          setTimeout(() => {
-            setCompletion(nextCompletion);
-          }, 900);
+          callbacksRef.current.onBridgeMessage?.(data);
+          if (!callbacksRef.current.hideSettlementOverlay) {
+            setTimeout(() => {
+              setCompletion(nextCompletion);
+            }, 900);
+          }
+          break;
+        }
+        case 'WUTAI_NET_SEND': {
+          callbacksRef.current.onBridgeMessage?.(data);
           break;
         }
         case 'WUTAI_EXIT_GAME': {
+          callbacksRef.current.onBridgeMessage?.(data);
           callbacksRef.current.onBack?.();
           break;
         }
@@ -132,7 +175,7 @@ export const IframeGameShell = ({
       />
 
       {/* Unified WutaiVocab Settlement & Honor Overlay */}
-      {completion && (
+      {completion && !hideSettlementOverlay && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="relative w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl my-auto">
             <button
@@ -148,8 +191,8 @@ export const IframeGameShell = ({
                 completion.won ? 'text-amber-500' : 'text-slate-700 dark:text-slate-200'
               }`}>
                 {completion.won
-                  ? (isZh ? '🎉 守城大捷！成績結算' : '🎉 Victory! Match Summary')
-                  : (isZh ? '💪 再接再厲！戰績結算' : '💪 Nice Try! Match Summary')}
+                  ? (isZh ? winTitleZh : winTitleEn)
+                  : (isZh ? loseTitleZh : loseTitleEn)}
               </div>
               <div className="mt-2 flex justify-center gap-3 text-sm font-bold text-slate-600 dark:text-slate-300">
                 <span>{isZh ? `答對 ${completion.correctCount}/${completion.totalCount} 題` : `${completion.correctCount}/${completion.totalCount} Correct`}</span>

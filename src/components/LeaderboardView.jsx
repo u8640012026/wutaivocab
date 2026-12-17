@@ -171,6 +171,7 @@ export const GAME_KING_CATEGORIES = [
       { id: 'snake', name: '叢林神山貪蛇', icon: Zap, unit: '分', modeKeys: ['snake-normal', 'snake-survival', 'snake-easy', 'snake-casual', 'snake-hard'] },
       { id: 'hoops', name: '籃球神射手', icon: Target, unit: '分', modeKeys: ['hoops-vocab', 'hoops-abc', 'hoops'] },
       { id: 'castle-war', name: '霧臺城堡戰爭', icon: Swords, unit: '分', modeKeys: ['castle-vocab', 'castle-abc', 'castle-war'] },
+      { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', icon: Target, unit: '分', modeKeys: ['archery-vocab', 'archery-abc', 'archery-ranking'] },
       { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '秒', modeKeys: ['word-arena', 'word-arena-abc'] }
     ]
   },
@@ -651,7 +652,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
       'escape', 'spotter', 'maze', 'memory', 'srpg',
-      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'word-arena',
+      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'
     ];

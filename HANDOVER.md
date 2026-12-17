@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-14（《霧臺守護戰棋》備戰營地／第 0 關中文語音互動教學／Boss 登場橫幅上線 `c043245` ＋《籃球神射手》節拍 BGM 與 3D 霓虹應援彩帶氛圍升級 `676d467`）  
+> **最後整理**：2026-12-17（《霧臺反曲弓射箭賽 / Archery Ranking》Bridge v1.0 全站對接 ＋ 連線 3v3 PvP / 3P 合作八強賽上線 ＋ `bridgeQuestionEngine.js` 共用引擎抽取完成）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -121,7 +121,17 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
-- **2026-12-17 大廳「競技殿堂」更名與《霧臺反曲弓射箭賽 / Archery Ranking》交接定案（待新對話動工）**：
+- **2026-12-17 《霧臺反曲弓射箭賽 / Wutai Archery Ranking》Bridge v1.0 全站對接與多人連線雙子模式上線（`?view=archery-ranking`）**：
+  1. **遊戲與懶載入資產置入 (`public/games/archery-ranking/`)**：
+     - 完整置入 Muse Bridge v1.0 `index.html` 與 20 檔資產（14 張 WebP 水彩圖＋6 首 160kbps 延遲載入 BGM），並擴充 `MP` 連線同步引擎支援 `archery-pvp`（3v3 PvP 搶 3 分、90s/45s 局時限、斷線自動補熊級 AI）與 `archery-coop`（1–3P 合作八強淘汰賽，種子鎖定賽程／AI／道具抽籤同步）。
+  2. **共用題庫引擎抽取與外殼對接 (`src/utils/bridgeQuestionEngine.js` / `src/games/archery-ranking/ArcheryRankingGame.jsx` / `IframeGameShell.jsx`)**：
+     - 抽取 `bridgeQuestionEngine.js` 供城堡戰爭與反曲弓射箭共用 10 題題袋洗牌（`lower` 100% 選單字、`middle` 7:3 選單字/辨拼錯字、`upper` 5:3:2 選單字/辨錯字/句子填空）。
+     - 擴充 `IframeGameShell.jsx` 支援雙向 `WUTAI_NET_SEND` / `WUTAI_NET_RECV` 轉發、`bridgeRef` 與自訂結算標題；單人結算接軌 `HonorSubmissionCard`（金幣、排行榜、八星秘典、今日冒險任務、訪客 `999999` 隔離）。
+  3. **全站入口與多人連線 6 格座位擴充 (`App.jsx` / `Lobby.jsx` / `LeaderboardView.jsx` / `dailyAdventureHelper.js` / `BattleGame.jsx` / `smoke_test.mjs`)**：
+     - 接入「競技殿堂（9 款挑戰）」、四大天王「遊戲之王」榜單、今日冒險任務池、`BattleGame` 1P 練兵入口與房間 `1001`–`1003` 擴充至 **6 格座位**（支援紅藍分隊與 10/30/70m 距離切換，連線僅計勝場不發金幣）。
+     - 通過 `npm run lint`（0 errors）、`npm run build`（28.98s）、6 階段 `smoke_test.mjs`（含 `archery-ranking` G1/G4/G6 題型注入）與無頭 Chrome `archery-pvp` / `archery-coop` 連線協定實測。
+
+- **2026-12-17 大廳「競技殿堂」更名與《霧臺反曲弓射箭賽 / Archery Ranking》交接定案（已完成對接）**：
   1. **館別更名 (`Lobby.jsx` / `LeaderboardView.jsx`)**：依專案規劃將原「極速反應」更名為 **「競技殿堂 (`COMPETITIVE ARENA`)」**（內部 `id: 'speed'` 維持相容），準備容納競技攻防與射箭等高品質競技遊戲。
   2. **反曲弓射箭賽交接定案 (`docs/ai-handoff/archery-ranking/`)**：
      - 收錄 Muse `archery-ranking-bridge-package.zip` Bridge v1.0 規格書（[`2026-12-17-claude-bridge-v1-archery-ranking.md`](docs/ai-handoff/archery-ranking/2026-12-17-claude-bridge-v1-archery-ranking.md)）與架構決策備忘（[`2026-12-17-design-decisions.md`](docs/ai-handoff/archery-ranking/2026-12-17-design-decisions.md)）。

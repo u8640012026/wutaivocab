@@ -138,6 +138,7 @@ const ALL_GAME_IDS = [
   'snake',
   'hoops',
   'castle-war',
+  'archery-ranking',
   'sentence',
   'quiz-choice',
   'quiz-listening',
@@ -1731,6 +1732,41 @@ async function run() {
     }
   }
   console.log('  ✓ Castle War (castle-war): Bridge v1.0 iframe + G1/G4/G6 quiz injection verified');
+
+  // 5D-archery-ranking. 霧臺反曲弓射箭賽 (archery-ranking)：Bridge v1.0 iframe + 低/中/高年級題型分流 + 開始/答題 E2E
+  for (const arCase of [
+    { label: 'G1 Lower (Word Choice)', query: 'grade=1&book=abc' },
+    { label: 'G4 Middle (Choice+Spelling)', query: 'grade=4&book=3' },
+    { label: 'G6 Upper (Choice+Spelling+Cloze)', query: 'grade=6&book=7' },
+  ]) {
+    client.exceptions = [];
+    await client.send('Page.navigate', { url: `${BASE_URL}/?view=archery-ranking&${arCase.query}` });
+    await waitForAppReady();
+    await new Promise(r => setTimeout(r, 850));
+    const arCheck = await client.evaluate(`
+      (async () => {
+        const shell = document.querySelector('[data-iframe-game="archery-ranking"]');
+        const iframe = shell && shell.querySelector('iframe');
+        if (!shell || !iframe) return { ok: false, reason: 'missing iframe shell' };
+        const doc = iframe.contentDocument;
+        if (!doc) return { ok: false, reason: 'cannot access same-origin iframe document' };
+        const startBtn = doc.getElementById('startBtn');
+        if (!startBtn) return { ok: false, reason: 'missing #startBtn inside iframe' };
+        startBtn.click();
+        await new Promise(r => setTimeout(r, 450));
+        const opts = doc.querySelectorAll('#qOptions .opt');
+        if (!opts || opts.length === 0) return { ok: false, reason: 'missing quiz options inside iframe' };
+        const txt = document.body.innerText || '';
+        return {
+          ok: !txt.includes('畫面載入遇到小插曲') && opts.length >= 3 && Boolean(doc.getElementById('scene')),
+        };
+      })()
+    `);
+    if (!arCheck?.ok || client.exceptions.length > 0) {
+      failures.push({ target: `Archery Ranking (${arCase.label})`, details: arCheck, exceptions: client.exceptions });
+    }
+  }
+  console.log('  ✓ Archery Ranking (archery-ranking): Bridge v1.0 iframe + G1/G4/G6 quiz injection verified');
 
   // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
   client.exceptions = [];
