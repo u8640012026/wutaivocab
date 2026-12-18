@@ -15,6 +15,7 @@ import { HomeScene } from '../town/HomeScene';
 import { WisdomCardModal } from '../town/WisdomCardModal';
 import { WardrobeModal } from '../town/WardrobeModal';
 import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
+import { recordActivityStat } from '../../services/supabase';
 import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
 import { WUTAI_SCHOOL_INDOOR } from './worlds/wutaiSchoolIndoor';
 import { WUTAI_HOME_INDOOR } from './worlds/wutaiHomeIndoor';
@@ -1029,6 +1030,12 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     }, 250);
     return () => clearInterval(timer);
   }, [inTagMode, tagState?.phase, tagState?.countdownEndsAt, tagState?.ghostActiveSince, tagState?.ghostQuizEndsAt, tagState?.disconnectedGhost, localTagProtectedUntil]);
+
+  useEffect(() => {
+    if (inTagMode && tagState?.phase === 'playing' && Number(tagState?.ghostActiveSince || 0) > 0) {
+      recordActivityStat('town-tag');
+    }
+  }, [inTagMode, tagState?.phase, tagState?.ghostActiveSince]);
 
   // Owner-computed +2 NPC local AI simulation & sync loop
   npcLoopDataRef.current = {

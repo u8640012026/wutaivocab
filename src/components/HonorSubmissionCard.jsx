@@ -3,7 +3,8 @@ import { Button3D } from './ui/Button3D';
 import { useI18n } from '../context/I18nContext';
 import { useStudent } from '../context/StudentContext';
 import { formatStudentDisplayName, isBookInOwnGrade, isAlphabetGameMode, isTeacherRoleStudent } from '../utils/studentIdHelper';
-import { checkIfQualifiesForTop50, uploadScore } from '../services/supabase';
+import { checkIfQualifiesForTop50, uploadScore, recordActivityStat } from '../services/supabase';
+import { mapModeToActivityId } from '../utils/popularActivitiesHelper';
 import { CertificateModal } from './CertificateModal';
 import { getAccuracyLevel } from '../services/certificateGenerator';
 import { getProfanityError } from '../services/profanityFilter';
@@ -46,6 +47,7 @@ export const HonorSubmissionCard = ({
   const grantedCoinsRef = useRef(0);
   const [awardedInfo, setAwardedInfo] = useState({ delta: 0, reason: '', type: 'none' });
   const dailyTaskTriggeredRef = useRef(false);
+  const activityStatTriggeredRef = useRef(false);
   const [dailyAdvResult, setDailyAdvResult] = useState(null);
 
   // 支援雙向相容 mode/gameMode 與 book/qualifyingBook
@@ -53,6 +55,15 @@ export const HonorSubmissionCard = ({
   const rawBook = book || qualifyingBook;
   const isAlphabet = isAlphabetGameMode(actualMode, rawBook);
   const effectiveBook = rawBook || (isAlphabet ? 'abc' : null);
+
+  // 🔥 熱門活動計次（僅於正常完賽進入結算畫面時觸發，含 10 分鐘冷卻防刷）
+  useEffect(() => {
+    if (activityStatTriggeredRef.current) return;
+    const actId = mapModeToActivityId(actualMode);
+    if (!actId) return;
+    activityStatTriggeredRef.current = true;
+    recordActivityStat(actId);
+  }, [actualMode]);
 
   // 🌟 今日冒險任務自動結算（只要正常走到結算畫面且有互動／時長 >= 8 秒，不論勝敗皆發獎）
   useEffect(() => {

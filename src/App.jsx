@@ -832,6 +832,9 @@ export function App() {
               words={words}
               onBack={() => handleNavigate('lobby')}
               onOpenTeacherHub={handleOpenTeacherHub}
+              onNavigateActivity={(item) => {
+                if (item?.targetView) handleNavigate(item.targetView);
+              }}
             />
           )}
 

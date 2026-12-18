@@ -4,7 +4,7 @@ import { Button3D } from '../../components/ui/Button3D';
 import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { soundEngine } from '../../services/audio';
-import { supabase, getDeviceId, recordBattleWin } from '../../services/supabase';
+import { supabase, getDeviceId, recordBattleWin, recordActivityStat } from '../../services/supabase';
 import { generateSmartOptions } from '../../services/distractorHelper';
 import { getProfanityError } from '../../services/profanityFilter';
 import confetti from 'canvas-confetti';
@@ -1076,6 +1076,7 @@ export const BattleGame = ({
     setFinalLeaderboard(sorted);
     setWinnerName(champion?.name || '無人生還');
     setView('result');
+    recordActivityStat('battle');
 
     soundEngine.win();
     try {

@@ -18,8 +18,10 @@ import {
   FileSpreadsheet, Sparkles, Trophy, Swords, Shield, Activity,
   Megaphone, Download, RotateCw, Search, Calendar, Filter, Users,
   Database, Clock, AlertTriangle, FileCheck2, ZoomIn, Award, BarChart3,
-  GraduationCap, Globe, Sun, Moon, BookOpen, Compass, Volume2, Copy, ExternalLink
+  GraduationCap, Globe, Sun, Moon, BookOpen, Compass, Volume2, Copy, ExternalLink,
+  Flame, MessageSquareText
 } from 'lucide-react';
+import { TeacherCommunityPromoPanel } from './TeacherCommunityPromoPanel';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { useStudent } from '../context/StudentContext';
@@ -970,6 +972,8 @@ export const TeacherHub = ({
         <div className="flex flex-wrap gap-2 mb-5">
           {[
             { id: 'promotion', zh: '學年升級換號', en: 'Grade Promotion', icon: GraduationCap, cls: 'bg-violet-600 text-white shadow-violet-600/30' },
+            { id: 'promo', zh: 'Promo 熱門活動', en: 'Promo Activities', icon: Flame, cls: 'bg-orange-600 text-white shadow-orange-600/30' },
+            { id: 'community', zh: '留言板管理', en: 'Campus Board', icon: MessageSquareText, cls: 'bg-emerald-600 text-white shadow-emerald-600/30' },
             { id: 'system', zh: '雲端系統體檢', en: 'System Diagnostics', icon: Activity, cls: 'bg-blue-600 text-white shadow-blue-600/30' },
             ...(isSuperuserSession()
               ? [{ id: 'accounts', zh: '教師帳號授權', en: 'Teacher Approvals', icon: Shield, cls: 'bg-amber-600 text-white shadow-amber-600/30' }]
@@ -1601,6 +1605,14 @@ export const TeacherHub = ({
             </p>
           </GlassCard>
         )
+      )}
+
+      {activeDomain === 'system' && activeTab === 'promo' && (
+        <TeacherCommunityPromoPanel mode="promo" isZh={isZh} />
+      )}
+
+      {activeDomain === 'system' && activeTab === 'community' && (
+        <TeacherCommunityPromoPanel mode="community" isZh={isZh} />
       )}
 
       {activeDomain === 'system' && activeTab === 'accounts' && isSuperuserSession() && (

@@ -2175,5 +2175,253 @@ export const resolveStudentQuestionReportInCloud = async (questionId) => {
   return false;
 };
 
+// ============================================================
+// ── 校園留言板 ＋ 熱門活動排行 ＋ 隱藏 Promo APIs ──
+// ============================================================
+
+import {
+  getActivityMeta,
+  canRecordActivityCooldown,
+  buildTopPopularActivities
+} from '../utils/popularActivitiesHelper';
+
+export const fetchCommunitySettings = async () => {
+  try {
+    const { data, error } = await supabase
+      .from('community_settings')
+      .select('allow_guest_post, promo_slot_4, promo_slot_5')
+      .eq('id', 'global')
+      .maybeSingle();
+    if (error) throw error;
+    return {
+      allowGuestPost: data?.allow_guest_post !== false,
+      promoSlot4: data?.promo_slot_4 || null,
+      promoSlot5: data?.promo_slot_5 || null
+    };
+  } catch (err) {
+    console.warn('讀取留言板設定失敗:', err);
+    return { allowGuestPost: true, promoSlot4: null, promoSlot5: null };
+  }
+};
+
+export const fetchPublicCommunityBoard = async (limit = 30) => {
+  try {
+    const { data: roots, error: rootErr } = await supabase
+      .from('community_board')
+      .select('id, parent_id, visibility, author_id, author_name, author_role, content, created_at')
+      .eq('visibility', 'public')
+      .eq('status', 'visible')
+      .is('parent_id', null)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (rootErr) throw rootErr;
+    const rootList = roots || [];
+    if (rootList.length === 0) return [];
+
+    const rootIds = rootList.map((r) => r.id);
+    const { data: replies, error: replyErr } = await supabase
+      .from('community_board')
+      .select('id, parent_id, visibility, author_id, author_name, author_role, content, created_at')
+      .eq('visibility', 'public')
+      .eq('status', 'visible')
+      .in('parent_id', rootIds)
+      .order('created_at', { ascending: true });
+
+    if (replyErr) throw replyErr;
+
+    const replyMap = {};
+    (replies || []).forEach((rep) => {
+      if (!replyMap[rep.parent_id]) replyMap[rep.parent_id] = [];
+      replyMap[rep.parent_id].push(rep);
+    });
+
+    return rootList.map((r) => ({
+      ...r,
+      replies: replyMap[r.id] || []
+    }));
+  } catch (err) {
+    console.warn('讀取公開留言板失敗:', err);
+    throw err;
+  }
+};
+
+export const fetchPrivateBoardMessages = async (studentId = '') => {
+  try {
+    const deviceId = getDeviceId();
+    const { data, error } = await supabase.rpc('wutai_fetch_private_board_messages', {
+      p_author_id: String(studentId || ''),
+      p_device_id: deviceId
+    });
+    if (error) throw error;
+
+    const rows = Array.isArray(data) ? data : [];
+    const roots = rows.filter((r) => !r.parent_id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const replyMap = {};
+    rows.filter((r) => r.parent_id).forEach((rep) => {
+      if (!replyMap[rep.parent_id]) replyMap[rep.parent_id] = [];
+      replyMap[rep.parent_id].push(rep);
+    });
+    return roots.map((r) => ({
+      ...r,
+      replies: replyMap[r.id] || []
+    }));
+  } catch (err) {
+    console.warn('讀取給管理者的話失敗:', err);
+    throw err;
+  }
+};
+
+export const postCommunityMessage = async ({
+  parentId = null,
+  visibility = 'public',
+  authorId = '',
+  authorName = '',
+  authorRole = 'guest',
+  content = ''
+}) => {
+  const trimmed = String(content || '').trim();
+  if (!trimmed || trimmed.length > 100) {
+    return { ok: false, error: '留言需為 1 至 100 字純文字' };
+  }
+  if (/(https?:\/\/|data:image|<img|<script)/i.test(trimmed)) {
+    return { ok: false, error: '禁止貼上網址或圖片' };
+  }
+  if (containsProfanity(trimmed)) {
+    return { ok: false, error: '內容包含不適當詞彙，請修改後再送出' };
+  }
+
+  try {
+    const deviceId = getDeviceId();
+    const { data, error } = await supabase.rpc('wutai_post_community_message', {
+      p_parent_id: parentId || null,
+      p_visibility: visibility === 'private' ? 'private' : 'public',
+      p_author_id: String(authorId || deviceId),
+      p_author_name: String(authorName || '同學').slice(0, 30),
+      p_author_role: authorRole === 'student' ? 'student' : 'guest',
+      p_device_id: deviceId,
+      p_content: trimmed
+    });
+    if (error) throw error;
+    if (!data?.ok) {
+      return { ok: false, code: data?.code, error: data?.error || '送出失敗' };
+    }
+    return { ok: true, id: data.id };
+  } catch (err) {
+    console.warn('送出留言失敗:', err);
+    return { ok: false, error: err?.message || '網路異常，請稍後再試' };
+  }
+};
+
+export const teacherFetchCommunityBoard = async (visibility = 'all', limit = 80, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_fetch_community_board', {
+    p_token: token,
+    p_visibility: visibility,
+    p_limit: limit
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '讀取留言失敗');
+  return Array.isArray(data.items) ? data.items : [];
+};
+
+export const teacherReplyCommunityMessage = async (parentId, content, teacherName = '老師', rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const trimmed = String(content || '').trim();
+  if (!trimmed || trimmed.length > 100) {
+    throw new Error('回覆需為 1 至 100 字');
+  }
+  const { data, error } = await supabase.rpc('wutai_teacher_reply_community_message', {
+    p_token: token,
+    p_parent_id: parentId,
+    p_content: trimmed,
+    p_teacher_name: String(teacherName || '老師').slice(0, 30)
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '回覆失敗');
+  return true;
+};
+
+export const teacherModerateCommunityMessage = async (messageId, action = 'hide', rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_moderate_community_message', {
+    p_token: token,
+    p_message_id: messageId,
+    p_action: action
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '操作失敗');
+  return true;
+};
+
+export const recordActivityStat = async (activityId) => {
+  try {
+    const meta = getActivityMeta(activityId);
+    if (!meta) return false;
+    if (!canRecordActivityCooldown(activityId)) return false;
+
+    const week = getWeekNumber();
+    const { error } = await supabase.rpc('wutai_increment_activity_stat', {
+      p_feature_id: meta.id,
+      p_week: week,
+      p_weight: meta.weight
+    });
+    if (error) {
+      console.warn('活動計次寫入失敗:', error);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const fetchPopularActivities = async (week = getWeekNumber()) => {
+  try {
+    const { data, error } = await supabase.rpc('wutai_fetch_popular_activities', {
+      p_week: week
+    });
+    if (error) throw error;
+    return buildTopPopularActivities({
+      rankings: data?.rankings || [],
+      promoSlot4: data?.promo_slot_4 || null,
+      promoSlot5: data?.promo_slot_5 || null
+    });
+  } catch (err) {
+    console.warn('讀取熱門活動失敗:', err);
+    return buildTopPopularActivities({});
+  }
+};
+
+export const teacherFetchActivityStats = async (week = getWeekNumber(), rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_fetch_activity_stats', {
+    p_token: token,
+    p_week: week
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '讀取統計失敗');
+  return {
+    stats: Array.isArray(data.stats) ? data.stats : [],
+    allowGuestPost: data.allow_guest_post !== false,
+    promoSlot4: data.promo_slot_4 || null,
+    promoSlot5: data.promo_slot_5 || null
+  };
+};
+
+export const teacherSavePromoConfig = async ({ slot4 = null, slot5 = null, allowGuestPost = true }, rpcToken = '') => {
+  const token = readTeacherRpcTokenSafe(rpcToken);
+  const { data, error } = await supabase.rpc('wutai_teacher_save_promo_config', {
+    p_token: token,
+    p_slot_4: slot4 || null,
+    p_slot_5: slot5 || null,
+    p_allow_guest_post: Boolean(allowGuestPost)
+  });
+  if (error) throw error;
+  if (!data?.ok) throw new Error(data?.error || '儲存設定失敗');
+  return true;
+};
+
+
 
 

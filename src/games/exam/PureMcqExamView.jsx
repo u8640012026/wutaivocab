@@ -53,7 +53,8 @@ import {
 import {
   recordMcqExamStats,
   recordPreA1MasteryLeaderboard,
-  submitStudentQuestionReport
+  submitStudentQuestionReport,
+  recordActivityStat
 } from '../../services/supabase';
 import {
   recordExamMasterySession,
@@ -1109,6 +1110,12 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
     const targetQuestions = overridePayload?.questions || questions;
     const targetAnswers = overridePayload?.answers || answers;
     const targetScopeMode = overridePayload?.scopeMode || scopeMode;
+    const examActId = targetScopeMode === 'saa'
+      ? 'exam-saa'
+      : targetScopeMode === 'prea1'
+      ? 'exam-prea1'
+      : 'exam-curriculum';
+    recordActivityStat(examActId);
     const targetSelectedBook = overridePayload?.selectedBook || selectedBook;
     const targetIsFormal = overridePayload?.isFormal !== undefined ? overridePayload.isFormal : isFormalExam;
     const targetPreA1Format = overridePayload?.selectedPreA1Format || selectedPreA1Format;

@@ -22,6 +22,7 @@ import {
   PenTool, Mic, Volume2, VolumeX, Globe, Sun, Moon, User, CheckCircle2,
   X, Maximize2, Star, ShieldCheck, Layers, Target, Shield
 } from 'lucide-react';
+import { PopularActivitiesModal } from './PopularActivitiesModal';
 
 // ── 年級分流設定 (保留 '一年級' 等標準文字供全自動測試點擊) ──
 export const GRADE_LEADERBOARD_TABS = [
@@ -344,7 +345,7 @@ const MetallicRankMedal = ({ rank, size = 'md' }) => {
   );
 };
 
-export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
+export const LeaderboardView = ({ onBack, onOpenTeacherHub, onNavigateActivity }) => {
   const { t, lang } = useI18n();
   const { currentStudent, isLoggedIn, openModal } = useStudent();
   const { isDark, toggleTheme } = useTheme();
@@ -369,6 +370,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
   // 年級快捷選單浮動抽屜開關
   const [showGradeMenu, setShowGradeMenu] = useState(false);
   const gradeMenuRef = useRef(null);
+  const [showPopularModal, setShowPopularModal] = useState(false);
 
   // 測驗之王神殿內選中子軌道
   const [activeExamSubtrack, setActiveExamSubtrack] = useState('prea1_mastery');
@@ -827,6 +829,20 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
               })}
             </div>
           </div>
+
+          {/* 熱門活動按鈕 (年級後方，手機版自動精簡為火焰圖標) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.click();
+              setShowPopularModal(true);
+            }}
+            className="px-2 sm:px-2.5 py-1 rounded-xl bg-gradient-to-r from-orange-500/25 via-rose-500/20 to-amber-500/25 hover:from-orange-500/40 hover:to-amber-500/40 border border-orange-400/50 text-orange-200 hover:text-white text-xs font-black flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+            title={t.popularActivitiesTitle}
+          >
+            <Flame className="w-3.5 h-3.5 text-orange-400 fill-orange-400/30 shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">{t.popularActivitiesBtn}</span>
+          </button>
         </div>
 
         {/* 右側：重整 ＋ 聲音 ＋ 主題 ＋ 通行證 */}
@@ -1489,6 +1505,13 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub }) => {
           })}
         </div>
       </main>
+
+      <PopularActivitiesModal
+        isOpen={showPopularModal}
+        onClose={() => setShowPopularModal(false)}
+        week={selectedWeek}
+        onSelectActivity={onNavigateActivity}
+      />
     </div>
   );
 };

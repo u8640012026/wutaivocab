@@ -19,8 +19,10 @@ import {
   ExternalLink,
   Store,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  MessageSquareText
 } from 'lucide-react';
+import { CommunityBoardModal } from './CommunityBoardModal';
 
 export const Portal = ({
   onNavigate,
@@ -38,6 +40,7 @@ export const Portal = ({
     2000
   );
   const [showMobileQr, setShowMobileQr] = useState(false);
+  const [showCommunityBoard, setShowCommunityBoard] = useState(false);
 
   return (
     <div className="relative min-h-screen w-full">
@@ -560,34 +563,57 @@ export const Portal = ({
             </button>
           </div>
 
-          <div className={`${showMobileQr ? 'block' : 'hidden sm:block'} w-full max-w-xs transition-all`}>
-            <GlassCard className="p-3.5 flex flex-col items-center w-full">
-              <div className="p-2 bg-white rounded-xl shadow-sm border border-slate-200 mb-1.5">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(
-                    typeof window !== 'undefined' &&
-                      window.location.origin &&
-                      !window.location.origin.includes('localhost') &&
-                      !window.location.origin.includes('127.0.0.1')
-                      ? window.location.origin
-                      : 'https://wutaivocab.pages.dev'
-                  )}`}
-                  alt="QR Code"
-                  className="w-20 h-20 sm:w-22 sm:h-22 object-contain"
-                />
-              </div>
-              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                <QrCode className="w-3 h-3 text-emerald-600" />
-                {t.scanToJoin}
-              </p>
-              <span className="text-[10px] font-mono text-slate-400 mt-0.5">
-                {typeof window !== 'undefined' &&
-                window.location.host &&
-                !window.location.host.includes('localhost')
-                  ? window.location.host
-                  : 'wutaivocab.pages.dev'}
-              </span>
-            </GlassCard>
+          <div className="w-full max-w-md mx-auto grid grid-cols-2 gap-3 transition-all">
+            <div className={`${showMobileQr ? 'block' : 'hidden sm:block'}`}>
+              <GlassCard className="p-3.5 flex flex-col items-center justify-between h-full w-full">
+                <div className="p-2 bg-white rounded-xl shadow-sm border border-slate-200 mb-1.5">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(
+                      typeof window !== 'undefined' &&
+                        window.location.origin &&
+                        !window.location.origin.includes('localhost') &&
+                        !window.location.origin.includes('127.0.0.1')
+                        ? window.location.origin
+                        : 'https://wutaivocab.pages.dev'
+                    )}`}
+                    alt="QR Code"
+                    className="w-20 h-20 sm:w-22 sm:h-22 object-contain"
+                  />
+                </div>
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <QrCode className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span className="truncate">{t.scanToJoin}</span>
+                </p>
+                <span className="text-[10px] font-mono text-slate-400 mt-0.5 truncate max-w-full">
+                  {typeof window !== 'undefined' &&
+                  window.location.host &&
+                  !window.location.host.includes('localhost')
+                    ? window.location.host
+                    : 'wutaivocab.pages.dev'}
+                </span>
+              </GlassCard>
+            </div>
+
+            <div className={`${showMobileQr ? 'col-span-1' : 'col-span-2 sm:col-span-1'}`}>
+              <GlassCard
+                hoverable={true}
+                onClick={() => setShowCommunityBoard(true)}
+                className="p-3.5 flex flex-col items-center justify-between h-full w-full cursor-pointer group border border-emerald-300/70 dark:border-emerald-700/60 hover:border-emerald-500 dark:hover:border-emerald-500 transition-all"
+              >
+                <div className="p-2 bg-gradient-to-br from-emerald-500 via-teal-500 to-emerald-600 dark:from-emerald-700 dark:via-teal-800 dark:to-slate-800 rounded-xl shadow-sm border border-emerald-400/50 mb-1.5 group-hover:scale-105 transition-transform">
+                  <div className="w-20 h-20 sm:w-22 sm:h-22 flex items-center justify-center text-white">
+                    <MessageSquareText className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
+                  </div>
+                </div>
+                <p className="text-[11px] font-black text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                  <MessageSquareText className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">{t.communityBoardTitle}</span>
+                </p>
+                <span className="text-[10px] font-bold text-slate-400 mt-0.5 truncate max-w-full">
+                  {t.communityBoardSubtitle}
+                </span>
+              </GlassCard>
+            </div>
           </div>
 
           <p
@@ -599,6 +625,11 @@ export const Portal = ({
           </p>
         </footer>
       </div>
+
+      <CommunityBoardModal
+        isOpen={showCommunityBoard}
+        onClose={() => setShowCommunityBoard(false)}
+      />
     </div>
   );
 };

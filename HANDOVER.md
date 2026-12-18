@@ -121,6 +121,12 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-17 校園留言板 ＋ 本週熱門活動 Top 5 ＋ 隱藏 Promo 導流系統（`supabase_community_promo.sql` / `Portal.jsx` / `LeaderboardView.jsx` / `TeacherHub.jsx`）**：
+  - **校園留言板（`CommunityBoardModal.jsx` + `Portal.jsx`）**：於首頁底部與 QR Code 卡片等大並列置中（向量圖標無 Emoji），支援「公開互動牆（單層回覆）」與「給管理者的話（公佈欄式，RLS＋RPC 隔離僅本人與教師可見，無收信匣）」；強制純文字 100 字上限、禁連結/圖片、前後端雙層不雅字詞過濾、非即時讀取、登入學生每小時 2 則／每日 5 則、訪客每日 1 則（可由教師台開關）。
+  - **本週熱門活動 Top 5（`PopularActivitiesModal.jsx` + `popularActivitiesHelper.js`）**：按鈕置於 `LeaderboardView.jsx` 頂部年級選擇器後方（手機版自動精簡為火焰圖標）；僅於各活動正常完賽時觸發輕量 `+1` 累加（10 分鐘同裝置冷卻防刷），依時長採 `×1`（短局競速＋3D 鬼抓人）／`×3`（中局詞句、聽說、發音、電子書、連線）／`×5`（長局檢定測驗、密室逃脫、戰棋）三段式加權；學生端隱藏真實次數與分數，僅顯示排名、火焰熱度標籤與直達按鈕。
+  - **教師台管理與隱藏 Promo（`TeacherCommunityPromoPanel.jsx`）**：於 `TeacherHub`「名冊與系統」新增「Promo 熱門活動」與「留言板管理」分頁，支援勾選固定卡位 Top 4 / Top 5 的隱藏導流活動（不影響真實 Top 3，且學生端無廣告標記）、教師專用真實統計檢視、訪客留言開關與留言回覆／隱藏／刪除。
+  - **上線前提醒**：需於 Supabase 後台 SQL Editor 執行一次 `supabase_community_promo.sql` 建表與建立 RPC。已通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
+
 - **2026-12-17 《競技對戰館 / Word Arena》高階魔王「遇強則強」動態升壓 ＋ 對戰館 1P vs 電腦恢復階級強弱感（`src/games/wordArena/WordArenaGame.jsx`）**：
   - **高階魔王動態迎戰（`bossPressure` `0.0 → 1.0`）**：1P 模式對戰 `tier === 'hard'`（`leopard_god`、`bear_titan`）時，追蹤玩家單題作答耗時；連擊 `< 1.1s`（`+0.30`）或 `< 1.6s`（`+0.15`）即升壓，答對率由 `76% / 78%` 平滑拉向 `90%`、反應秒數由 `1.95s / 2.1s` 收緊至 `1.5s`（下限放寬至 `1350 ms` 確保含浮動平均為 `1.5s`），並於血條旁顯示雙語 `⚡ 認真` / `⚡ Focused` 標籤；若玩家放慢（`> 2.2s`）或答錯則 `-0.18` 緩慢退回。
   - **單字館 vs 對戰館 1P 雙軌保留**：單字館 1P 討伐維持魔王大尺寸與強體質；對戰館 1P vs 電腦（`balancedArena`）玩家自選角色與電腦雙方維持 `pvp` 平衡血量／傷害，同時移除原本統一覆寫 `2350 ms` 的寫法並修正首回合抽選傳入 `effectiveRightFighter`，恢復水鹿簡單（`4.2s / 60%`）→ 雲豹、黑熊較難的階級體感。通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
