@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-17（《競技對戰館 / Word Arena》高階魔王「遇強則強」動態升壓 ＋ 對戰館 1P vs 電腦恢復階級強弱感）  
+> **最後整理**：2026-12-17（校園留言板 ＋ 本週熱門活動 Top 5 ＋ 隱藏 Promo 導流系統；請於 Supabase 執行 `supabase_community_promo.sql`）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
