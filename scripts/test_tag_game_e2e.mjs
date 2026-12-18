@@ -256,6 +256,8 @@ try {
   assert.ok(unlockedMsg.tagState.ghostActiveSince > 0, 'tag_quiz_done must unlock new ghost');
 
   // 4. Test 4-player ghost quits increment count, enforce 3-quit daily ban, sort board, & allow teacher reset
+  byId[ghost2Id].send({ type: 'move', x: -12, z: -12, yaw: 0 });
+  await sleep(100);
   let bannedPlayerId = '';
   const quitTracker = new Map();
   let lastGhostQuitId = runner2Id;
@@ -309,7 +311,121 @@ try {
   const rejoinedAfterReset = await afterResetJoinWait;
   assert.equal(rejoinedAfterReset.self.inTag, true, 'Student must be able to rejoin Tag after teacher reset');
 
-  console.log('✓ Worker DO Tag Game 4-player E2E passed (bidirectional isolation, 3s countdown, disguise & move cancel, catch + 3s freeze + quiz unlock, 3-player vs 4-player ghost quit ban, & teacher reset)!');
+  // 5. Verify +2 NPC random funny names & NPC Ghost prioritizes real player over fellow NPC
+  const idleAfterLeaveWait = s1.waitForNew(
+    (m) => (m.type === 'tag_state' || m.type === 'tag_left') && m.tagState?.phase === 'idle',
+    5000,
+    'idle after s2/s3/s4 leave'
+  );
+  s2.send({ type: 'tag_leave' });
+  s3.send({ type: 'tag_leave' });
+  s4.send({ type: 'tag_leave' });
+  await idleAfterLeaveWait;
+  await sleep(150);
+
+  s1.send({ type: 'move', x: 20, z: 0, yaw: 0 });
+  await sleep(100);
+
+  const npcSpawnWait = s1.waitForNew(
+    (m) => m.type === 'tag_state' && m.tagState?.npcs?.length === 2 && m.tagState?.phase === 'countdown',
+    5000,
+    'spawn +2 funny NPCs'
+  );
+  s1.send({ type: 'tag_toggle_npc', enabled: true });
+  const npcSpawnMsg = await npcSpawnWait;
+  const spawnedNpcs = npcSpawnMsg.tagState.npcs;
+  assert.equal(spawnedNpcs.length, 2, 'Must spawn 2 Tag NPCs');
+  assert.notEqual(spawnedNpcs[0].displayName, spawnedNpcs[1].displayName, 'The 2 spawned NPCs must have distinct random names');
+  spawnedNpcs.forEach((n) => {
+    assert.ok(n.displayName.startsWith('NPC'), `Expected funny NPC name starting with "NPC", got "${n.displayName}"`);
+    assert.notEqual(n.displayName, '阿豹 NPC');
+    assert.notEqual(n.displayName, '小鹿 NPC');
+  });
+
+  // Wait for 3s countdown + 3s spawn protection to end, then sync playing state
+  const npcRoundPlayWait = s1.waitForNew((m) => m.type === 'tag_state' && m.tagState?.phase === 'playing', 6000, 'npc round playing');
+  await sleep(3200);
+  s1.send({ type: 'tag_ping' });
+  const npcRoundPlay = await npcRoundPlayWait;
+
+  let activeNpcGhostId = npcRoundPlay.tagState.ghostId;
+  let ghostUnlockedAt = npcRoundPlay.tagState.ghostActiveSince;
+  if (activeNpcGhostId === s1Id) {
+    // Move s1 onto tag_npc_1 while keeping tag_npc_2 away so s1 tags tag_npc_1
+    s1.send({
+      type: 'tag_npc_sync',
+      npcs: [
+        { id: 'tag_npc_1', sceneId: 'wutai', x: 0, z: 5, yaw: 0 },
+        { id: 'tag_npc_2', sceneId: 'wutai', x: -18, z: -18, yaw: 0 }
+      ]
+    });
+    const npcBecomesGhostWait = s1.waitForNew(
+      (m) => m.type === 'tag_caught' && m.newGhostId === 'tag_npc_1',
+      5000,
+      's1 transfers ghost to tag_npc_1'
+    );
+    s1.send({ type: 'move', x: 0.3, z: 5, yaw: 0 });
+    await npcBecomesGhostWait;
+    activeNpcGhostId = 'tag_npc_1';
+
+    // Move s1 far away while tag_npc_1 finishes freeze + quiz (up to 9.5s)
+    s1.send({ type: 'move', x: 25, z: 0, yaw: 0 });
+    const unlockWait = s1.waitForNew(
+      (m) => m.type === 'tag_state' && m.tagState?.phase === 'playing' && m.tagState?.ghostId === 'tag_npc_1' && m.tagState?.ghostActiveSince > 0,
+      12000,
+      'npc ghost quiz unlock'
+    );
+    const pinger = setInterval(() => {
+      try { s1.send({ type: 'tag_ping' }); } catch {}
+    }, 500);
+    try {
+      const unlockMsg = await unlockWait;
+      ghostUnlockedAt = unlockMsg.tagState.ghostActiveSince;
+    } finally {
+      clearInterval(pinger);
+    }
+    // Wait for s1's 2s old-ghost protection to expire after quiz unlock
+    await sleep(2200);
+  } else {
+    s1.send({ type: 'move', x: 25, z: 0, yaw: 0 });
+    await sleep(100);
+  }
+
+  assert.ok(activeNpcGhostId.startsWith('tag_npc_') && ghostUnlockedAt > 0, 'Active ghost must be an unlocked NPC');
+  const otherNpcId = activeNpcGhostId === 'tag_npc_1' ? 'tag_npc_2' : 'tag_npc_1';
+
+  // Overlap the two NPCs (0.25m apart) while real player s1 is at (25, 0): must NOT trigger NPC-on-NPC catch!
+  const beforeMutualCheckIdx = s1.messages.length;
+  s1.send({
+    type: 'tag_npc_sync',
+    npcs: [
+      { id: activeNpcGhostId, sceneId: 'wutai', x: 0, z: 5, yaw: 0 },
+      { id: otherNpcId, sceneId: 'wutai', x: 0.25, z: 5, yaw: 0 }
+    ]
+  });
+  await sleep(200);
+  s1.send({ type: 'tag_ping' });
+  await sleep(150);
+  const mutualCatch = s1.messages.slice(beforeMutualCheckIdx).some((m) => m.type === 'tag_caught');
+  assert.equal(mutualCatch, false, 'NPC Ghost must NOT tag fellow NPC when real player runner exists');
+
+  // Now move NPC Ghost onto real player s1 at (25, 0): MUST catch real player s1!
+  const npcCatchRealWait = s1.waitForNew(
+    (m) => m.type === 'tag_caught' && m.oldGhostId === activeNpcGhostId && m.newGhostId === s1Id,
+    5000,
+    'NPC ghost catches real player s1'
+  );
+  s1.send({
+    type: 'tag_npc_sync',
+    npcs: [
+      { id: activeNpcGhostId, sceneId: 'wutai', x: 24.7, z: 0, yaw: 0 },
+      { id: otherNpcId, sceneId: 'wutai', x: 0.25, z: 5, yaw: 0 }
+    ]
+  });
+  const npcCatchRealMsg = await npcCatchRealWait;
+  assert.equal(npcCatchRealMsg.newGhostId, s1Id, 'NPC Ghost must catch real player when within catch radius');
+
+  console.log('✓ Worker DO Tag Game 4-player + Funny NPC & Player-Priority E2E passed (bidirectional isolation, 3s countdown, disguise & move cancel, catch + 3s freeze + quiz unlock, 3-player vs 4-player ghost quit ban, teacher reset, random NPC names & anti-NPC-mutual-tag)!');
 } catch (err) {
   hasError = true;
   console.error('Worker logs:\n', logs);

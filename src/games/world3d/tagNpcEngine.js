@@ -1,5 +1,5 @@
-import { WUTAI_3D_WORLD } from './worlds/wutaiWorld';
-import { computeTagSpeedMultiplier } from './tagPropsCatalog';
+import { WUTAI_3D_WORLD } from './worlds/wutaiWorld.js';
+import { computeTagSpeedMultiplier } from './tagPropsCatalog.js';
 
 /**
  * Owner-driven Outdoor +2 NPC AI Engine for 3D Town Tag.
@@ -272,19 +272,6 @@ export class TagNpcController {
     const shouldHuntIndoors =
       indoorRealRunners.length > 0 && (outdoorRealRunners.length === 0 || npcStreakMs >= 60000);
 
-    const allOutdoorParticipants = [
-      ...realList.filter((p) => (p.sceneId || 'wutai') === 'wutai'),
-      ...list
-        .filter((n) => (n.sceneId || 'wutai') === 'wutai')
-        .map((n) => ({
-          id: n.id,
-          sceneId: 'wutai',
-          x: n.x,
-          z: n.z,
-          tagProtectedUntil: n.tagProtectedUntil
-        }))
-    ];
-
     const ghostParticipant =
       tagState?.phase === 'playing' && tagState.ghostId
         ? [
@@ -446,8 +433,9 @@ export class TagNpcController {
         } else {
           let nearest = null;
           let nearestDist = Infinity;
-          for (const cand of allOutdoorParticipants) {
-            if (cand.id === npc.id) continue;
+
+          // 1. Prioritize catchable outdoor real players
+          for (const cand of outdoorRealRunners) {
             if (!isCatchable(cand)) continue;
             const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
             if (d < nearestDist) {
@@ -456,9 +444,56 @@ export class TagNpcController {
             }
           }
 
+          // 2. If all outdoor real players are briefly protected, shadow the nearest outdoor real player
+          if (!nearest && outdoorRealRunners.length > 0) {
+            for (const cand of outdoorRealRunners) {
+              const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
+              if (d < nearestDist) {
+                nearestDist = d;
+                nearest = cand;
+              }
+            }
+          }
+
+          // 3. Only fall back to chasing another NPC if zero real runners exist anywhere
+          if (!nearest && realRunners.length === 0) {
+            for (const cand of list) {
+              if (cand.id === npc.id || (cand.sceneId || 'wutai') !== 'wutai') continue;
+              if (!isCatchable(cand)) continue;
+              const d = Math.hypot(cand.x - npc.x, cand.z - npc.z);
+              if (d < nearestDist) {
+                nearestDist = d;
+                nearest = cand;
+              }
+            }
+          }
+
           if (nearest) {
-            dirX = nearest.x - npc.x;
-            dirZ = nearest.z - npc.z;
+            const targetDx = nearest.x - npc.x;
+            const targetDz = nearest.z - npc.z;
+            const targetDist = Math.hypot(targetDx, targetDz) || 1;
+            const targetIsRealPlayer = !String(nearest.id || '').startsWith('tag_npc_');
+
+            if (targetIsRealPlayer) {
+              let chaseX = targetDx / targetDist;
+              let chaseZ = targetDz / targetDist;
+              for (const other of list) {
+                if (other.id === npc.id || (other.sceneId || 'wutai') !== 'wutai') continue;
+                const awayX = npc.x - other.x;
+                const awayZ = npc.z - other.z;
+                const dOther = Math.hypot(awayX, awayZ);
+                if (dOther < 3.2 && dOther > 0.001) {
+                  const repulse = ((3.2 - dOther) / 3.2) * 1.4;
+                  chaseX += (awayX / dOther) * repulse;
+                  chaseZ += (awayZ / dOther) * repulse;
+                }
+              }
+              dirX = chaseX;
+              dirZ = chaseZ;
+            } else {
+              dirX = targetDx;
+              dirZ = targetDz;
+            }
           } else {
             const wp = OUTDOOR_WAYPOINTS[brain.waypointIdx % OUTDOOR_WAYPOINTS.length];
             if (Math.hypot(wp[0] - npc.x, wp[1] - npc.z) < 2.2) {

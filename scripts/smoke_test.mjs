@@ -139,6 +139,7 @@ const ALL_GAME_IDS = [
   'hoops',
   'castle-war',
   'archery-ranking',
+  'wutai-quest',
   'sentence',
   'quiz-choice',
   'quiz-listening',

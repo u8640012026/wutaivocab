@@ -330,8 +330,16 @@ assert.ok(
     workerSrc.includes('tag_quiz_done') &&
     workerSrc.includes('tag_disguise') &&
     workerSrc.includes('admin_reset_tag_quit') &&
-    workerSrc.includes('ORDER BY quit_count DESC, student_id DESC'),
-  'Worker DO must implement Tag game protocol and sorted ghost quit leaderboard'
+    workerSrc.includes('ORDER BY quit_count DESC, student_id DESC') &&
+    workerSrc.includes('TAG_NPC_FUNNY_NAMES') &&
+    workerSrc.includes('_pickDistinctNpcNames') &&
+    workerSrc.includes('NPC拜託不要抓我') &&
+    workerSrc.includes("NPC you can't see me!") &&
+    workerSrc.includes('NPC來抓我啊') &&
+    workerSrc.includes('NPC你太弱了吧') &&
+    workerSrc.includes('NPC我不想玩鬼抓人') &&
+    workerSrc.includes('hasAnyRealRunner'),
+  'Worker DO must implement Tag game protocol, sorted quit board, funny NPC names, and player-priority catch'
 );
 assert.ok(
   town3dSrc.includes('TagQuizModal') &&
@@ -340,5 +348,25 @@ assert.ok(
     town3dSrc.includes('isExecutingClassQuest'),
   'WutaiTown3DGame must integrate TagQuizModal, prop drops, quit board tab, and 3-mode HUD'
 );
+
+// 11. TagNpcController Ghost Human-Player Priority Verification
+const tagNpcMod = await import(pathToFileURL(path.join(root, 'src/games/world3d/tagNpcEngine.js')).href);
+const npcCtrl = new tagNpcMod.TagNpcController();
+const simNow = Date.now();
+npcCtrl.syncFromServer(
+  [
+    { id: 'tag_npc_1', displayName: 'NPC來抓我啊', isTagNpc: true, sceneId: 'wutai', x: 0, z: 0, yaw: 0, tagProtectedUntil: 0 },
+    { id: 'tag_npc_2', displayName: 'NPC你太弱了吧', isTagNpc: true, sceneId: 'wutai', x: -2, z: 0, yaw: 0, tagProtectedUntil: 0 }
+  ],
+  simNow
+);
+const steppedNpcs = npcCtrl.step({
+  dt: 0.1,
+  now: simNow + 100,
+  tagState: { phase: 'playing', ghostId: 'tag_npc_1', ghostActiveSince: simNow - 5000, npcGhostStreakStartAt: simNow - 5000 },
+  realTagPlayers: [{ id: 'player_1', sceneId: 'wutai', x: 10, z: 0, tagProtectedUntil: 0 }]
+});
+const steppedGhostNpc = steppedNpcs.find((n) => n.id === 'tag_npc_1');
+assert.ok(steppedGhostNpc && steppedGhostNpc.x > 0, 'NPC Ghost must move toward real human runner (+x) rather than closer fellow NPC (-x)');
 
 console.log('✓ 30-seat classroom, Teacher role (98), Batch 2 Home/Shops/Dialogues/Quests, Batch 3A/3B/3C 3D visuals, Avatar, Shared Backpack, Home Wardrobe, Daily Commit, & Tag Game contracts passed!');

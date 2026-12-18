@@ -32,6 +32,26 @@ const TAG_CATCH_RADIUS = 2.25;
 const TAG_MAX_GHOST_QUITS = 3;
 const TAG_ALLOWED_DISGUISES = new Set(['tree', 'lamp', 'dog']);
 const TAG_ALLOWED_SCENES = new Set(['wutai', 'wutai_school_indoor', 'wutai_home_indoor', 'wutai_cinema_indoor', 'wutai_station_indoor', 'wutai_park_indoor']);
+const TAG_NPC_FUNNY_NAMES = [
+  'NPC拜託不要抓我',
+  "NPC you can't see me!",
+  'NPC來抓我啊',
+  'NPC你太弱了吧',
+  'NPC我不想玩鬼抓人',
+  'NPC抓不到我喔',
+  'NPC跑得比你快',
+  'NPC我是隱形人',
+  'NPC不要追我啦',
+  'NPC等我喘口氣',
+  'NPC Catch me!',
+  'NPC Run away!',
+  'NPC這裡沒有人',
+  'NPC路過打醬油',
+  'NPC先溜為敬',
+  'NPC我是路燈啦',
+  'NPC快去抓別人',
+  'NPC別看我這邊'
+];
 const VALID_INDOOR_SCENES = new Set([
   'wutai_school_indoor',
   'wutai_home_indoor',
@@ -1275,12 +1295,22 @@ export class WutaiTownRoom extends DurableObject {
     return String(id || '').startsWith('tag_npc_');
   }
 
+  _pickDistinctNpcNames(count = 2) {
+    const pool = [...TAG_NPC_FUNNY_NAMES];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, count);
+  }
+
   _createTagNpcs(now = Date.now()) {
     const protUntil = now + TAG_JOIN_PROTECT_MS;
+    const [name1, name2] = this._pickDistinctNpcNames(2);
     return [
       {
         id: 'tag_npc_1',
-        displayName: '阿豹 NPC',
+        displayName: name1,
         isTagNpc: true,
         npcVariant: 'neon_lime',
         sceneId: 'wutai',
@@ -1294,7 +1324,7 @@ export class WutaiTownRoom extends DurableObject {
       },
       {
         id: 'tag_npc_2',
-        displayName: '小鹿 NPC',
+        displayName: name2,
         isTagNpc: true,
         npcVariant: 'neon_pink',
         sceneId: 'wutai',
@@ -1478,16 +1508,37 @@ export class WutaiTownRoom extends DurableObject {
     const ghost = participants.find((p) => p.id === state.ghostId);
     if (!ghost) return state;
 
-    let caught = null;
+    const realCandidates = [];
+    const npcCandidates = [];
     for (const cand of participants) {
       if (cand.id === ghost.id) continue;
       if (cand.sceneId !== ghost.sceneId) continue;
       if (cand.tagProtectedUntil > now) continue;
       if (cand.id === state.lastOldGhostId && (state.oldGhostProtectedUntil || 0) > now) continue;
-      if (Math.hypot(cand.x - ghost.x, cand.z - ghost.z) <= TAG_CATCH_RADIUS) {
-        caught = cand;
-        break;
+      const dist = Math.hypot(cand.x - ghost.x, cand.z - ghost.z);
+      if (dist <= TAG_CATCH_RADIUS) {
+        if (cand.isNpc) npcCandidates.push({ cand, dist });
+        else realCandidates.push({ cand, dist });
       }
+    }
+    realCandidates.sort((a, b) => a.dist - b.dist);
+    npcCandidates.sort((a, b) => a.dist - b.dist);
+
+    const hasAnyRealRunner = participants.some((p) => !p.isNpc && p.id !== ghost.id);
+    let caught = null;
+    if (ghost.isNpc) {
+      if (realCandidates.length > 0) {
+        caught = realCandidates[0].cand;
+      } else if (hasAnyRealRunner) {
+        caught = null;
+      } else {
+        caught = npcCandidates[0]?.cand || null;
+      }
+    } else {
+      const combined = [...realCandidates, ...npcCandidates].sort(
+        (a, b) => a.dist - b.dist || (a.cand.isNpc === b.cand.isNpc ? 0 : a.cand.isNpc ? 1 : -1)
+      );
+      caught = combined[0]?.cand || null;
     }
     if (!caught) return state;
 

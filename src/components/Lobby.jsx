@@ -17,7 +17,7 @@ import {
   Sparkles, Keyboard, BookOpen, Volume2, Swords,
   Store, RotateCcw, Check, CheckCircle2, ChevronRight,
   Sun, Moon, VolumeX, ShieldCheck, Layers, HelpCircle,
-  X, Zap, Star, AlertCircle, Globe, Target, Shield
+  X, Zap, Star, AlertCircle, Globe, Target, Shield, MapPin
 } from 'lucide-react';
 
 const POSTER_EXPLORE = '/assets/lobby/theme_explore.jpg';
@@ -99,7 +99,8 @@ const GAME_SPOTLIGHT_ART = {
   hoops: '/assets/hoops/hoops_spotlight.webp',
   srpg: '/assets/srpg/srpg_spotlight.webp',
   'castle-war': '/assets/castle-war/background-valley.webp',
-  'archery-ranking': '/games/archery-ranking/assets/range.webp'
+  'archery-ranking': '/games/archery-ranking/assets/range.webp',
+  'wutai-quest': '/assets/covers/cover-wutai-quest.webp'
 };
 
 // ── 密室逃脫四大秘境手風琴定義 (調用第一室實景 WebP) ──
@@ -339,7 +340,7 @@ export const Lobby = ({
       enTitle: 'EXPLORE & PUZZLES',
       icon: KeyRound,
       bgImage: POSTER_EXPLORE,
-      tag: '5 款挑戰',
+      tag: '6 款挑戰',
       colorName: 'emerald',
       titleGlow: 'bg-gradient-to-b from-emerald-100 via-emerald-200 to-teal-400 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] drop-shadow-[0_0_16px_rgba(16,185,129,0.7)]',
       spineTextColor: 'text-emerald-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]',
@@ -354,7 +355,8 @@ export const Lobby = ({
         { id: 'spotter', name: '鷹眼神探找不同', iconComp: Eye, iconColor: 'text-amber-400', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '全冊紙雕' },
         { id: 'maze', name: '字母巡航迷宮', iconComp: Compass, iconColor: 'text-teal-400', iconBg: 'bg-teal-500/25 border-teal-400/40', badge: '字母航線' },
         { id: 'memory', name: '翻牌記憶對決', iconComp: Sparkles, iconColor: 'text-cyan-400', iconBg: 'bg-cyan-500/25 border-cyan-400/40', badge: '記憶配對' },
-        { id: 'srpg', name: '霧臺守護戰棋', iconComp: Shield, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '戰棋解謎' }
+        { id: 'srpg', name: '霧臺守護戰棋', iconComp: Shield, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '戰棋解謎' },
+        { id: 'wutai-quest', name: '霧臺小鎮任務', iconComp: MapPin, iconColor: 'text-emerald-300', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '任務解謎' }
       ]
     },
     {
@@ -844,6 +846,8 @@ export const Lobby = ({
       onNavigate('castle-war');
     } else if (selectedGame === 'archery-ranking') {
       onNavigate('archery-ranking');
+    } else if (selectedGame === 'wutai-quest') {
+      onNavigate('wutai-quest');
     } else if (selectedGame === 'sentence') {
       const isAlphaSentence = Boolean(currentOptionData?.isAlpha || (settings.selectedUnits || []).includes('abc'));
       if (isAlphaSentence) {

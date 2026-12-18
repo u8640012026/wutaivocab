@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-17（校園留言板 ＋ 本週熱門活動 Top 5 ＋ 隱藏 Promo 導流系統；請於 Supabase 執行 `supabase_community_promo.sql`）  
+> **最後整理**：2026-12-18（《霧臺小鎮任務 / Wutai Quest》Muse Bridge v1.0 整合上線 ＋ 校園留言板／熱門活動對齊 ＋ 3D 小鎮鬼抓人 NPC 驗證推送）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -121,11 +121,19 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-18 《霧臺小鎮任務 / Wutai Quest》Muse Bridge v1.0 整合上線（`src/games/wutai-quest/WutaiQuestGame.jsx`）**：
+  - **資產與交接包**：由 `muse/wutai-quest-handoff.zip` 解壓部署 [`public/games/wutai-quest/`](public/games/wutai-quest/index.html)（29.51 MB，最大單檔 `index.html` 7.2 MB）、[`public/assets/covers/cover-wutai-quest.webp`](public/assets/covers/cover-wutai-quest.webp) 與 [`docs/ai-handoff/wutai-quest/2026-12-18-muse-wutai-quest-handoff.md`](docs/ai-handoff/wutai-quest/2026-12-18-muse-wutai-quest-handoff.md)；`.gitignore` 新增 `muse/` 避免誤推大型 `.zip` 壓縮包。
+  - **全站串接與榮譽榜／個人資料卡／熱門活動對齊**：透過 `IframeGameShell` 實作 Bridge v1.0（傳遞 `book`/`unit`/`units`/`grade` `'01'`–`'06'`/`gradeBand` `'g12'|'g34'|'g56'`/`questions: []`），並註冊進 `App.jsx`（`?view=wutai-quest`）、`Lobby.jsx`（探索解謎第 6 款）、`LeaderboardView.jsx`（`CONSOLIDATED_GAME_MODES` 與 `arcadeTrackIds`）、`StudentProfileModal.jsx`（`iconMap`）、`popularActivitiesHelper.js`（權重 `×5` 與 `mapModeToActivityId`，同步納入教師台 Promo 熱門活動清單）、`dailyAdventureHelper.js`（權重 `5`）及 `scripts/smoke_test.mjs`。
+
 - **2026-12-17 校園留言板 ＋ 本週熱門活動 Top 5 ＋ 隱藏 Promo 導流系統（`supabase_community_promo.sql` / `Portal.jsx` / `LeaderboardView.jsx` / `TeacherHub.jsx`）**：
   - **校園留言板（`CommunityBoardModal.jsx` + `Portal.jsx`）**：於首頁底部與 QR Code 卡片等大並列置中（向量圖標無 Emoji），支援「公開互動牆（單層回覆）」與「給管理者的話（公佈欄式，RLS＋RPC 隔離僅本人與教師可見，無收信匣）」；強制純文字 100 字上限、禁連結/圖片、前後端雙層不雅字詞過濾、非即時讀取、登入學生每小時 2 則／每日 5 則、訪客每日 1 則（可由教師台開關）。
-  - **本週熱門活動 Top 5（`PopularActivitiesModal.jsx` + `popularActivitiesHelper.js`）**：按鈕置於 `LeaderboardView.jsx` 頂部年級選擇器後方（手機版自動精簡為火焰圖標）；僅於各活動正常完賽時觸發輕量 `+1` 累加（10 分鐘同裝置冷卻防刷），依時長採 `×1`（短局競速＋3D 鬼抓人）／`×3`（中局詞句、聽說、發音、電子書、連線）／`×5`（長局檢定測驗、密室逃脫、戰棋）三段式加權；學生端隱藏真實次數與分數，僅顯示排名、火焰熱度標籤與直達按鈕。
+  - **本週熱門活動 Top 5（`PopularActivitiesModal.jsx` + `popularActivitiesHelper.js`）**：按鈕置於 `LeaderboardView.jsx` 頂部年級選擇器後方（手機版自動精簡為火焰圖標）；僅於各活動正常完賽時觸發輕量 `+1` 累加（10 分鐘同裝置冷卻防刷），依時長採 `×1`（短局競速＋3D 鬼抓人）／`×3`（中局詞句、聽說、發音、電子書、連線）／`×5`（長局檢定測驗、密室逃脫、戰棋、小鎮任務）三段式加權；學生端隱藏真實次數與分數，僅顯示排名、火焰熱度標籤與直達按鈕。
   - **教師台管理與隱藏 Promo（`TeacherCommunityPromoPanel.jsx`）**：於 `TeacherHub`「名冊與系統」新增「Promo 熱門活動」與「留言板管理」分頁，支援勾選固定卡位 Top 4 / Top 5 的隱藏導流活動（不影響真實 Top 3，且學生端無廣告標記）、教師專用真實統計檢視、訪客留言開關與留言回覆／隱藏／刪除。
-  - **上線前提醒**：需於 Supabase 後台 SQL Editor 執行一次 `supabase_community_promo.sql` 建表與建立 RPC。已通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
+  - **上線前提醒**：需於 Supabase 後台 SQL Editor 執行一次 `supabase_community_promo.sql` 建表與建立 RPC。
+
+- **2026-12-17 3D 小鎮鬼抓人 NPC 趣味隨機名稱 ＋ 優先抓玩家（防互抓）（待部署 DO Worker）**：
+  - **已驗證提交檔案**：[`workers/wutai-town-do/src/index.js`](workers/wutai-town-do/src/index.js)（18 組隨機趣味名稱 `TAG_NPC_FUNNY_NAMES`、`_pickDistinctNpcNames(2)`、`_checkTagCatch` 場上有真人逃跑者時 NPC 鬼不互抓）、[`src/games/world3d/tagNpcEngine.js`](src/games/world3d/tagNpcEngine.js)（NPC 當鬼優先鎖定真人玩家並側身避讓其他 NPC，保留逃跑者多人閃避與動態加速）、[`src/games/world3d/remotePlayers3D.js`](src/games/world3d/remotePlayers3D.js)（名牌加寬至 `400×72` 與動態字級縮放）、[`scripts/test_town_3d_contract.mjs`](scripts/test_town_3d_contract.mjs) & [`scripts/test_tag_game_e2e.mjs`](scripts/test_tag_game_e2e.mjs)（修正離場重連測試座標距離與 `tag_toggle_npc` 訊息名稱後全數通過）。
+  - **待辦動作**：正式站 `workers/wutai-town-do` 需另行執行 `wrangler deploy` 上線；`wutai-quest` 尚待回傳正式站 10 位小鎮 NPC 聲音參數表給 Muse 同步。
 
 - **2026-12-17 《競技對戰館 / Word Arena》高階魔王「遇強則強」動態升壓 ＋ 對戰館 1P vs 電腦恢復階級強弱感（`src/games/wordArena/WordArenaGame.jsx`）**：
   - **高階魔王動態迎戰（`bossPressure` `0.0 → 1.0`）**：1P 模式對戰 `tier === 'hard'`（`leopard_god`、`bear_titan`）時，追蹤玩家單題作答耗時；連擊 `< 1.1s`（`+0.30`）或 `< 1.6s`（`+0.15`）即升壓，答對率由 `76% / 78%` 平滑拉向 `90%`、反應秒數由 `1.95s / 2.1s` 收緊至 `1.5s`（下限放寬至 `1350 ms` 確保含浮動平均為 `1.5s`），並於血條旁顯示雙語 `⚡ 認真` / `⚡ Focused` 標籤；若玩家放慢（`> 2.2s`）或答錯則 `-0.18` 緩慢退回。

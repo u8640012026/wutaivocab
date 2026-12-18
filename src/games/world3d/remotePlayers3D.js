@@ -31,7 +31,7 @@ const NPC_SUIT_PALETTES = {
 
 function drawBadgeCanvas(labelText, badgeIcon, isTeacher, isTagNpc = false) {
   const canvas = document.createElement('canvas');
-  canvas.width = 320;
+  canvas.width = 400;
   canvas.height = 72;
   const ctx = canvas.getContext('2d');
 
@@ -50,7 +50,7 @@ function drawBadgeCanvas(labelText, badgeIcon, isTeacher, isTagNpc = false) {
       : 'rgba(255, 255, 255, 0.35)';
   ctx.lineWidth = 3;
 
-  const w = 296;
+  const w = 376;
   const h = 52;
   const x = 12;
   const y = 10;
@@ -61,18 +61,25 @@ function drawBadgeCanvas(labelText, badgeIcon, isTeacher, isTagNpc = false) {
   ctx.quadraticCurveTo(x + w, y, x + w, y + r);
   ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
   ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + r);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  const text = `${badgeIcon ? badgeIcon + ' ' : ''}${labelText}`.slice(0, 18);
-  ctx.font = 'bold 26px sans-serif';
+  const text = `${badgeIcon ? badgeIcon + ' ' : ''}${labelText}`.slice(0, 28);
+  const maxTextWidth = w - 28;
+  let chosenFontSize = 19;
+  for (const size of [26, 22, 19]) {
+    ctx.font = `bold ${size}px sans-serif`;
+    chosenFontSize = size;
+    if (ctx.measureText(text).width <= maxTextWidth) break;
+  }
+  ctx.font = `bold ${chosenFontSize}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1, w - 24);
 
   return canvas;
 }
@@ -122,7 +129,7 @@ export class RemotePlayerPool {
     const sprite = new THREE.Sprite(spriteMat);
     const topH = doll.userData?.limbs?.topHeight || 2.05;
     sprite.position.set(0, topH + 0.35, 0);
-    sprite.scale.set(2.3, 0.52, 1);
+    sprite.scale.set(2.85, 0.52, 1);
 
     const questMarker = createOverheadQuestMarker();
     const ghostMarker = createGhostOverheadMarker();

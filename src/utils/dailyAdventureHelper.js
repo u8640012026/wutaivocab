@@ -188,6 +188,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: 'Solve room clues'
   },
   {
+    id: 'adv_game_wutai_quest',
+    category: 'game',
+    targetView: 'wutai-quest',
+    icon: '🏘️',
+    colorTheme: 'emerald',
+    weight: 5,
+    titleZh: '霧臺小鎮任務',
+    titleEn: 'Wutai Quest',
+    shortZh: '小鎮與高雄英語委託任務',
+    shortEn: 'Town & city English quests'
+  },
+  {
     id: 'adv_game_spotter',
     category: 'game',
     targetView: 'spotter',

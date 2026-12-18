@@ -20,7 +20,7 @@ import {
   Sparkles, Keyboard, Swords, ChevronRight, ChevronLeft, ChevronDown, Compass, Flame,
   Coins, Award, Users, Crown, Zap, School, KeyRound, Eye, Headphones,
   PenTool, Mic, Volume2, VolumeX, Globe, Sun, Moon, User, CheckCircle2,
-  X, Maximize2, Star, ShieldCheck, Layers, Target, Shield
+  X, Maximize2, Star, ShieldCheck, Layers, Target, Shield, MapPin
 } from 'lucide-react';
 import { PopularActivitiesModal } from './PopularActivitiesModal';
 
@@ -156,7 +156,8 @@ export const GAME_KING_CATEGORIES = [
       { id: 'spotter', name: '鷹眼神探找不同', icon: Eye, unit: '秒', modeKeys: ['spotter'] },
       { id: 'maze', name: '字母巡航迷宮', icon: Compass, unit: '秒', modeKeys: ['maze-upper', 'maze-lower', 'maze-master'] },
       { id: 'memory', name: '翻牌記憶對決', icon: Sparkles, unit: '分', modeKeys: ['memory-single', 'memory', 'memory-abc'] },
-      { id: 'srpg', name: '霧臺守護戰棋', icon: Shield, unit: '分', modeKeys: ['srpg-vocab', 'srpg-abc', 'srpg'] }
+      { id: 'srpg', name: '霧臺守護戰棋', icon: Shield, unit: '分', modeKeys: ['srpg-vocab', 'srpg-abc', 'srpg'] },
+      { id: 'wutai-quest', name: '霧臺小鎮任務', icon: MapPin, unit: '分', modeKeys: ['wutai-quest-vocab', 'wutai-quest-abc', 'wutai-quest'] }
     ]
   },
   {
@@ -653,7 +654,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub, onNavigateActivity }
 
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
-      'escape', 'spotter', 'maze', 'memory', 'srpg',
+      'escape', 'spotter', 'maze', 'memory', 'srpg', 'wutai-quest',
       'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'

@@ -29,6 +29,7 @@ export const POPULAR_ACTIVITY_CATALOG = [
   // ── 長局深度類 (權重 × 5) ──
   { id: 'escape', nameZh: '神祕密室逃脫', nameEn: 'Mystery Escape', categoryZh: '探索解謎', categoryEn: 'Explore', weight: 5, targetView: 'escape' },
   { id: 'srpg', nameZh: '霧臺守護戰棋', nameEn: 'Wutai Tactics', categoryZh: '探索解謎', categoryEn: 'Explore', weight: 5, targetView: 'srpg' },
+  { id: 'wutai-quest', nameZh: '霧臺小鎮任務', nameEn: 'Wutai Quest', categoryZh: '探索解謎', categoryEn: 'Explore', weight: 5, targetView: 'wutai-quest' },
   { id: 'exam-curriculum', nameZh: '課本單元檢定', nameEn: 'Curriculum Exam', categoryZh: '英語檢定', categoryEn: 'Exam Hub', weight: 5, targetView: 'mcq-exam' },
   { id: 'exam-saa', nameZh: 'SAA 學力檢測', nameEn: 'SAA Assessment', categoryZh: '英語檢定', categoryEn: 'Exam Hub', weight: 5, targetView: 'mcq-exam' },
   { id: 'exam-prea1', nameZh: 'Pre-A1 官方模擬', nameEn: 'Pre-A1 Mock Exam', categoryZh: '英語檢定', categoryEn: 'Exam Hub', weight: 5, targetView: 'mcq-exam' }
@@ -66,6 +67,7 @@ export const mapModeToActivityId = (rawMode) => {
   if (m.startsWith('battle')) return 'battle';
   if (m.startsWith('escape')) return 'escape';
   if (m.startsWith('srpg')) return 'srpg';
+  if (m.startsWith('wutai-quest')) return 'wutai-quest';
   return null;
 };
 
