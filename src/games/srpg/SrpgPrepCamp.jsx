@@ -32,13 +32,16 @@ const PEDESTAL_POSITIONS = [
   { id: 'river', left: '80.6%', top: '43.5%', labelZh: '河波座', labelEn: 'River' }
 ];
 
-const HERO_ORDER = ['blade', 'singer', 'rabbit', 'frog', 'sambar'];
+const PLAYABLE_HERO_ORDER = ['blade', 'singer', 'sambar'];
+const AI_ALLY_POOL_ORDER = ['rabbit', 'frog'];
 
 export const SrpgPrepCamp = ({
   stage,
   lineup,
   onChangeLineup,
   unlockedIds = [],
+  manualLimit = 2,
+  lifetimeStars = 0,
   onStartBattle,
   onStartTutorial,
   tutorialDone = true,
@@ -50,6 +53,11 @@ export const SrpgPrepCamp = ({
   onToggleTheme
 }) => {
   const maxDeploy = stage?.maxDeploy || 5;
+  const effectiveManualLimit = Math.max(1, Math.min(maxDeploy, Number(manualLimit) || 2));
+  const stageAiAllyCount = useMemo(() => {
+    const aiSpawns = (stage?.spawns || []).filter((s) => s.team === 'p1' && (s.isAiAlly || s.controller === 'ai'));
+    return aiSpawns.length;
+  }, [stage]);
   const [detailUnitId, setDetailUnitId] = useState(null);
   const [bouncingSlot, setBouncingSlot] = useState(null);
   const [prepGuideStep, setPrepGuideStep] = useState(0); // 0=off, 1=pick hero, 2=click start tutorial battle
@@ -58,7 +66,7 @@ export const SrpgPrepCamp = ({
 
   const unlockedSet = useMemo(() => {
     const set = new Set(unlockedIds);
-    HERO_ORDER.forEach((id) => {
+    PLAYABLE_HERO_ORDER.forEach((id) => {
       if (SRPG_UNIT_TEMPLATES[id]?.defaultUnlocked) set.add(id);
     });
     return set;
@@ -77,13 +85,14 @@ export const SrpgPrepCamp = ({
   }, [stage]);
 
   const handleToggleHero = (heroId) => {
-    if (!unlockedSet.has(heroId)) return;
+    const tpl = SRPG_UNIT_TEMPLATES[heroId];
+    if (!tpl || tpl.aiAllyOnly || !unlockedSet.has(heroId)) return;
     const existsIdx = lineup.indexOf(heroId);
     if (existsIdx !== -1) {
       onChangeLineup(lineup.filter((id) => id !== heroId));
       return;
     }
-    if (lineup.length >= maxDeploy) return;
+    if (lineup.length >= effectiveManualLimit) return;
     const nextIdx = lineup.length;
     onChangeLineup([...lineup, heroId]);
     setBouncingSlot(nextIdx);
@@ -93,6 +102,7 @@ export const SrpgPrepCamp = ({
   };
 
   const handleRemoveSlot = (slotIdx) => {
+    if (slotIdx >= effectiveManualLimit) return;
     const heroId = lineup[slotIdx];
     if (!heroId) return;
     onChangeLineup(lineup.filter((id) => id !== heroId));
@@ -364,7 +374,9 @@ export const SrpgPrepCamp = ({
           <div className="absolute top-3 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/75 backdrop-blur-md border border-amber-400/40 text-xs font-black text-amber-200">
             <Swords className="w-3.5 h-3.5 text-amber-300" />
             <span>
-              {isEn ? `Deployed ${lineup.length}/${maxDeploy}` : `已出戰 ${lineup.length}/${maxDeploy}`}
+              {isEn
+                ? `Manual ${lineup.length}/${effectiveManualLimit} · ⭐ ${lifetimeStars} Books`
+                : `手控席位 ${lineup.length}/${effectiveManualLimit} · 生涯 ${lifetimeStars} 本書`}
             </span>
           </div>
 
@@ -380,7 +392,11 @@ export const SrpgPrepCamp = ({
 
           {/* ── Upper Zone: 5 Stone Pedestal Slots ── */}
           {PEDESTAL_POSITIONS.slice(0, maxDeploy).map((pos, idx) => {
-            const heroId = lineup[idx] || null;
+            const isManualSlot = idx < effectiveManualLimit;
+            const aiSlotOffset = idx - Math.max(lineup.length, effectiveManualLimit);
+            const isAiAllySlot = !isManualSlot && aiSlotOffset >= 0 && aiSlotOffset < stageAiAllyCount;
+            const requiredBooks = Math.max(1, idx - 1);
+            const heroId = isManualSlot ? lineup[idx] || null : null;
             const hero = heroId ? SRPG_UNIT_TEMPLATES[heroId] : null;
             const isBouncing = bouncingSlot === idx;
             const spriteUrl = hero?.sprites?.se?.url || hero?.sprites?.sw?.url || hero?.portrait;
@@ -419,7 +435,7 @@ export const SrpgPrepCamp = ({
                       </div>
                     </div>
                   </button>
-                ) : (
+                ) : isManualSlot ? (
                   <div className="flex flex-col items-center pointer-events-none">
                     <div className="-mt-14 md:-mt-16 w-12 h-14 md:w-14 md:h-16 rounded-2xl border-2 border-dashed border-amber-200/60 bg-slate-950/35 backdrop-blur-[1px] flex items-center justify-center animate-pulse">
                       <Plus className="w-5 h-5 text-amber-200/80" />
@@ -428,19 +444,40 @@ export const SrpgPrepCamp = ({
                       {isEn ? pos.labelEn : pos.labelZh}
                     </div>
                   </div>
+                ) : isAiAllySlot ? (
+                  <div className="flex flex-col items-center pointer-events-none">
+                    <div className="-mt-14 md:-mt-16 w-12 h-14 md:w-14 md:h-16 rounded-2xl border-2 border-dashed border-emerald-400/70 bg-emerald-950/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-0.5">
+                      <Sparkles className="w-4 h-4 text-emerald-300" />
+                      <span className="text-[9px] font-black text-emerald-200">AI</span>
+                    </div>
+                    <div className="mt-1.5 px-2 py-0.5 rounded-md bg-emerald-950/85 border border-emerald-400/40 text-[10px] font-bold text-emerald-200 whitespace-nowrap">
+                      {isEn ? 'Random AI Ally' : '隨機 AI 助陣'}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center pointer-events-none">
+                    <div className="-mt-14 md:-mt-16 w-12 h-14 md:w-14 md:h-16 rounded-2xl border-2 border-slate-500/50 bg-slate-950/65 backdrop-blur-[2px] flex flex-col items-center justify-center gap-0.5">
+                      <Lock className="w-4 h-4 text-slate-300" />
+                      <span className="text-[9px] font-black text-amber-300">⭐{requiredBooks}</span>
+                    </div>
+                    <div className="mt-1.5 px-2 py-0.5 rounded-md bg-slate-950/80 text-[10px] font-bold text-slate-300 whitespace-nowrap">
+                      {isEn ? `${requiredBooks} Book${requiredBooks > 1 ? 's' : ''}` : `需 ${requiredBooks} 本書`}
+                    </div>
+                  </div>
                 )}
               </div>
             );
           })}
 
-          {/* ── Lower Zone: Woven Mat Hero Pool ── */}
-          <div className="absolute inset-x-[12%] bottom-[4%] z-20 flex flex-col items-center gap-2">
+          {/* ── Lower Zone: Woven Mat Hero Pool + Read-Only Random AI Ally Pool ── */}
+          <div className="absolute inset-x-[10%] bottom-[4%] z-20 flex flex-col items-center gap-1.5">
             <div className="w-full flex items-stretch justify-center gap-2.5 lg:gap-3.5 overflow-x-auto py-1 px-2">
-              {HERO_ORDER.map((heroId) => {
+              {PLAYABLE_HERO_ORDER.map((heroId) => {
                 const hero = SRPG_UNIT_TEMPLATES[heroId];
                 if (!hero) return null;
                 const isUnlocked = unlockedSet.has(heroId);
                 const isDeployed = lineup.includes(heroId);
+                const isManualFull = !isDeployed && lineup.length >= effectiveManualLimit;
 
                 return (
                   <div
@@ -455,6 +492,8 @@ export const SrpgPrepCamp = ({
                         ? 'bg-slate-900/75 border-slate-500/40 grayscale opacity-80'
                         : isDeployed
                         ? 'bg-amber-950/85 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.45)] -translate-y-1'
+                        : isManualFull
+                        ? 'bg-stone-900/70 border-white/15 opacity-70'
                         : 'bg-stone-900/85 border-amber-200/35 hover:border-amber-300 hover:-translate-y-0.5'
                     }`}
                   >
@@ -474,10 +513,15 @@ export const SrpgPrepCamp = ({
                     {/* Main Select Click Area */}
                     <button
                       type="button"
-                      disabled={!isUnlocked}
+                      disabled={!isUnlocked || isManualFull}
                       onClick={() => handleToggleHero(heroId)}
+                      title={
+                        isManualFull
+                          ? (isEn ? 'Unlock more books to add manual slots' : '點亮更多書本即可解鎖手控席位')
+                          : undefined
+                      }
                       className={`w-full text-left flex flex-col gap-1.5 ${
-                        isUnlocked ? 'cursor-pointer' : 'cursor-not-allowed'
+                        isUnlocked && !isManualFull ? 'cursor-pointer' : 'cursor-not-allowed'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -532,6 +576,36 @@ export const SrpgPrepCamp = ({
                   </div>
                 );
               })}
+
+              {/* Read-only Random AI Ally Pool */}
+              <div className="shrink-0 rounded-2xl px-3 py-2 border-2 border-dashed border-emerald-400/50 bg-emerald-950/65 backdrop-blur-md flex flex-col justify-center gap-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-black text-emerald-200 whitespace-nowrap">
+                  <Sparkles className="w-3 h-3 text-emerald-300" />
+                  <span>{isEn ? 'Random AI Ally Pool' : '隨機 AI 助陣池（自動）'}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {AI_ALLY_POOL_ORDER.map((aiId) => {
+                    const ally = SRPG_UNIT_TEMPLATES[aiId];
+                    if (!ally) return null;
+                    return (
+                      <button
+                        key={aiId}
+                        type="button"
+                        onClick={() => setDetailUnitId(aiId)}
+                        title={isEn ? `${ally.nameEn} (AI Auto-Controlled)` : `${ally.nameZh}（AI 自動助陣，不可手控）`}
+                        className="flex items-center gap-1 pr-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 border border-emerald-400/35 text-[10px] font-bold text-emerald-100 cursor-pointer"
+                      >
+                        <img
+                          src={ally.portrait}
+                          alt={ally.nameEn}
+                          className="w-7 h-7 rounded-lg object-cover"
+                        />
+                        <span>{isEn ? ally.nameEn.split(' ')[1] || ally.nameEn : ally.nameZh.slice(-2)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -568,19 +642,25 @@ export const SrpgPrepCamp = ({
 
         {/* Upper Pedestal Strip (5 slots) */}
         <section className="rounded-2xl bg-stone-950/80 border border-amber-400/35 p-2.5 backdrop-blur-md">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-black text-amber-200">
-              {isEn ? `Squad (${lineup.length}/${maxDeploy})` : `出戰石座 (${lineup.length}/${maxDeploy})`}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-xs font-black text-amber-200 truncate">
+              {isEn
+                ? `Manual ${lineup.length}/${effectiveManualLimit} · ⭐${lifetimeStars}`
+                : `手控 ${lineup.length}/${effectiveManualLimit} · 生涯 ${lifetimeStars} 本`}
             </span>
             {isEliteChallenge && (
-              <span className="text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full">
+              <span className="text-[10px] font-black text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-full shrink-0">
                 {isEn ? 'Elite +20% Coins' : '高手 +20% 金幣'}
               </span>
             )}
           </div>
           <div className="grid grid-cols-5 gap-1.5">
             {PEDESTAL_POSITIONS.slice(0, maxDeploy).map((pos, idx) => {
-              const heroId = lineup[idx];
+              const isManualSlot = idx < effectiveManualLimit;
+              const aiSlotOffset = idx - Math.max(lineup.length, effectiveManualLimit);
+              const isAiAllySlot = !isManualSlot && aiSlotOffset >= 0 && aiSlotOffset < stageAiAllyCount;
+              const requiredBooks = Math.max(1, idx - 1);
+              const heroId = isManualSlot ? lineup[idx] : null;
               const hero = heroId ? SRPG_UNIT_TEMPLATES[heroId] : null;
               return (
                 <button
@@ -591,7 +671,11 @@ export const SrpgPrepCamp = ({
                   className={`h-16 rounded-xl border flex flex-col items-center justify-center p-1 transition ${
                     hero
                       ? 'bg-amber-500/15 border-amber-400 text-white cursor-pointer'
-                      : 'bg-white/5 border-dashed border-white/25 text-stone-400'
+                      : isManualSlot
+                      ? 'bg-white/5 border-dashed border-white/25 text-stone-400'
+                      : isAiAllySlot
+                      ? 'bg-emerald-950/60 border-dashed border-emerald-400/60 text-emerald-200'
+                      : 'bg-slate-950/70 border-slate-600/50 text-slate-400'
                   }`}
                 >
                   {hero ? (
@@ -605,8 +689,22 @@ export const SrpgPrepCamp = ({
                         {isEn ? hero.nameEn.split(' ')[0] : hero.nameZh.slice(0, 3)}
                       </span>
                     </>
-                  ) : (
+                  ) : isManualSlot ? (
                     <Plus className="w-4 h-4 opacity-60" />
+                  ) : isAiAllySlot ? (
+                    <>
+                      <Sparkles className="w-4 h-4 text-emerald-300" />
+                      <span className="text-[8px] font-black leading-tight mt-0.5">
+                        {isEn ? 'AI Ally' : 'AI助陣'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-slate-400" />
+                      <span className="text-[8px] font-black text-amber-300 leading-tight mt-0.5">
+                        ⭐{requiredBooks}
+                      </span>
+                    </>
                   )}
                 </button>
               );
@@ -615,60 +713,94 @@ export const SrpgPrepCamp = ({
         </section>
 
         {/* Lower Woven Mat Hero Pool */}
-        <section className="flex-1 rounded-2xl bg-stone-950/80 border border-amber-200/25 p-2.5 backdrop-blur-md overflow-y-auto">
-          <div className="text-xs font-black text-stone-200 mb-2">
-            {isEn ? 'Hero Pool (Tap to deploy)' : '英雄池（點擊上座／ℹ️ 看技能）'}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {HERO_ORDER.map((heroId) => {
-              const hero = SRPG_UNIT_TEMPLATES[heroId];
-              if (!hero) return null;
-              const isUnlocked = unlockedSet.has(heroId);
-              const isDeployed = lineup.includes(heroId);
+        <section className="flex-1 rounded-2xl bg-stone-950/80 border border-amber-200/25 p-2.5 backdrop-blur-md overflow-y-auto space-y-2.5">
+          <div>
+            <div className="text-xs font-black text-stone-200 mb-2">
+              {isEn ? 'Hero Pool (Tap to deploy)' : '手控英雄池（點擊上座／ℹ️ 看技能）'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {PLAYABLE_HERO_ORDER.map((heroId) => {
+                const hero = SRPG_UNIT_TEMPLATES[heroId];
+                if (!hero) return null;
+                const isUnlocked = unlockedSet.has(heroId);
+                const isDeployed = lineup.includes(heroId);
+                const isManualFull = !isDeployed && lineup.length >= effectiveManualLimit;
 
-              return (
-                <div
-                  key={heroId}
-                  className={`relative rounded-xl p-2 border transition ${
-                    !isUnlocked
-                      ? 'bg-slate-900/75 border-slate-600/40 grayscale opacity-75'
-                      : isDeployed
-                      ? 'bg-amber-950/85 border-amber-400'
-                      : 'bg-stone-900/85 border-white/15'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setDetailUnitId(heroId)}
-                    className="absolute top-1.5 right-1.5 p-1 rounded-full bg-slate-950/80 text-slate-200"
+                return (
+                  <div
+                    key={heroId}
+                    className={`relative rounded-xl p-2 border transition ${
+                      !isUnlocked
+                        ? 'bg-slate-900/75 border-slate-600/40 grayscale opacity-75'
+                        : isDeployed
+                        ? 'bg-amber-950/85 border-amber-400'
+                        : isManualFull
+                        ? 'bg-stone-900/70 border-white/10 opacity-70'
+                        : 'bg-stone-900/85 border-white/15'
+                    }`}
                   >
-                    <Info className="w-3 h-3" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setDetailUnitId(heroId)}
+                      className="absolute top-1.5 right-1.5 p-1 rounded-full bg-slate-950/80 text-slate-200"
+                    >
+                      <Info className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isUnlocked || isManualFull}
+                      onClick={() => handleToggleHero(heroId)}
+                      className="w-full text-left flex items-center gap-2"
+                    >
+                      <img
+                        src={hero.portrait}
+                        alt={hero.nameEn}
+                        className="w-10 h-10 rounded-lg object-cover shrink-0"
+                      />
+                      <div className="min-w-0 pr-4">
+                        <div className="text-xs font-black text-white truncate">
+                          {isEn ? hero.nameEn : hero.nameZh}
+                        </div>
+                        <div className="text-[10px] text-amber-300 truncate">
+                          {isUnlocked
+                            ? `⚡${hero.spd} 👣${hero.mov} 🎯${hero.rng}`
+                            : `🔒 ${isEn ? hero.unlockHintEn : hero.unlockHintZh}`}
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Read-only Random AI Ally Pool */}
+          <div className="rounded-xl p-2 border border-dashed border-emerald-400/45 bg-emerald-950/45">
+            <div className="flex items-center gap-1 text-[10px] font-black text-emerald-200 mb-1.5">
+              <Sparkles className="w-3 h-3 text-emerald-300" />
+              <span>{isEn ? 'Random AI Ally Pool (Auto)' : '隨機 AI 助陣池（自動操控，不可指名）'}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {AI_ALLY_POOL_ORDER.map((aiId) => {
+                const ally = SRPG_UNIT_TEMPLATES[aiId];
+                if (!ally) return null;
+                return (
                   <button
+                    key={aiId}
                     type="button"
-                    disabled={!isUnlocked}
-                    onClick={() => handleToggleHero(heroId)}
-                    className="w-full text-left flex items-center gap-2"
+                    onClick={() => setDetailUnitId(aiId)}
+                    className="flex items-center gap-1.5 pr-2.5 rounded-lg bg-slate-950/75 border border-emerald-400/35 text-[10px] font-bold text-emerald-100"
                   >
                     <img
-                      src={hero.portrait}
-                      alt={hero.nameEn}
-                      className="w-10 h-10 rounded-lg object-cover shrink-0"
+                      src={ally.portrait}
+                      alt={ally.nameEn}
+                      className="w-7 h-7 rounded-lg object-cover"
                     />
-                    <div className="min-w-0 pr-4">
-                      <div className="text-xs font-black text-white truncate">
-                        {isEn ? hero.nameEn : hero.nameZh}
-                      </div>
-                      <div className="text-[10px] text-amber-300 truncate">
-                        {isUnlocked
-                          ? `⚡${hero.spd} 👣${hero.mov} 🎯${hero.rng}`
-                          : `🔒 ${isEn ? hero.unlockHintEn : hero.unlockHintZh}`}
-                      </div>
-                    </div>
+                    <span>{isEn ? ally.nameEn : ally.nameZh}</span>
                   </button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </section>
 

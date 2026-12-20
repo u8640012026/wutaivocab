@@ -20,6 +20,8 @@ export const HonorSubmissionCard = ({
   score = 0,
   correctCount,
   practiceOnly = false,
+  grimoireBook = null,
+  allowGrimoireWhenPractice = false,
   time = 0,
   totalCount = 20,
   rangeText = '',
@@ -179,11 +181,14 @@ export const HonorSubmissionCard = ({
 
   // ── 神山八冊秘典典藏館進度連動（點亮星星與書籍完成度；逾時後重試上榜時補升至 3 星） ──
   useEffect(() => {
-    if (practiceOnly) return;
-    if (status === 'checking' || status === 'practice_only') return;
+    const canRecordGrimoire = !isTeacherAccount && (!effectivePracticeOnly || allowGrimoireWhenPractice);
+    if (!canRecordGrimoire) return;
+    if (status === 'checking') return;
+    if (status === 'practice_only' && !allowGrimoireWhenPractice) return;
 
-    const targetBook = (effectiveBook && effectiveBook !== 'abc')
-      ? String(effectiveBook)
+    const effectiveGrimoireBook = grimoireBook || effectiveBook;
+    const targetBook = (effectiveGrimoireBook && effectiveGrimoireBook !== 'abc')
+      ? String(effectiveGrimoireBook)
       : (isAlphabet ? (currentStudent?.grade === '02' ? '2' : '1') : null);
 
     if (targetBook && ['1', '2', '3', '4', '5', '6', '7', '8'].includes(targetBook)) {
@@ -202,7 +207,7 @@ export const HonorSubmissionCard = ({
         });
       }
     }
-  }, [effectivePracticeOnly, status, actualMode, effectiveBook, accuracy, currentStudent, isAlphabet]);
+  }, [isTeacherAccount, effectivePracticeOnly, allowGrimoireWhenPractice, grimoireBook, status, actualMode, effectiveBook, accuracy, currentStudent, isAlphabet]);
 
 
   useEffect(() => {

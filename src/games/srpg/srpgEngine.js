@@ -174,7 +174,8 @@ export function createBattleState({
   stageId = 'lakeside_meadow',
   mode = '1p',
   controllers = null,
-  lineup = null
+  lineup = null,
+  manualLimit = null
 } = {}) {
   const stage = SRPG_STAGES[stageId] || SRPG_STAGES.lakeside_meadow;
   const resolvedControllers = controllers || {
@@ -191,16 +192,44 @@ export function createBattleState({
       { col: 1, row: 5, facing: 'ne' },
       { col: 2, row: 4, facing: 'ne' }
     ];
-    const p1Spawns = lineup.slice(0, p1Slots.length).map((templateId, idx) => ({
-      uid: `p1_${templateId}_${idx}`,
-      templateId,
-      team: 'p1',
-      col: p1Slots[idx].col,
-      row: p1Slots[idx].row,
-      facing: p1Slots[idx].facing || 'ne'
-    }));
+    const effectiveManualLimit =
+      typeof manualLimit === 'number' && manualLimit > 0
+        ? Math.min(p1Slots.length, manualLimit)
+        : p1Slots.length;
+    const validManualLineup = lineup
+      .filter((id) => {
+        const tpl = SRPG_UNIT_TEMPLATES[id];
+        return tpl && !tpl.aiAllyOnly;
+      })
+      .slice(0, effectiveManualLimit);
+    const p1ManualSpawns = (validManualLineup.length > 0 ? validManualLineup : ['blade', 'singer'])
+      .slice(0, effectiveManualLimit)
+      .map((templateId, idx) => ({
+        uid: `p1_${templateId}_${idx}`,
+        templateId,
+        team: 'p1',
+        controller: resolvedControllers.p1,
+        isAiAlly: false,
+        col: p1Slots[idx].col,
+        row: p1Slots[idx].row,
+        facing: p1Slots[idx].facing || 'ne'
+      }));
+    const stageAiAllies = stage.spawns.filter((s) => s.team === 'p1' && (s.isAiAlly || s.controller === 'ai'));
+    const p1AiSpawns = stageAiAllies
+      .slice(0, Math.max(0, p1Slots.length - p1ManualSpawns.length))
+      .map((ally, offset) => {
+        const slot = p1Slots[p1ManualSpawns.length + offset];
+        return {
+          ...ally,
+          controller: 'ai',
+          isAiAlly: true,
+          col: slot.col,
+          row: slot.row,
+          facing: slot.facing || 'ne'
+        };
+      });
     const p2Spawns = stage.spawns.filter((s) => s.team !== 'p1');
-    resolvedSpawns = [...p1Spawns, ...p2Spawns];
+    resolvedSpawns = [...p1ManualSpawns, ...p1AiSpawns, ...p2Spawns];
   }
 
   const initialUnits = resolvedSpawns.map((s, idx) => makeUnit(s, idx));

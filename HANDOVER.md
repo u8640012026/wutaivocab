@@ -128,6 +128,16 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-20 SRPG 1P 手控席位與隨機 AI 助陣對齊 ＋ 聽力記星 +10% Bug 修復 ＋ Lobby 手機直橫屏捲動修復**：
+  1. **SRPG 1P 手控席位與隨機 AI 助陣對齊（`grimoireHelper.js` / `srpgRoster.js` / `srpgEngine.js` / `SrpgPrepCamp.jsx` / `WutaiSrpgGame.jsx`）**：
+     - 新增 `computeLifetimeMasteredBooks`／`getLifetimeGrimoireStars`（當年度 `_grimoire`＋歷屆 `_grimoire_history` 不重複冊別聯集，升年級不倒扣）；手控席位固定為 **`2 + 生涯已點亮書數`**（上限 `5`），0 本書預設僅能手控男勇士與青年吟唱者，已攻克首領（如水鹿）受手控席位上限約束。
+     - `frog`／`rabbit` 改標 `aiAllyOnly: true`（`defaultUnlocked: false`），移出可選英雄池改列為唯讀「隨機 AI 助陣池」，並於 `createBattleState` 依剩餘欄位自動補入 `stage.spawns` 之隨機 AI 助陣單位（`controller: 'ai'`、`isAiAlly: true`）。
+     - 備戰營地桌機與手機版同步清楚標示「手控席位 `X/Y` · 生涯 `Z` 本書」、`隨機 AI 助陣` 石座與 `需 N 本書` 鎖定石座（中英雙語／日夜版／手機版）。
+  2. **三～六年級「英語聽力試煉 (`quiz-listening`)」無法點亮八冊秘典 +10% Bug 修復（`StandardQuiz.jsx` / `HonorSubmissionCard.jsx`）**：
+     - 修正 `quiz-listening` 的 `word`（被設為 `practiceOnly`）與 `sentence`/`qa`（`book={null}`）導致三～六年級永遠無法呼叫 `recordGrimoireStar` 的問題；改透過選用 prop `grimoireBook`＋`allowGrimoireWhenPractice` 維持排行榜隔離與教師帳號排除，同時讓合格單冊聽力挑戰正常記錄 10% 秘典星數。
+  3. **單字館 `Lobby.jsx` 手機直立／橫向版面修復**：
+     - 展開區子遊戲按鈕清單移除 `shrink-0` 並改為獨立可捲動容器（`min-h-0 overflow-y-auto overscroll-contain`），解決子館超過 4 款遊戲時被外層 `overflow-hidden` 裁切點不到的問題；手機直立時未選欄收窄為單行細條把高度留給遊戲清單；手機橫向矮螢幕（`max-height: 520px`）強制橫排展開與緊湊 `grid-cols-2` 網格。
+
 - **2026-12-18 《霧臺小鎮任務 / Wutai Quest》Muse Bridge v1.0 整合上線（`src/games/wutai-quest/WutaiQuestGame.jsx`）**：
   - **資產與交接包**：由 `muse/wutai-quest-handoff.zip` 解壓部署 [`public/games/wutai-quest/`](public/games/wutai-quest/index.html)（29.51 MB，最大單檔 `index.html` 7.2 MB）、[`public/assets/covers/cover-wutai-quest.webp`](public/assets/covers/cover-wutai-quest.webp) 與 [`docs/ai-handoff/wutai-quest/2026-12-18-muse-wutai-quest-handoff.md`](docs/ai-handoff/wutai-quest/2026-12-18-muse-wutai-quest-handoff.md)；`.gitignore` 新增 `muse/` 避免誤推大型 `.zip` 壓縮包。
   - **全站串接與榮譽榜／個人資料卡／熱門活動對齊**：透過 `IframeGameShell` 實作 Bridge v1.0（傳遞 `book`/`unit`/`units`/`grade` `'01'`–`'06'`/`gradeBand` `'g12'|'g34'|'g56'`/`questions: []`），並註冊進 `App.jsx`（`?view=wutai-quest`）、`Lobby.jsx`（探索解謎第 6 款）、`LeaderboardView.jsx`（`CONSOLIDATED_GAME_MODES` 與 `arcadeTrackIds`）、`StudentProfileModal.jsx`（`iconMap`）、`popularActivitiesHelper.js`（權重 `×5` 與 `mapModeToActivityId`，同步納入教師台 Promo 熱門活動清單）、`dailyAdventureHelper.js`（權重 `5`）及 `scripts/smoke_test.mjs`。

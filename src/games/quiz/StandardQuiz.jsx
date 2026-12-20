@@ -562,6 +562,8 @@ export const StandardQuiz = ({
           <HonorSubmissionCard
             mode={isChoiceMode ? 'quiz-choice' : mode}
             book={isTownListeningMode ? null : qualifyingBook}
+            grimoireBook={mode === 'quiz-listening' ? qualifyingBook : null}
+            allowGrimoireWhenPractice={mode === 'quiz-listening' && Boolean(qualifyingBook)}
             score={firstAttemptCorrect}
             correctCount={firstAttemptCorrect}
             practiceOnly={isPracticeOnlyMode}

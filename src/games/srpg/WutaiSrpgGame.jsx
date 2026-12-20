@@ -22,6 +22,7 @@ import {
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useStudent } from '../../context/StudentContext';
+import { getLifetimeGrimoireStars } from '../../utils/grimoireHelper';
 import { soundEngine, speakEnglish, stopSpeech } from '../../services/audio';
 import { HonorSubmissionCard } from '../../components/HonorSubmissionCard';
 import {
@@ -83,29 +84,50 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
   const [tutorialIntroStep, setTutorialIntroStep] = useState(0);
   const [showBossIntro, setShowBossIntro] = useState(false);
 
+  const lifetimeMastered = useMemo(
+    () => getLifetimeGrimoireStars(studentIdKey),
+    [studentIdKey, currentStudent?.daily_quest]
+  );
+  const lifetimeStars = lifetimeMastered?.stars || 0;
+  const manualSlotLimit = Math.min(stage.maxDeploy || 5, 2 + lifetimeStars);
+
   const [lineup, setLineup] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(lineupStorageKey) || 'null');
       if (Array.isArray(saved) && saved.length > 0) {
         const valid = saved.filter((id) => {
           const tpl = SRPG_UNIT_TEMPLATES[id];
-          return tpl && (tpl.defaultUnlocked || srpgUnlocked?.includes(id));
+          return tpl && !tpl.aiAllyOnly && (tpl.defaultUnlocked || srpgUnlocked?.includes(id));
         });
-        if (valid.length > 0) return valid.slice(0, stage.maxDeploy || 5);
+        if (valid.length > 0) return valid.slice(0, manualSlotLimit);
       }
     } catch (e) {}
     return ['blade', 'singer'];
   });
 
+  const effectiveLineup = useMemo(() => {
+    const valid = (Array.isArray(lineup) ? lineup : []).filter((id) => {
+      const tpl = SRPG_UNIT_TEMPLATES[id];
+      return tpl && !tpl.aiAllyOnly && (tpl.defaultUnlocked || srpgUnlocked?.includes(id));
+    });
+    const limited = valid.slice(0, manualSlotLimit);
+    return limited.length > 0 ? limited : ['blade', 'singer'].slice(0, manualSlotLimit);
+  }, [lineup, srpgUnlocked, manualSlotLimit]);
+
   const handleChangeLineup = useCallback(
     (nextLineup) => {
-      const sanitized = Array.isArray(nextLineup) ? nextLineup.slice(0, stage.maxDeploy || 5) : [];
+      const sanitized = (Array.isArray(nextLineup) ? nextLineup : [])
+        .filter((id) => {
+          const tpl = SRPG_UNIT_TEMPLATES[id];
+          return tpl && !tpl.aiAllyOnly && (tpl.defaultUnlocked || srpgUnlocked?.includes(id));
+        })
+        .slice(0, manualSlotLimit);
       setLineup(sanitized);
       try {
         localStorage.setItem(lineupStorageKey, JSON.stringify(sanitized));
       } catch (e) {}
     },
-    [lineupStorageKey, stage.maxDeploy]
+    [lineupStorageKey, manualSlotLimit, srpgUnlocked]
   );
 
   const scope = useMemo(
@@ -591,7 +613,7 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
         return;
       }
       const baseCoins = battleState.matchCoins + 15;
-      const isEliteSquad = lineup.length > 0 && lineup.length <= 2;
+      const isEliteSquad = effectiveLineup.length > 0 && effectiveLineup.length <= 2;
       const totalCoins = isEliteSquad ? Math.round(baseCoins * 1.2) : baseCoins;
       if (totalCoins > 0) addCoins?.(totalCoins);
       addQuestPoints?.(20);
@@ -620,7 +642,7 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     unlockSrpgPartner,
     stage.unlockReward,
     stage.id,
-    lineup.length,
+    effectiveLineup.length,
     isTutorialStage,
     tutorialStorageKey
   ]);
@@ -797,11 +819,12 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
       createBattleState({
         stageId: 'lakeside_meadow',
         mode: '1p',
-        lineup: lineup.length > 0 ? lineup : ['blade', 'singer']
+        lineup: effectiveLineup,
+        manualLimit: manualSlotLimit
       })
     );
     setHasStarted(true);
-  }, [clearAllTimers, lineup]);
+  }, [clearAllTimers, effectiveLineup, manualSlotLimit]);
 
   const handleStartBattle = useCallback(() => {
     soundEngine.init();
@@ -821,12 +844,13 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
       createBattleState({
         stageId: 'lakeside_meadow',
         mode: '1p',
-        lineup: lineup.length > 0 ? lineup : ['blade', 'singer']
+        lineup: effectiveLineup,
+        manualLimit: manualSlotLimit
       })
     );
     setShowBossIntro(Boolean(SRPG_STAGES.lakeside_meadow?.bossIntro));
     setHasStarted(true);
-  }, [lineup]);
+  }, [effectiveLineup, manualSlotLimit]);
 
   const handleStartTutorialBattle = useCallback(() => {
     soundEngine.init();
@@ -946,9 +970,11 @@ export const WutaiSrpgGame = ({ words = [], settings = {}, onBack }) => {
     return (
       <SrpgPrepCamp
         stage={SRPG_STAGES.lakeside_meadow}
-        lineup={lineup}
+        lineup={effectiveLineup}
         onChangeLineup={handleChangeLineup}
         unlockedIds={srpgUnlocked || []}
+        manualLimit={manualSlotLimit}
+        lifetimeStars={lifetimeStars}
         onStartBattle={handleStartBattle}
         onStartTutorial={handleStartTutorialBattle}
         tutorialDone={tutorialDone}

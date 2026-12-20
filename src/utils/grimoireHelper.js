@@ -427,6 +427,40 @@ export const getGrimoireSummary = (studentId) => {
 };
 
 /**
+ * 計算生涯累計已點亮（>=10 項三星）之「不重複冊別」數量（當年度 _grimoire + 歷屆 _grimoire_history 聯集去重）
+ * 用於永久性成就解鎖（如 SRPG 戰棋手控席位），升年級不倒扣且同冊不重複計算。
+ */
+export const computeLifetimeMasteredBooks = (allData = {}, history = []) => {
+  const masteredBookIds = new Set();
+  const currentSummary = computeGrimoireSummaryFromData(allData || {});
+  currentSummary.booksProgress.forEach((bp) => {
+    if (bp.isMastered) masteredBookIds.add(String(bp.bookId));
+  });
+  if (Array.isArray(history)) {
+    history.forEach((entry) => {
+      const books = entry?.books;
+      if (!books || typeof books !== 'object') return;
+      Object.entries(books).forEach(([bookId, info]) => {
+        if (info?.isMastered || (Number(info?.percent) || 0) >= 100) {
+          masteredBookIds.add(String(bookId));
+        }
+      });
+    });
+  }
+  return Array.from(masteredBookIds).sort((a, b) => Number(a) - Number(b));
+};
+
+export const getLifetimeGrimoireStars = (studentId = 'guest') => {
+  const allData = getStudentGrimoireData(studentId);
+  const history = getStudentGrimoireHistory(studentId);
+  const bookIds = computeLifetimeMasteredBooks(allData, history);
+  return {
+    stars: bookIds.length,
+    bookIds
+  };
+};
+
+/**
  * 將各遊戲模式字串精確映射至八冊秘典之 12 大模式代碼
  */
 export const mapModeToGrimoireId = (mode) => {
