@@ -46,6 +46,13 @@
      - **中英雙語（i18n）**：所有看板、按鈕、標題、下拉選項、任務文與提示 Toast，必須接入 `src/context/I18nContext.jsx`（`useI18n()` 的 `t` / `lang` 切換）提供繁中與英文雙語顯示與即時切換，嚴禁寫死單語文字。
      - **日夜版（Dark Mode）**：所有文字、底色、邊框與玻璃擬態需同時具備 `dark:`（或 3D 主題隨動）配色且維持對比度。
      - **手機極簡自適應（`< 640px`）**：精簡非必要標題／副標與輔助鈕，確保單排不溢出、不重疊。
+9. **新遊戲定稿「五項收尾連動」強制檢核清單（免等使用者提醒）**：
+   - 凡**新增或定稿任何遊戲模式**（含寫入交接與使用說明時），必須主動一次檢核並補齊以下五項（不適用者亦須於交接明確標註排除理由）：
+     - **排行榜連動**：接入 `HonorSubmissionCard`、`LeaderboardView`（`CONSOLIDATED_GAME_MODES`／分榜歸類）與 `TeacherHub` 成績查詢，明確區分合格上榜範圍與純練習模式。
+     - **金幣與探索積分發放**：確認正常完賽呼叫 `addCoins`／`addQuestPoints`（符合防刷／每日上限規範；2P 同機維持零金幣、零積分、不計連線勝場榜）。
+     - **八冊秘典星級連動（10% 書本點亮）**：檢查 `src/utils/grimoireHelper.js` 之 `GRIMOIRE_GAME_MODES` 與 `mapModeToGrimoireId()`，確認是否納入單冊 3 星／10% 點亮計算、跨年級／純練習過濾邏輯與 `recordGrimoireStar` 實際可寫入（避免新遊戲定稿後長期回傳 `null` 卻無說明）。
+     - **今日冒險與使用說明**：依定位決定是否納入 `dailyAdventureHelper.js`，並同步更新 [`HANDOVER.md`](HANDOVER.md) 第五節進度表與 [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)。
+     - **自動化防回歸驗證**：推送前通過 `npm run lint`、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
 
 ---
 

@@ -41,6 +41,13 @@
    - **開工必拉**：無論於本機或雲端啟動作業，動手前必先執行 `git pull origin main`（保留本機 `SAA/` 與 `tmp/`），對齊最新狀態。
    - **大檔留本機**：`SAA/`、`tmp/`、`textbook_docx/` 等原始大檔列於 `.gitignore` 僅留本機，只提交裁切壓縮後之 `public/assets/`、`public/audio/` 與程式碼。
    - **收工必推**：通過 `build` + `smoke_test.mjs` 後更新第五節進度表並 `git push origin main`，確保下次換邊無縫接軌。
+7. **新遊戲定稿「五項收尾連動」強制檢核清單（同步 [`AGENTS.md`](AGENTS.md)）**：
+   - 凡**新增或定稿任何遊戲模式**，必須主動一次完成以下五項檢核並回報結果（不適用者亦須於第五節明確標註排除理由）：
+     - **排行榜連動**：接入 `HonorSubmissionCard`、`LeaderboardView` 與 `TeacherHub` 模式查詢，區分合格上榜與純練習模式。
+     - **金幣與探索積分發放**：確認完賽核發 `addCoins`／`addQuestPoints`（2P 同機維持零金幣／零積分／不計勝場榜）。
+     - **八冊秘典星級連動（10% 書本點亮）**：檢查 `src/utils/grimoireHelper.js`（`GRIMOIRE_GAME_MODES`、`mapModeToGrimoireId`）與 `recordGrimoireStar()`，確認是否納入點亮 10% 書本進度及合格條件。
+     - **交接與網站使用說明**：視需要納入 `dailyAdventureHelper.js`，並同步更新本檔第五節進度表與 [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)。
+     - **驗證全綠**：通過 `npm run lint`、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
 
 ---
 
