@@ -275,12 +275,13 @@
     background: rgba(18,34,26,.72); color: #eef4ea; border-radius: 12px; padding: .45rem .75rem;
     font-size: .92rem; font-weight: 700; max-width: 44vw; line-height: 1.45;
   }
-  #aimBtns { display: flex; gap: .6rem; pointer-events: auto; }
+  #aimBtns { display: flex; gap: .6rem; pointer-events: auto; margin-left: auto; }
   #letDownBtn {
     border: 2px solid rgba(255,253,246,.9); background: rgba(18,34,26,.72); color: #f2f6ef;
     border-radius: 16px; padding: .8rem 1.1rem; font-weight: 800; font-size: 1.02rem;
   }
   #shootBtn {
+    margin-left: auto;
     border: 0; background: linear-gradient(180deg,#d64533,#b03024); color: #fff;
     border-radius: 16px; padding: .8rem 2rem; font-weight: 900; font-size: 1.3rem; letter-spacing: .18em;
     box-shadow: 0 8px 22px rgba(140,36,24,.45);
@@ -661,19 +662,30 @@
     #questionPanel.show { animation: none; }
   }
   /* ---------- 選射手（男生／女生）＋玩過一局後小字收起 ---------- */
-  .gender-row { display: flex; align-items: center; gap: .6rem; margin-top: .7rem; }
-  .gender-row .g-label { font-weight: 800; white-space: nowrap; }
-  .gender-seg { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .menu-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+  .menu-head h1 { margin: 0; }
+  .gender-seg { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; flex: 0 0 auto; min-width: 10.6rem; }
   .gender-seg button {
     border: 2.5px solid #b9c8bc; background: #fff; border-radius: 14px;
-    padding: .3rem .4rem; font-weight: 900; color: #1c2a22;
-    display: flex; align-items: center; justify-content: center; gap: .45rem;
+    padding: .25rem .55rem; font-weight: 900; color: #1c2a22;
+    display: flex; align-items: center; justify-content: center; gap: .4rem; cursor: pointer;
   }
-  .gender-seg button img { height: 2.5rem; width: 2.5rem; object-fit: cover;
-    object-position: 50% 4%; border-radius: 50%;
-    background: radial-gradient(circle at 50% 32%, #f4fbdf, #d9ecd2 80%); }
+  .gender-seg button .g-thumb {
+    width: 2.2rem; height: 2.2rem; border-radius: 50%; overflow: hidden; flex: 0 0 auto;
+    background: radial-gradient(circle at 50% 32%, #f4fbdf, #d9ecd2 80%);
+    border: 1.5px solid rgba(28,42,34,.2);
+  }
+  .gender-seg button img {
+    width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%;
+    transform: scale(1.75); transform-origin: 50% 15%; display: block;
+  }
   .gender-seg button.sel { border-color: #b03024; background: #fdf0ec;
     box-shadow: 0 6px 16px rgba(176,48,36,.25); }
+  .end-hero { display: flex; align-items: center; gap: .75rem; margin-bottom: .25rem; }
+  .end-hero img { width: 3.6rem; height: 3.6rem; border-radius: 50%; object-fit: cover; object-position: 50% 8%;
+    border: 2.5px solid #ffd97a; background: radial-gradient(circle at 50% 32%, #f4fbdf, #d9ecd2 80%);
+    box-shadow: 0 4px 12px rgba(28,42,34,.22); flex: 0 0 auto; }
+  .start-row { position: sticky; bottom: -.2rem; background: rgba(255,253,246,.97); padding-top: .45rem; z-index: 3; }
   /* 玩過一局：框內小字自動隱藏，只留模式名／數字／關鍵字，
      完整說明按「玩法說明」展開（長文保留在收折區） */
   body.compact-hints .hint-small { display: none !important; }
@@ -767,7 +779,8 @@
     opacity: .9;
   }
   #bracketView::before { top: 0; } #bracketView::after { bottom: 0; }
-  #bracketWorld { position: absolute; inset: 0; }
+  #bracketWorld { position: absolute; inset: 0; transform-origin: 50% 50%; transition: transform .55s cubic-bezier(.22,1,.36,1); }
+  .bnode.dimmed, .bracket-round.dimmed { opacity: .42; transition: opacity .35s ease; }
   .bracket-decor { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
   .bracket-decor svg { position: absolute; opacity: .2; }
   .decor-target { top: 22px; width: 54px; height: 54px; }
@@ -1477,6 +1490,9 @@
   body:has(.overlay.show) #hud .chip { opacity: 0; }
   #finalTable td:nth-child(2), #finalTable .s { white-space: nowrap; }
   @media (max-width: 720px) and (orientation: portrait) {
+    .menu-head { gap: .4rem; }
+    .gender-seg { width: 100%; }
+    #mateNote { font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .menu-cols { display: flex; flex-direction: column; }
     .menu-col-left { flex: 0 0 auto; }
     .menu-col-right { flex: 1 1 auto; min-height: 0; }
@@ -1895,6 +1911,10 @@
       <div class="panel" id="menuPanel">
         <div class="menu-head">
           <h1>霧臺射箭</h1>
+          <div class="gender-seg" id="genderSeg" role="group" aria-label="選男生或女生射手">
+            <button type="button" data-gender="boy" class="sel" aria-pressed="true"><span class="g-thumb"><img src="assets/archer.webp" alt="" /></span>男生</button>
+            <button type="button" data-gender="girl" aria-pressed="false"><span class="g-thumb"><img src="assets/archer-girl.webp" alt="" /></span>女生</button>
+          </div>
         </div>
         <div class="menu-cols">
           <div class="menu-col menu-col-left">
@@ -1935,13 +1955,6 @@
               <label for="nameInput">暱稱</label>
               <input id="nameInput" maxlength="8" value="雲豹小勇士" autocomplete="off" />
             </div>
-            <div class="gender-row">
-              <span class="g-label">選射手</span>
-              <div class="gender-seg" id="genderSeg" role="group" aria-label="選男生或女生射手">
-                <button type="button" data-gender="boy" class="sel" aria-pressed="true"><img src="assets/player-celebrate.webp" alt="" />男生</button>
-                <button type="button" data-gender="girl" aria-pressed="false"><img src="assets/player-celebrate-girl.webp" alt="" />女生</button>
-              </div>
-            </div>
             <div class="start-row">
               <button class="big-btn" id="startBtn">開 始 比 賽</button>
               <button class="ghost-btn" id="exitBtnStart" type="button">🏠 回大廳</button>
@@ -1967,7 +1980,8 @@
                 <li>八強、四強先搶 3 分，決賽先搶 5 分；2:2 或 4:4 時加射每人 1 箭比總分，再平比誰最接近靶心。</li>
                 <li>各射各的同時進行：隊友和對手的上靶聲與分數即時公布；連對 3 題，全隊該局無風。箭不留、只留洞，洞留在各自的靶上；線上三人共用一靶時，三人的洞留在同一靶、用不同顏色分。</li>
                 <li>八強對手弱、四強中段；八支隊伍一路模擬晉級、越戰越強，決賽對手趨近黑熊等級——可能是黑熊隊，也可能是爆冷的黑馬。單淘汰：輸了就結束，下次從八強重新參賽，不打 3–8 名排名賽。</li>
-                <li>每贏一輪，隊友都會變強，還能拉霸抽一個道具（力量戒指、神準披風、部落加油團、百合花環），決賽帶兩個上場。</li>
+                <li>每贏一輪，隊友都會變強，還能拉霸抽一個道具（力量戒指、神準披風、部落加油團、百合花環），決賽帶兩個上場；抽到的道具常駐場邊不消耗。</li>
+                <li>部落加油團在抽到之後，每一場比賽（四強、決賽）各能救援一局：答錯救援（連對延續）、本局落後對手 6 分以上下一局觸發、或最後一局保底，全隊該局都是 10 分箭。</li>
                 <li>隊友會依個性喊話（正向、雞婆、垃圾話），大頭加漫畫對話框在螢幕邊輕輕晃，幾秒自動消失；一進入瞄準，對話框全部收起，只剩靶與風。</li>
                 <li>每輪打完秀正式單淘汰樹狀圖：八隊在底部，勝方沿線晉級、輸方黑白打紅叉，冠軍在最上方。</li>
               </ul>
@@ -1982,8 +1996,13 @@
       <div class="panel" id="endPanel">
         <div class="end-cols">
           <div class="end-left">
-            <h1>比賽結束</h1>
-            <div class="final-rank" id="finalRank"></div>
+            <div class="end-hero">
+              <img id="endArcherImg" src="assets/player-celebrate.webp" alt="" />
+              <div>
+                <h1 style="margin:0">比賽結束</h1>
+                <div class="final-rank" id="finalRank"></div>
+              </div>
+            </div>
             <p class="lead" id="finalStats"></p>
             <div id="honorResult" role="status"></div>
             <table id="finalTable"></table>
@@ -2218,7 +2237,7 @@ var S = {
   // 未指定年級預設低年級（lower），開始畫面高亮與實際出題一致；
   // 外殼 WUTAI_INIT 的 gradeBand 會覆寫。距離預設 30m 自由選、不鎖。
   phase: "menu", dist: 30, grade: "low", playerName: "雲豹小勇士", startedAt: 0,
-  mode: "solo", selectedMates: ["水鹿", "飛鼠"], team: null, gender: "boy",
+  mode: "solo", selectedMates: ["水鹿", "飛鼠"], team: null, gender: "boy", playerLane: 4,
   arrow: 1, streak: 0, circleStreak: 0, bestStreak: 0, correctCount: 0,
   players: [], questions: [], qIndex: 0, currentQ: null, answeredCorrect: false,
   calmArrow: false, wrongWords: [], landings: [],
@@ -2557,7 +2576,10 @@ function applyGender(g, save){
   });
   var photo = $("photoArcher");
   if(photo) photo.src = celebrateSrc[S.gender];
+  var endImg = $("endArcherImg");
+  if(endImg) endImg.src = celebrateSrc[S.gender];
 }
+function pickPlayerLane(){ return 2 + Math.floor(Math.random() * 6); }
 S.gender = storageGet(GENDER_KEY) === "girl" ? "girl" : "boy";
 
 function makePlayers(){
@@ -2734,20 +2756,21 @@ function updateRankBadge(){
 }
 function laneOrder(){
   if(S.mode === "team") return S.players.slice();
-  // Fixed lane order 1-8, player on lane 4. Bottom bar never reorders;
-  // the right rail is the one that shows ranking movement.
+  /* 靶位隨機 2–7 號（不抽 1/8 邊靶以免穿幫），底列維持 1–8 號順序 */
   var ai = S.players.slice(1);
-  return ai.slice(0,3).concat([S.players[0]], ai.slice(3));
+  var idx = clamp((S.playerLane || 4) - 1, 1, 6);
+  return ai.slice(0, idx).concat([S.players[0]], ai.slice(idx));
 }
 function buildMobileBar(){
   var bar = $("mobileBar");
   bar.innerHTML = ""; S.mbCells = {};
   bar.style.gridTemplateColumns = "repeat(" + laneOrder().length + ", 1fr)";
+  var myLane = S.playerLane || 4;
   laneOrder().forEach(function(p, i){
     var av = avatarOf(p);
     var cell = document.createElement("div");
     cell.className = "mb-cell" + (p.me ? " me" : "");
-    if(p.me && S.mode !== "team"){ cell.title = p.name + "（4 號靶）"; cell.setAttribute("aria-label", "4 號靶 " + p.name); }
+    if(p.me && S.mode !== "team"){ cell.title = p.name + "（" + myLane + " 號靶）"; cell.setAttribute("aria-label", myLane + " 號靶 " + p.name); }
     cell.innerHTML = '<span class="mb-lane"><span class="mb-dot" style="background:' + av.color + '">' +
       av.ch + '</span>' + (i + 1) + '</span>' +
       '<span class="mb-total">0</span><span class="mb-plus"></span>';
@@ -3168,10 +3191,12 @@ function shoot(auto){
   var aimPt = { x: S.aimX + sway.x, y: S.aimY + sway.y };
   var r = circleBase() * circleFactor();
   // 落點偏中心分布（高斯，截斷在圈內）：非連對 sigma = 0.38r，
-  // 約六成落在內半圈、貼邊（外四分之一圈）約一成多。
-  // 連對時分布同步收緊：sigma 隨連對縮小，×0.80 封底時 sigma = 0.38r×0.72，
-  // 貼邊率降到約 2%，連對獎勵感覺可靠。風偏另計，箭仍可能被風吹出圈外。
-  var sigma = r * 0.38 * Math.max(0.72, 1 - 0.07 * S.circleStreak) * itemEffects().sigmaFactor;
+  // 單人賽越對越準：focusSigmaFactor = max(0.40, 1 - 0.12 * 連對數)；
+  // 團賽維持 max(0.72, 1 - 0.07 * 連對數)。風偏另計。
+  var focusFactor = S.mode === "team"
+    ? Math.max(0.72, 1 - 0.07 * S.circleStreak)
+    : Math.max(0.40, 1 - 0.12 * S.circleStreak);
+  var sigma = r * 0.38 * focusFactor * itemEffects().sigmaFactor;
   var dx, dy;
   do { dx = gauss() * sigma; dy = gauss() * sigma; }
   while(Math.hypot(dx, dy) > r);
@@ -3258,6 +3283,8 @@ function endGame(){
   var medal = myRank === 1 ? "🏆 冠軍！" : myRank === 2 ? "🥈 亞軍" : myRank === 3 ? "🥉 季軍" : "第 " + myRank + " 名";
   /* 獲勝有獲勝的音樂：第 1 名銅管號角＋持續歡呼；其餘故事感第一首 */
   if(myRank === 1) victoryCelebrate(); else bgmSet("menu");
+  var endImg = $("endArcherImg");
+  if(endImg) endImg.src = celebrateSrc[S.gender];
   $("finalRank").textContent = medal + "　" + me.name + "　" + me.total + " 分";
   $("finalStats").textContent = cfg().label + " · 答對 " + S.correctCount + " / " + TOTAL_ARROWS +
     " 題 · 最高連對 " + S.bestStreak + " · X(10) 環 " + me.xs + " 支、10 環 " + me.tens + " 支（同分依 X／10 環數排序）";
@@ -3336,9 +3363,11 @@ function aiTick(dt){
         var pool = candidates.filter(function(p){ return p.revealed === minRev; });
         var p = pool[Math.floor(Math.random()*pool.length)];
         revealScore(p);
-        var pan = (p.lane - 3) / 3.5;
+        var lOrder = laneOrder();
+        var lIdx = lOrder.indexOf(p);
+        var pan = S.mode === "team" ? (p.lane - 3) / 3.5 : ((lIdx >= 0 ? lIdx + 1 : 4) - (S.playerLane || 4)) / 3.5;
         var vol = (S.phase === "question" || S.phase === "feedback") ? 0.10 : 0.20;
-        thud(pan, vol);
+        thud(clamp(pan, -1, 1), vol);
       }
       S.nextReveal = 1.1 + Math.random()*2.4;
     }
@@ -3776,13 +3805,14 @@ function neighborPlayer(offset){
                 "1": S.players[3], "2": S.players[4] };
     return map[String(offset)] || null;
   }
-  return laneOrder()[3 + offset] || null; /* 個人賽玩家 4 號靶 */
+  return laneOrder()[(S.playerLane || 4) - 1 + offset] || null; /* 個人賽依玩家隨機靶位 2–7 號 */
 }
 function drawNeighborTargets(cx, cy, R, alpha){
   ctx.save(); ctx.globalAlpha = alpha;
+  var myLane = S.playerLane || 4;
   [-2,-1,1,2].forEach(function(i){
     drawTarget(ctx, cx + i*R*3.1, cy, R*0.94,
-      { number: 4 + i, flag: true, holes: holesForPlayer(neighborPlayer(i)) });
+      { number: myLane + i, flag: true, holes: holesForPlayer(neighborPlayer(i)) });
   });
   ctx.restore();
 }
@@ -3892,7 +3922,7 @@ function drawScene(dt){
     ctx.fillRect(near.cx - near.R * 7.6, near.horizon - 1.5, near.R * 15.2, 3);
     ctx.restore();
     drawNeighborTargets(near.cx, near.cy, near.R, 0.38);
-    drawTarget(ctx, near.cx, near.cy, near.R, { prevDots: true, number: 4, flag: true });
+    drawTarget(ctx, near.cx, near.cy, near.R, { prevDots: true, number: S.playerLane || 4, flag: true });
     drawFlag(near.cx - near.R*2.1, near.cy + near.R*1.7, near.R*0.5);
     drawFlag(near.cx + near.R*2.3, near.cy + near.R*1.7, near.R*0.5);
     // neighbouring archers, blurred silhouettes at the edges
@@ -3919,7 +3949,7 @@ function drawScene(dt){
     drawGround(cx, cy, R, p, false);
     drawSafetyNet(cx, cy, R, p * 0.9);
     drawNeighborTargets(cx, cy, R, lerp(0.55, 0.16, p));
-    drawTarget(ctx, cx, cy, R, { prevDots: true, number: 4, flag: true });
+    drawTarget(ctx, cx, cy, R, { prevDots: true, number: S.playerLane || 4, flag: true });
     drawArcher(W*0.045 - p*W*0.30, H*1.015 + p*H*0.25, H*0.94*(1+p*0.35), 1-p, false, false);
     if(p > 0.55) drawAimOverlay(cx, cy, R, (p-0.55)/0.45);
     drawLeaves(dt);
@@ -3931,7 +3961,7 @@ function drawScene(dt){
     drawGround(aim.cx, aim.cy, aim.R, 1, true);
     drawSafetyNet(aim.cx, aim.cy, aim.R, 0.9);
     drawNeighborTargets(aim.cx, aim.cy, aim.R, 0.15);
-    drawTarget(ctx, aim.cx, aim.cy, aim.R, { prevDots: true, number: 4, flag: true });
+    drawTarget(ctx, aim.cx, aim.cy, aim.R, { prevDots: true, number: S.playerLane || 4, flag: true });
     drawBowForeground();
     drawAimOverlay(aim.cx, aim.cy, aim.R, 1);
     drawTouchMarker(aim.cx, aim.cy, aim.R);
@@ -3955,7 +3985,7 @@ function drawScene(dt){
            tcy, lerp(0.06, 0.2, fp), lerp(0.56, cfg().bgFocusY, fp));
     drawFlightLane(tcx, tcy, tR, fp);
     drawNeighborTargets(tcx, tcy, tR, lerp(0.45, 0.15, fp));
-    drawTarget(ctx, tcx, tcy, tR, { prevDots: true, excludeLastHole: true, number: 4, flag: true });
+    drawTarget(ctx, tcx, tcy, tR, { prevDots: true, excludeLastHole: true, number: S.playerLane || 4, flag: true });
     // arrow, third-person follow: tip converges on the landing point,
     // arc height grows with distance (70m 明顯拋物線下墜、10m 近乎直線)
     var landX = tcx + S.flight.landing.x*tR, landY = tcy + S.flight.landing.y*tR;
@@ -3992,7 +4022,7 @@ function drawScene(dt){
     drawSafetyNet(icx, icy, iR, 0.8);
     drawNeighborTargets(icx, icy, iR, 0.18);
     /* 箭不留、只留洞：含最新一箭的洞都在靶上（紅圈分人） */
-    drawTarget(ctx, icx, icy, iR, { prevDots: true, number: 4, flag: true });
+    drawTarget(ctx, icx, icy, iR, { prevDots: true, number: S.playerLane || 4, flag: true });
     if(ph === "impact"){
       // wind trace: ghost aim point -> landing
       var gx = icx + S.flight.aimPt.x*iR, gy = icy + S.flight.aimPt.y*iR;
@@ -4206,7 +4236,8 @@ function loop(ts){
   if(S.phase === "rest" && S.phaseT > 0.9){ S.phase = "push"; S.phaseT = cfg().push * 0.43; S.drawElapsed = 0; resetAim(); hideDialogue(); }
   if(S.phase === "flight" && S.phaseT > flightDur()){
     S.phase = "impact"; S.phaseT = 0;
-    thud(0, 0.5 + itemEffects().thudBoost); /* 力量戒指著箭聲變大 */
+    var myPan = ((S.playerLane || 4) - 4.5) / 3.5;
+    thud(clamp(myPan, -1, 1), 0.5 + itemEffects().thudBoost); /* 力量戒指著箭聲變大 */
     var pop = $("scorePop");
     pop.textContent = S.flight.label === "X" ? "X 環！" : S.flight.label === "M" ? "M 脫靶" : S.flight.score + " 分";
     pop.classList.remove("show"); void pop.offsetWidth; pop.classList.add("show");
@@ -4232,7 +4263,9 @@ function loop(ts){
     if(S.catchQueue.length && S.catchRevealT > 0.3){
       var p = S.catchQueue.shift();
       revealScore(p);
-      thud((p.lane - 3)/3.5, 0.24);
+      var clIdx = laneOrder().indexOf(p);
+      var cPan = S.mode === "team" ? (p.lane - 3) / 3.5 : ((clIdx >= 0 ? clIdx + 1 : 4) - (S.playerLane || 4)) / 3.5;
+      thud(clamp(cPan, -1, 1), 0.24);
       S.catchRevealT = 0;
     } else if(!S.catchQueue.length && S.phaseT > 1.25){
       afterCatchup();
@@ -4532,7 +4565,7 @@ function arrowsTarget(){ return S.mode === "team" && S.team ? S.team.arrowsPerSe
 var TEAM_ITEMS = {
   ring:   { name: "力量戒指", icon: "💍", desc: "箭變得又快又穩，風幾乎吹不偏，著箭聲也變大！" },
   cape:   { name: "神準披風", icon: "🧣", desc: "瞄準圈縮小，圈裡多了一個紅框，箭更容易落進紅框！" },
-  cheer:  { name: "部落加油團", icon: "📣", desc: "整個部落都來場邊加油！每局升上來歡呼；答錯時拉布條救援，全隊都是 10 分箭！" },
+  cheer:  { name: "部落加油團", icon: "📣", desc: "會一直留在場邊、每一場比賽都能救援一局！答錯、本局落後 6 分以上或最後一局觸發，全隊該局都是 10 分箭！" },
   wreath: { name: "百合花環", icon: "🌸", desc: "百合香讓山嵐安靜下來：連對 2 題，全隊這一局就無風！" }
 };
 var TEAM_ITEM_IDS = ["ring", "cape", "cheer", "wreath"];
@@ -4573,7 +4606,7 @@ function itemEffects(){
      抽到加油團決賽勝率約 99-100%、隊友 10 分率 70-85%；
      沒抽到勝率只剩個位數。校準後學生 8.5 分/箭決賽勝率
      約八成、隊友 10 分率約五到六成（模擬見檔頭註解）。 */
-  fx.mateBoost = (0.125 + 0.09 * m) * S.team.items.length;
+  fx.mateBoost = (0.10 + 0.09 * m) * S.team.items.length;
   if(hasItem("ring")){
     fx.windFactor = Math.max(0.18, 1 - 0.22 * m);
     fx.flightFactor = 1 / (1 + 0.16 * m);
@@ -4675,32 +4708,56 @@ function fillAiDef(){ /* 缺額/斷線補位：黑熊等級、名字隨機動物
            mean: 9.05, vol: 0.55, miss: 0 };
 }
 
+function makeBracketOrder(){
+  /* 玩家隨機 0–7 格；黑熊隊固定對面半區隨機一格；其餘 6 隊洗牌填入。
+     八強/四強永不遇黑熊，雲豹約 50% 同半區提早遇上。 */
+  var playerSlot = Math.floor(Math.random() * 8);
+  var playerHalf = playerSlot < 4 ? 0 : 1;
+  var bearHalf = 1 - playerHalf;
+  var bearSlot = bearHalf * 4 + Math.floor(Math.random() * 4);
+  var others = shuffle([1, 2, 3, 4, 5, 6]);
+  var order = new Array(8);
+  order[playerSlot] = 0;
+  order[bearSlot] = 7;
+  var oi = 0;
+  for(var s = 0; s < 8; s++){
+    if(order[s] == null) order[s] = others[oi++];
+  }
+  return order;
+}
 function newTeamState(){
-  /* 八隊全部跑模擬：其他三場八強先模擬（逐輪揭曉），玩家四強
-     對手是 2/3 號勝方；另一場四強等玩家打完四強再模擬，決賽
-     對手可能是黑熊隊，也可能是爆冷的黑馬。 */
-  var qfWinners = [null,
-    simMatchWinner(2, 3, 0), simMatchWinner(4, 5, 0), simMatchWinner(6, 7, 0)];
+  var order = makeBracketOrder();
+  var playerSlot = order.indexOf(0);
+  var playerQf = Math.floor(playerSlot / 2);
+  var playerOppTeam = order[playerSlot ^ 1];
   function simScoreFor(a, b, winner, round){
     return simMatchScore(winner === a ? 0 : 1, round,
       teamRating(a, round) - teamRating(b, round));
   }
+  var qfWinners = [null, null, null, null];
+  var qfScores = [null, null, null, null];
+  for(var q = 0; q < 4; q++){
+    if(q === playerQf) continue;
+    var tA = order[q * 2], tB = order[q * 2 + 1];
+    var w = simMatchWinner(tA, tB, 0);
+    qfWinners[q] = w;
+    qfScores[q] = simScoreFor(tA, tB, w, 0);
+  }
+  var sfOppTeam = qfWinners[playerQf ^ 1];
   var T = {
     source: "ai", schedule: "tournament", /* 真人版改 human / single-match，核心不變 */
     mates: S.selectedMates.slice(), round: 0, setNo: 1, shootOff: false,
     pointsMe: 0, pointsOpp: 0, arrowsPerSet: 2, calmSet: false,
-    items: [], cheerUsed: false, cheerFireSet: false,
+    items: [], cheerUsed: false, cheerFireSet: false, cheerNextSet: false,
+    bracketOrder: order,
     matchScores: [null, null, null], matchShootOff: [false, false, false],
     simWinners: { qf: qfWinners, sf: [null, null] },
     simScores: {
-      qf: [null,
-        simScoreFor(2, 3, qfWinners[1], 0),
-        simScoreFor(4, 5, qfWinners[2], 0),
-        simScoreFor(6, 7, qfWinners[3], 0)],
+      qf: qfScores,
       sf: [null, null],
       final: null
     },
-    oppTeamByRound: [1, qfWinners[1], null],
+    oppTeamByRound: [playerOppTeam, sfOppTeam, null],
     roundTeamAvg: [null, null, null], /* 每輪全隊每箭平均（intro 戰績用真實表現） */
     playerRoundStats: [{ sum: 0, count: 0 }, { sum: 0, count: 0 }, { sum: 0, count: 0 }],
     finalPlayerAvg: null,
@@ -4709,18 +4766,22 @@ function newTeamState(){
     totalQuestions: 0, playerArrowTotal: 0, champion: false, finished: false,
     bracketStage: 0, pendingAction: null
   };
-  syncRoundOpp(0, 1);
-  syncRoundOpp(1, qfWinners[1]);
+  syncRoundOpp(0, playerOppTeam);
+  syncRoundOpp(1, sfOppTeam);
   return T;
 }
-/* 另一場四強模擬＋決賽對手戰績（intro 用）：數字逐輪往上趨近
+/* 另一半區四強模擬＋決賽對手戰績（intro 用）：數字逐輪往上趨近
    三熊水準，低星黑馬前期低、後期暴衝；16強格隨機趣味。 */
 function decideFinalOpponent(){
-  var T = S.team; if(!T || T.simWinners.sf[1] != null) return;
-  var a = T.simWinners.qf[2], b = T.simWinners.qf[3];
+  var T = S.team; if(!T) return;
+  var order = T.bracketOrder || [0,1,2,3,4,5,6,7];
+  var playerSlot = order.indexOf(0);
+  var oppHalf = playerSlot < 4 ? 1 : 0;
+  if(T.simWinners.sf[oppHalf] != null) return;
+  var a = T.simWinners.qf[oppHalf * 2], b = T.simWinners.qf[oppHalf * 2 + 1];
   var winner = simMatchWinner(a, b, 1);
-  T.simWinners.sf[1] = winner;
-  T.simScores.sf[1] = simMatchScore(winner === a ? 0 : 1, 1,
+  T.simWinners.sf[oppHalf] = winner;
+  T.simScores.sf[oppHalf] = simMatchScore(winner === a ? 0 : 1, 1,
     teamRating(a, 1) - teamRating(b, 1));
   T.oppTeamByRound[2] = winner;
   var qfS = (T.playerRoundStats && T.playerRoundStats[0]) || { sum: 0, count: 0 };
@@ -4774,6 +4835,7 @@ function finalMusicUpdate(){
   bgmSet(["finalCalm", "finalBuild", "finalClimax"][level], 1, 1.4);
 }
 function startTeamTournament(){
+  S.playerLane = pickPlayerLane();
   S.team = newTeamState();
   S.correctCount = 0; S.wrongWords = []; S.bestStreak = 0;
   Bridge.completeSent = false;
@@ -4794,7 +4856,7 @@ function startTeamMatch(round){
     return;
   }
   T.round = round; T.setNo = 1; T.shootOff = false;
-  T.pointsMe = 0; T.pointsOpp = 0; T.cheerUsed = false; T.cheerFireSet = false;
+  T.pointsMe = 0; T.pointsOpp = 0; T.cheerUsed = false; T.cheerFireSet = false; T.cheerNextSet = false;
   T.matchArrowTotals = { me: 0, opp: 0, arrows: 0 };
   S.streak = 0; S.circleStreak = 0;
   $("bracketOverlay").classList.remove("show");
@@ -4836,7 +4898,7 @@ function startTeamSet(){
     T.mates.forEach(function(name, i){
       /* 隊友依本輪成長換算 mean，部落加油團常駐再提升 */
       var def = { name: name, mean: mateMean(name, T.round) + fx.mateBoost,
-                  vol: Math.max(0.75, TEAM_ANIMALS[name].vol), miss: 0, team: true };
+                  vol: clamp(TEAM_ANIMALS[name].vol, 0.75, 0.85), miss: 0, team: true };
       var made = src.makeSet(def, T.arrowsPerSet);
       S.players.push({ name: name, me: false, side: "mate", def: def, scores: made.scores,
         dists: made.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: i });
@@ -4852,10 +4914,12 @@ function startTeamSet(){
   S.prevRanks = {};
   buildMobileBar();
   renderScoreboard(); updateHud();
-  /* 部落加油團未觸發則最後一局觸發：加射，或任一隊贏下這局就結束比賽 */
+  /* 部落加油團：落後 6 分以上下一局觸發，或最後一局保底觸發；每場只觸發一次 */
   if(hasItem("cheer") && !T.cheerUsed &&
-     (T.shootOff || T.pointsMe >= rd.target - 2 || T.pointsOpp >= rd.target - 2))
-    fireCheer(false); /* 最後一局必觸發：不用布條，瞄準不降下 */
+     (T.cheerNextSet || T.shootOff || T.pointsMe >= rd.target - 2 || T.pointsOpp >= rd.target - 2)){
+    T.cheerNextSet = false;
+    fireCheer(false);
+  }
   else cheerSetStart(); /* 每局開始升起約 1 秒再降下露出積分板 */
   if(T.shootOff) banner("加射！每人 1 箭比總分，再平比最接近靶心", 2200);
   else if(T.setNo > 1) banner(rd.name + " 第 " + T.setNo + " 局 · 局分 " + T.pointsMe + " : " + T.pointsOpp, 1700);
@@ -4940,6 +5004,7 @@ function endTeamSet(){
   if(tot.me > tot.opp) mateSay("win", 500);
   else if(T.pointsMe < T.pointsOpp) mateSay("behind", 500);
   else mateSay("bad", 500);
+  if(hasItem("cheer") && !T.cheerUsed && (tot.opp - tot.me >= 6)) T.cheerNextSet = true;
   T.setNo++;
   finalMusicUpdate(); /* 隨局數堆疊決賽音樂 */
   S.phase = "setbreak"; S.phaseT = 0; T.pendingAction = startTeamSet;
@@ -5647,30 +5712,44 @@ function bracketPos(idx, stage){
    逐輪揭曉；玩家那條線由實際勝負決定。 */
 function bracketModel(stage, playerWonRound){
   var T = S.team;
+  var order = T && T.bracketOrder ? T.bracketOrder : [0,1,2,3,4,5,6,7];
+  var playerSlot = order.indexOf(0);
+  if(playerSlot < 0) playerSlot = 0;
+  var playerHalf = playerSlot < 4 ? 0 : 1;
+  var oppHalf = 1 - playerHalf;
+  var playerQf = Math.floor(playerSlot / 2);
   var completed = playerWonRound === false ? Math.min(3, stage + 1) : stage;
   var simQf = T && T.simWinners ? T.simWinners.qf : [null, 3, 4, 7];
   var simSf = T && T.simWinners ? T.simWinners.sf : [null, 7];
   var playerInSf = stage >= 1 || (stage === 0 && playerWonRound === true);
   var playerInFinal = stage >= 2 || (stage === 1 && playerWonRound === true);
   var qfWinners = completed >= 1
-    ? [playerInSf ? 0 : 1, simQf[1], simQf[2], simQf[3]]
+    ? [0,1,2,3].map(function(q){
+        if(q === playerQf) return playerInSf ? 0 : order[playerSlot ^ 1];
+        return simQf[q];
+      })
     : [null, null, null, null];
   var sfWinners = completed >= 2
-    ? [playerInFinal ? 0 : qfWinners[1], simSf[1]]
+    ? [0,1].map(function(h){
+        if(h === playerHalf) return playerInFinal ? 0 : qfWinners[playerQf ^ 1];
+        return simSf[h];
+      })
     : [null, null];
   var champion = completed >= 3
-    ? ((playerWonRound === false && stage === 2) ? sfWinners[1] : 0)
+    ? ((playerWonRound === false && stage === 2) ? sfWinners[oppHalf] : 0)
     : null;
   var teams = BRACKET_TEAMS.map(function(){ return { reached: 0, out: false }; });
   qfWinners.forEach(function(w, pair){
     if(w == null) return;
     teams[w].reached = Math.max(teams[w].reached, 1);
-    teams[pair * 2 + (w === pair * 2 ? 1 : 0)].out = true;
+    var tA = order[pair * 2], tB = order[pair * 2 + 1];
+    teams[w === tA ? tB : tA].out = true;
   });
   sfWinners.forEach(function(w, pair){
     if(w == null) return;
     teams[w].reached = Math.max(teams[w].reached, 2);
-    var loser = qfWinners[pair * 2 + (w === qfWinners[pair * 2] ? 1 : 0)];
+    var sA = qfWinners[pair * 2], sB = qfWinners[pair * 2 + 1];
+    var loser = w === sA ? sB : sA;
     if(loser != null) teams[loser].out = true;
   });
   if(champion != null){
@@ -5678,13 +5757,15 @@ function bracketModel(stage, playerWonRound){
     var finalLoser = sfWinners[champion === sfWinners[0] ? 1 : 0];
     if(finalLoser != null) teams[finalLoser].out = true;
   }
-  return { completed: completed, qfWinners: qfWinners,
+  return { completed: completed, order: order, playerSlot: playerSlot, playerHalf: playerHalf,
+           oppHalf: oppHalf, playerQf: playerQf, qfWinners: qfWinners,
            sfWinners: sfWinners, champion: champion, teams: teams };
 }
 function bracketState(stage, playerWonRound){
   var model = bracketModel(stage, playerWonRound);
   var res = model.teams;
   res.completed = model.completed;
+  res.order = model.order;
   res.qfWinners = model.qfWinners;
   res.sfWinners = model.sfWinners;
   res.champion = model.champion;
@@ -5694,27 +5775,31 @@ function bracketMatchScore(round, matchIdx, model){
   var T = S.team;
   if(!T || model.completed <= round) return null;
   if(round === 0){
-    if(matchIdx === 0) return T.matchScores && T.matchScores[0];
+    if(matchIdx === model.playerQf) return T.matchScores && T.matchScores[0];
     return T.simScores && T.simScores.qf[matchIdx];
   }
   if(round === 1){
-    if(matchIdx === 0 && model.qfWinners[0] === 0)
+    if(matchIdx === model.playerHalf && model.qfWinners[model.playerQf] === 0)
       return T.matchScores && T.matchScores[1];
     return T.simScores && T.simScores.sf[matchIdx];
   }
-  if(model.sfWinners[0] === 0) return T.matchScores && T.matchScores[2];
+  if(model.sfWinners[model.playerHalf] === 0) return T.matchScores && T.matchScores[2];
   return T.simScores && T.simScores.final;
 }
 function bracketScoreText(round, matchIdx, side, model, winnerIdx){
   var score = bracketMatchScore(round, matchIdx, model);
   if(!score) return "—";
-  var text = String(score[side]);
   var T = S.team;
-  var isPlayerMatch = (round === 0 && matchIdx === 0) ||
-    (round === 1 && matchIdx === 0 && model.qfWinners[0] === 0) ||
-    (round === 2 && model.sfWinners[0] === 0);
+  var isPlayerMatch = (round === 0 && matchIdx === model.playerQf) ||
+    (round === 1 && matchIdx === model.playerHalf && model.qfWinners[model.playerQf] === 0) ||
+    (round === 2 && model.sfWinners[model.playerHalf] === 0);
+  var playerIsB = (round === 0 && (model.playerSlot % 2 === 1)) ||
+    (round === 1 && (model.playerQf % 2 === 1)) ||
+    (round === 2 && (model.playerHalf === 1));
+  var sIdx = (isPlayerMatch && playerIsB) ? (1 - side) : side;
+  var text = String(score[sIdx]);
   if(isPlayerMatch && T && T.matchShootOff && T.matchShootOff[round])
-    text += side === (winnerIdx === 0 ? 0 : 1) ? " · 加射勝" : " · 加射負";
+    text += sIdx === 0 ? " · 加射勝" : " · 加射負";
   return text;
 }
 function bracketDecorHtml(){
@@ -5785,7 +5870,7 @@ function showBracket(stage, title, sub, btnText, action){
   for(var q = 0; q < 4; q++){
     matchPaths(0, q, BRACKET_X.seed[q * 2], BRACKET_X.seed[q * 2 + 1],
       BRACKET_X.qf[q], BRACKET_Y.seed, BRACKET_Y.qfJoin, BRACKET_Y.qf,
-      model.qfWinners[q], q * 2, q * 2 + 1);
+      model.qfWinners[q], model.order[q * 2], model.order[q * 2 + 1]);
   }
   for(var f = 0; f < 2; f++){
     matchPaths(1, f, BRACKET_X.qf[f * 2], BRACKET_X.qf[f * 2 + 1],
@@ -5830,10 +5915,10 @@ function showBracket(stage, title, sub, btnText, action){
       '<span class="bscore">' + scoreText + '</span>' + tag + '</div>';
   }
 
-  /* 底部八隊 */
-  BRACKET_TEAMS.forEach(function(t, idx){
-    html += nodeHtml(idx, 0, BRACKET_X.seed[idx], BRACKET_Y.seed,
-      bracketScoreText(0, Math.floor(idx / 2), idx % 2, model, model.qfWinners[Math.floor(idx / 2)]));
+  /* 底部八隊（依每屆隨機籤表 order 排列） */
+  model.order.forEach(function(teamIdx, slotIdx){
+    html += nodeHtml(teamIdx, 0, BRACKET_X.seed[slotIdx], BRACKET_Y.seed,
+      bracketScoreText(0, Math.floor(slotIdx / 2), slotIdx % 2, model, model.qfWinners[Math.floor(slotIdx / 2)]));
   });
   /* 八強勝方節點（比分為四強戰績，未打顯示晉級） */
   model.qfWinners.forEach(function(w, matchIdx){
@@ -5857,9 +5942,34 @@ function showBracket(stage, title, sub, btnText, action){
     model.champion == null ? "—" : "冠軍", "champion-node");
 
   world.innerHTML = html;
+  world.style.transform = "";
   $("bracketOverlay").classList.add("show");
   S.phase = "bracket";
   hideDialogue();
+  /* 淘汰樹狀圖鏡頭：先依實際節點邊界微縮到完整入框（無縮放下限），再依輪次移動焦點並淡出焦點外輪次 */
+  try {
+    var bv = $("bracketView"), bRect = bv.getBoundingClientRect();
+    if(bRect.width > 0 && bRect.height > 0){
+      var minL = bRect.left, maxR = bRect.right, minT = bRect.top, maxB = bRect.bottom;
+      world.querySelectorAll(".bnode, .btrophy").forEach(function(el){
+        var r = el.getBoundingClientRect();
+        if(r.width <= 0 || r.height <= 0) return;
+        minL = Math.min(minL, r.left - 6); maxR = Math.max(maxR, r.right + 6);
+        minT = Math.min(minT, r.top - 10); maxB = Math.max(maxB, r.bottom + 6);
+      });
+      var needW = maxR - minL, needH = maxB - minT;
+      var fitScale = Math.min(1, bRect.width / Math.max(1, needW), bRect.height / Math.max(1, needH));
+      var dy = stage === 1 ? -bRect.height * 0.03 : stage === 2 ? bRect.height * 0.03 : stage >= 3 ? bRect.height * 0.05 : 0;
+      world.style.transform = "translateY(" + dy.toFixed(1) + "px) scale(" + fitScale.toFixed(4) + ")";
+    }
+    if(stage >= 1){
+      var focusLv = stage >= 3 ? 3 : stage;
+      world.querySelectorAll(".bnode").forEach(function(el){
+        var lv = Number(el.dataset.level || 0);
+        if(lv < focusLv - 1) el.classList.add("dimmed");
+      });
+    }
+  } catch(e){}
 
   /* 新晉級節點沿線往上：先直上到水平線，再水平到中間節點，再直上 */
   if(model.completed >= 1 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
@@ -6025,7 +6135,7 @@ function snapshotProgress(point, extra){
   if(S.team){ team = cloneJSON(S.team); delete team.pendingAction; }
   return {
     version: 1, savedAt: Date.now(), point: point, extra: cloneJSON(extra || {}),
-    mode: S.mode, dist: S.dist, grade: S.grade, playerName: S.playerName,
+    mode: S.mode, dist: S.dist, grade: S.grade, playerName: S.playerName, gender: S.gender, playerLane: S.playerLane || 4,
     selectedMates: S.selectedMates.slice(),
     elapsedMs: S.startedAt ? Math.max(0, Date.now() - S.startedAt) : 0,
     arrow: S.arrow, streak: S.streak, circleStreak: S.circleStreak,
@@ -6131,6 +6241,8 @@ function restoreProgress(snap){
   audio(); bgmUnlock();
   S.mode = snap.mode; S.dist = snap.dist; S.grade = snap.grade;
   S.playerName = snap.playerName || "雲豹小勇士";
+  applyGender(snap.gender || storageGet(GENDER_KEY) || "boy", false);
+  S.playerLane = clamp(Number(snap.playerLane) || 4, 2, 7);
   S.selectedMates = Array.isArray(snap.selectedMates) && snap.selectedMates.length
     ? snap.selectedMates.slice(0, 2) : ["水鹿", "飛鼠"];
   S.startedAt = Date.now() - (snap.elapsedMs || 0);
@@ -6682,6 +6794,7 @@ function startGame(){
   Bridge.completeSent = false; Bridge.honor = null;
   var hr = $("honorResult"); if(hr){ hr.style.display = "none"; hr.textContent = ""; }
   S.playerName = ($("nameInput").value || "").trim().slice(0,8) || "雲豹小勇士";
+  S.playerLane = pickPlayerLane();
   S.arrow = 1; S.streak = 0; S.circleStreak = 0; S.bestStreak = 0; S.correctCount = 0;
   S.wrongWords = []; S.landings = []; resetAim();
   S.aimElapsed = 0; S.drawElapsed = 0; S.flight = null; S.catchQueue = [];
@@ -6933,6 +7046,7 @@ function mpInitSetPlayers(T, rd, fx){
     var aiOffset = coopSlots.length;
     T.mates.slice(0, Math.max(0, 2 - aiOffset)).forEach(function(name, i){
       var def = mpFillAiDefFixed(name);
+      def.vol = clamp(def.vol, 0.75, 0.85);
       var made = mpAiScoresSeeded(def, T.arrowsPerSet, 0, "coop-mate-" + T.round + "-" + T.setNo + "-" + (T.shootOff ? 1 : 0) + "-" + i);
       S.players.push({ name: def.name, me: false, side: "mate", source: "ai", def: def,
         scores: made.scores, dists: made.dists, revealed: 0, total: 0, xs: 0, tens: 0, last: null, lane: aiOffset + i });
@@ -7222,8 +7336,9 @@ function bridgeApplyNickname(rawNick){
     S.players[0].name = nick;
     var meCell = S.mbCells && S.mbCells[railKey(S.players[0])];
     if(meCell){
-      meCell.title = nick + "（4 號靶）";
-      meCell.setAttribute("aria-label", "4 號靶 " + nick);
+      var myL = S.playerLane || 4;
+      meCell.title = nick + "（" + myL + " 號靶）";
+      meCell.setAttribute("aria-label", myL + " 號靶 " + nick);
     }
     renderScoreboard();
   }

@@ -128,6 +128,15 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-21 《霧臺反曲弓射箭賽》2026-12-19 公開版修正項目同步上線（`public/games/archery-ranking/index.html`）**：
+  1. **玩法與平衡同步（保留正式站 `MP` 連線引擎、三色靶洞、暱稱同步與去重出題）**：
+     - **部落加油團每場救援一次**：`startTeamMatch` 重置 `cheerUsed`／`cheerNextSet`；`endTeamSet` 新增落後對手 6 分以上（`tot.opp - tot.me >= 6`）下一局觸發救援，與答錯救援（連對延續）、最後一局保底三者先到先用，同步更新道具與玩法說明。
+     - **團賽山谷效應校準與單人越對越準**：`itemEffects().mateBoost` 基底由 `0.125` 降為 `0.10`，隊友波動 `vol` 夾在 `0.75–0.85`（含連線合作 AI）；單人賽 `focusSigmaFactor = max(0.40, 1 - 0.12 * circleStreak)`，團賽維持 `max(0.72, 1 - 0.07 * circleStreak)`。
+     - **靶位隨機 `2–7` 號與八強隨機籤表**：每場隨機抽取 `S.playerLane`（`2–7`，存續玩檔，舊檔預設 `4`）並連動鄰靶號、手機底列與著靶聲左右定位；`makeBracketOrder()` 每屆洗牌 8 隊（黑熊固定對面半區、雲豹約 50% 同半區）。
+  2. **介面與操作同步**：
+     - `#genderSeg` 移至選單標題列右側（手機直立於標題下方），縮圖改採臉／胸上近照裁切，單人結算畫面 `#endArcherImg` 同步切換女生射手並存入續玩檔。
+     - `#shootBtn`／`#aimBtns` 固定 `margin-left: auto` 靠右；手機選隊友提示單行不折行、`.start-row` 固定底部可見；`showBracket()` 依實際節點邊界無下限縮放並依輪次聚焦／淡出，維持敗場三行正向結算。
+
 - **2026-12-20 SRPG 1P 手控席位與隨機 AI 助陣對齊 ＋ 聽力記星 +10% Bug 修復 ＋ Lobby 手機直橫屏捲動修復**：
   1. **SRPG 1P 手控席位與隨機 AI 助陣對齊（`grimoireHelper.js` / `srpgRoster.js` / `srpgEngine.js` / `SrpgPrepCamp.jsx` / `WutaiSrpgGame.jsx`）**：
      - 新增 `computeLifetimeMasteredBooks`／`getLifetimeGrimoireStars`（當年度 `_grimoire`＋歷屆 `_grimoire_history` 不重複冊別聯集，升年級不倒扣）；手控席位固定為 **`2 + 生涯已點亮書數`**（上限 `5`），0 本書預設僅能手控男勇士與青年吟唱者，已攻克首領（如水鹿）受手控席位上限約束。
