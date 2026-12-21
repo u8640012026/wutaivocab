@@ -661,19 +661,28 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
         let pool = curriculumPool;
         const isG1G2 = selectedBook === 'g1' || selectedBook === 'g2';
 
+        const extractListeningPromptFromDlg = (rawQuestion = '') => {
+          const s = String(rawQuestion || '').trim();
+          const m = s.match(/^A:\s*(.+?)\s*B:\s*_{2,}[.?!。？！]?\s*$/);
+          if (!m || /_{2,}/.test(m[1])) return null;
+          return m[1].trim() || null;
+        };
+
         if (!isG1G2) {
           if (textbookExamMode === 'written') {
             // 純讀寫筆試：完全避開聽力
             pool = pool.filter((q) => !q.media?.audioText && !q.taskType?.startsWith('L-'));
           } else if (textbookExamMode === 'listening') {
-            // 純聽力特訓：將對話題與單字題動態轉換為聽力播放題
+            // 純聽力特訓：僅將「完整 A 問句 + B 整句挖空」轉為聽力回應題，其餘（A 挖空／句中挖空）不硬轉聽力
             pool = pool.map((q) => {
               if (q.taskType === 'G-DLG') {
+                const prompt = extractListeningPromptFromDlg(q.question);
+                if (!prompt) return q;
                 return {
                   ...q,
                   taskType: 'L-RESP',
                   section: 'listening',
-                  media: { audioText: q.question.replace(/\s*______\s*/g, ' ... ') },
+                  media: { audioText: prompt },
                   question: '請聽語音對話或問句，選出最適當的回應：'
                 };
               }
@@ -691,16 +700,19 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
             }).filter((q) => q.media?.audioText || q.taskType?.startsWith('L-'));
           } else {
             // 綜合測驗 (段考標準)：約 25%~35% 聽力 + 70% 讀寫筆試
+            // 僅將「完整 A 問句 + B 整句挖空」轉為聽力回應題，避免 TTS 唸出 dot dot dot
             let audioCount = 0;
             const maxAudio = Math.max(2, Math.round(targetCount * 0.3));
             pool = pool.map((q) => {
               if (q.taskType === 'G-DLG' && audioCount < maxAudio * 3) {
+                const prompt = extractListeningPromptFromDlg(q.question);
+                if (!prompt) return q;
                 audioCount++;
                 return {
                   ...q,
                   taskType: 'L-RESP',
                   section: 'listening',
-                  media: { audioText: q.question.replace(/\s*______\s*/g, ' ... ') },
+                  media: { audioText: prompt },
                   question: '請聽語音對話或問句，選出最適當的回應：'
                 };
               }
@@ -827,9 +839,12 @@ export function PureMcqExamView({ settings, onBack, onComplete }) {
       window.speechSynthesis.cancel();
       const clean = raw
         .replace(/_{2,}/g, hasChinese ? ' 空格 ' : ' blank ')
+        .replace(/\.{2,}|…+|⋯+/g, ' ')
         .replace(/[「」『』]/g, ' ')
         .replace(/\bA:\s*/g, '')
-        .replace(/\bB:\s*/g, '');
+        .replace(/\bB:\s*/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
       const utter = new SpeechSynthesisUtterance(clean);
       utter.lang = hasChinese ? 'zh-TW' : 'en-US';
       utter.rate = hasChinese ? 0.86 : 0.9;

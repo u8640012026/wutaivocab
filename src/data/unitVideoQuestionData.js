@@ -7,6 +7,42 @@
 export const UNIT_VIDEO_LIBRARY = [
   // ── 🏛️ A 廳：黑熊巨幕微電影特映場 (優先首位，開屏即見) ──
   {
+    id: 'mary_christmas_yt',
+    title: '🎄 Mary Chris-tmas (Book 5 聖誕節電影感微電影)',
+    shortTitle: '聖誕節微電影：Mary Chris-tmas (B5)',
+    book: 5,
+    unit: 'Christmas Special',
+    hall: 'A',
+    hallName: 'A 廳 (黑熊巨幕廳)',
+    showtime: '16:30',
+    showtimeLabel: '最新特映 16:30',
+    description: '老師最新原創 AI 節慶微電影（片長 47 秒）• 結合 Book 5 聖誕節核心句型 (Where are you going?) • YouTube 官方串流放映。',
+    youtubeId: 'fZdVluqDRnI',
+    thumbnail: 'https://i.ytimg.com/vi/fZdVluqDRnI/hqdefault.jpg',
+    badge: '最新首映 • Book 5',
+    genre: '聖誕節慶英語微電影',
+    totalDuration: 47,
+    clips: []
+  },
+  {
+    id: 'a_snowy_day_yt',
+    title: '❄️ A SNOWY DAY (冬日雪景原創微電影)',
+    shortTitle: '冬日微電影：A SNOWY DAY',
+    book: 5,
+    unit: 'Winter Special',
+    hall: 'A',
+    hallName: 'A 廳 (黑熊巨幕廳)',
+    showtime: '16:00',
+    showtimeLabel: '最新特映 16:00',
+    description: '老師最新原創 AI 動畫微電影（片長 209 秒）• 冬日雪景英語故事 • YouTube 官方串流放映。',
+    youtubeId: 'j7WE8e3YV7E',
+    thumbnail: 'https://i.ytimg.com/vi/j7WE8e3YV7E/hqdefault.jpg',
+    badge: '最新首映 • 冬日特輯',
+    genre: '冬日節慶英語微電影',
+    totalDuration: 209,
+    clips: []
+  },
+  {
     id: 'mothers_day_card_yt',
     title: '💐 A Card for Mom (Book 2 母親節溫馨動畫微電影)',
     shortTitle: '母親節微電影：A Card for Mom (B2)',
@@ -638,7 +674,7 @@ export const CINEMA_HALL_SCHEDULES = [
     tag: '微電影旗艦',
     themeColor: 'from-amber-950/90 via-stone-900 to-rose-950/80',
     accentBorder: 'border-amber-500/60',
-    movieIds: ['mothers_day_card_yt', 'halloween_movie_yt', 'halloween_movie'],
+    movieIds: ['mary_christmas_yt', 'a_snowy_day_yt', 'mothers_day_card_yt', 'halloween_movie_yt', 'halloween_movie'],
     comingSoon: [
       {
         id: 'cs_a_1',

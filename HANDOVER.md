@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-18（《霧臺小鎮任務 / Wutai Quest》Muse Bridge v1.0 整合上線 ＋ 校園留言板／熱門活動對齊 ＋ 3D 小鎮鬼抓人 NPC 驗證推送）  
+> **最後整理**：2026-12-22（2D/3D 黑熊影城＆影音館新增《Mary Chris-tmas》《A SNOWY DAY》特映 ＋ 檢定館聽力 TTS 防唸出 `dot dot dot` 修復）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -127,6 +127,15 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-22 2D/3D 黑熊影城＆影音館新增兩部 YouTube 特映 ＋ 檢定館聽力 TTS 防唸 `dot dot dot` 修復**：
+  1. **新增兩部 A 廳（黑熊巨幕廳）YouTube 特映（`src/data/unitVideoQuestionData.js` / `src/features/langlab/LanguageLabHub.jsx`）**：
+     - 置頂新增 **《Mary Chris-tmas》**（`mary_christmas_yt`、`fZdVluqDRnI`、47 秒、Book 5 聖誕節特映、`16:30`）與 **《A SNOWY DAY》**（`a_snowy_day_yt`、`j7WE8e3YV7E`、209 秒、冬日特輯、`16:00`），同步加入 `CINEMA_HALL_SCHEDULES` A 廳 `movieIds`，連動 2D `CinemaTheaterModal`、3D `WutaiTown3DGame` 領票片單與 `LanguageLabHub` 影音放映廳。
+     - `LanguageLabHub.jsx` 原創微電影篩選改為動態 `v.hall === 'A' && !v.isLocalPlayer`（不再寫死舊影片 ID）；若影片尚無 `clips` 題庫，將挑戰鈕改顯示「`純欣賞特映場（測驗題庫籌備中）`」，防止點進 0 題空測驗。
+  2. **檢定館聽力 TTS 清理修正（`src/games/exam/PureMcqExamView.jsx` / `src/services/dialogueSpeaker.js`）**：
+     - 新增 `extractListeningPromptFromDlg()`：僅將「完整 A 問句 + B 整句挖空」轉為聽力回應題，其餘（A 挖空／句中挖空）不硬轉聽力，並避免將 `______` 置換為 `...`。
+     - 新增 `sanitizeSpeechText()`，朗讀前統一清除 `______`、`...`、`…`、`⋯` 等佔位符並略過清理後為空字串的句子，避免瀏覽器 TTS 唸出 `dot dot dot`。
+  3. **驗證結果**：通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `node scripts/smoke_test.mjs`。
 
 - **2026-12-21 《霧臺反曲弓射箭賽》2026-12-19 公開版修正項目同步上線（`public/games/archery-ranking/index.html`）**：
   1. **玩法與平衡同步（保留正式站 `MP` 連線引擎、三色靶洞、暱稱同步與去重出題）**：

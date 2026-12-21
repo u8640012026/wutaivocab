@@ -1417,8 +1417,8 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
               【狀態四：影音放映廳 (video_room)】全片高清放映與清晰選單
              ════════════════════════════════════════════════════════════════ */}
           {viewState === 'video_room' && (() => {
-            const originalVideos = UNIT_VIDEO_LIBRARY.filter(v => v.id === 'mothers_day_card_yt' || v.id === 'halloween_movie_yt');
-            const songVideos = UNIT_VIDEO_LIBRARY.filter(v => v.id !== 'mothers_day_card_yt' && v.id !== 'halloween_movie_yt' && !v.isLocalPlayer);
+            const originalVideos = UNIT_VIDEO_LIBRARY.filter(v => v.hall === 'A' && !v.isLocalPlayer);
+            const songVideos = UNIT_VIDEO_LIBRARY.filter(v => !(v.hall === 'A' && !v.isLocalPlayer) && !v.isLocalPlayer);
             const currentList = videoCategory === 'original' ? originalVideos : songVideos;
 
             return (
@@ -1434,7 +1434,7 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
                           soundEngine.click();
                           setVideoCategory('original');
                           if (!originalVideos.some(v => v.id === selectedVideoId)) {
-                            setSelectedVideoId('mothers_day_card_yt');
+                            setSelectedVideoId(originalVideos[0]?.id || 'mothers_day_card_yt');
                           }
                         }}
                         className={`py-2 px-3.5 sm:px-5 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 transition-all cursor-pointer ${
@@ -1552,31 +1552,39 @@ export const LanguageLabHub = ({ onBack, onNavigate }) => {
 
                   {/* 快捷挑戰按鈕 */}
                   <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopSpeech();
-                        soundEngine.click();
-                        startChallenge('listening', activeVideo.id, activeVideo.shortTitle || activeVideo.title, '原音選句');
-                      }}
-                      className="flex-1 sm:flex-none py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer border border-blue-400/50"
-                    >
-                      <Headphones className="w-3.5 h-3.5" />
-                      <span>🎧 挑戰本片微秒選句 ({activeVideo.clips?.length || 0}題)</span>
-                    </button>
+                    {(activeVideo.clips?.length || 0) > 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopSpeech();
+                            soundEngine.click();
+                            startChallenge('listening', activeVideo.id, activeVideo.shortTitle || activeVideo.title, '原音選句');
+                          }}
+                          className="flex-1 sm:flex-none py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer border border-blue-400/50"
+                        >
+                          <Headphones className="w-3.5 h-3.5" />
+                          <span>🎧 挑戰本片微秒選句 ({activeVideo.clips?.length || 0}題)</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopSpeech();
-                        soundEngine.click();
-                        startChallenge('speaking', activeVideo.id, activeVideo.shortTitle || activeVideo.title, '角色跟讀');
-                      }}
-                      className="flex-1 sm:flex-none py-2 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer border border-rose-400/50"
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      <span>🎙️ 挑戰本片角色跟讀 ({activeVideo.clips?.length || 0}題)</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopSpeech();
+                            soundEngine.click();
+                            startChallenge('speaking', activeVideo.id, activeVideo.shortTitle || activeVideo.title, '角色跟讀');
+                          }}
+                          className="flex-1 sm:flex-none py-2 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer border border-rose-400/50"
+                        >
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>🎙️ 挑戰本片角色跟讀 ({activeVideo.clips?.length || 0}題)</span>
+                        </button>
+                      </>
+                    ) : (
+                      <span className="py-2 px-3.5 rounded-xl bg-amber-500/20 text-amber-200 border border-amber-400/40 font-bold text-xs">
+                        🎬 純欣賞特映場（測驗題庫籌備中）
+                      </span>
+                    )}
                   </div>
                 </div>
 

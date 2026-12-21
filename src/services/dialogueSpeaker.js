@@ -106,6 +106,19 @@ export const detectSpeakerGender = (speakerRaw = '', fallbackIndex = 0) => {
 };
 
 /**
+ * 清理不應被 TTS 唸出的佔位符號（如 ......、…、______），
+ * 避免瀏覽器語音引擎唸出「dot dot dot」等怪聲。
+ */
+export const sanitizeSpeechText = (text = '') => {
+  if (!text || typeof text !== 'string') return '';
+  return text
+    .replace(/_{2,}/g, ' ')
+    .replace(/\.{2,}|…+|⋯+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+};
+
+/**
  * 解析對話文本為角色語音片段陣列
  */
 export const parseDialogueTurns = (rawText = '') => {
@@ -127,7 +140,8 @@ export const parseDialogueTurns = (rawText = '') => {
 
   if (matches.length < 2) {
     if (matches.length === 1 && matches[0].startIdx === 0) {
-      const content = cleaned.substring(matches[0].fullLength).trim();
+      const content = sanitizeSpeechText(cleaned.substring(matches[0].fullLength));
+      if (!content) return [];
       const persona = detectSpeakerPersona(matches[0].speaker, 0);
       return [{
         speaker: matches[0].speaker,
@@ -137,9 +151,11 @@ export const parseDialogueTurns = (rawText = '') => {
         age: persona.age
       }];
     }
+    const sanitized = sanitizeSpeechText(cleaned);
+    if (!sanitized) return [];
     return [{
       speaker: 'Narrator',
-      text: cleaned,
+      text: sanitized,
       gender: 'narrator',
       role: 'narrator',
       age: 'adult'
@@ -151,7 +167,7 @@ export const parseDialogueTurns = (rawText = '') => {
     const current = matches[i];
     const textStart = current.startIdx + current.fullLength;
     const textEnd = i + 1 < matches.length ? matches[i + 1].startIdx : cleaned.length;
-    const text = cleaned.substring(textStart, textEnd).trim();
+    const text = sanitizeSpeechText(cleaned.substring(textStart, textEnd));
 
     if (text) {
       const persona = detectSpeakerPersona(current.speaker, i);
