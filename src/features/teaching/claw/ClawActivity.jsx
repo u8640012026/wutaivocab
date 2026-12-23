@@ -222,7 +222,7 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   const inviteEntries = Object.entries(state?.invites ?? state?.projectorInvites ?? {});
   const lobby = state?.phase === 'lobby';
   const phase = state?.phase;
-  const showQr = inviteEntries.length > 0 && (phase === 'lobby' || phase === 'ready' && !state.locked);
+  const showQr = inviteEntries.length > 0 && phase === 'lobby';
   const canLateJoin = inviteEntries.length > 0 && !state?.locked && phase !== 'finished' && !showQr;
   async function expand() {
     try {
