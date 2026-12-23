@@ -52,6 +52,16 @@
 .cr-center { grid-area:1/2; text-align:center; display:grid; justify-items:center; gap:.35vh; }
 .cr-center .claw-button.primary { background:#ffe1a1; color:#232041; font-size:clamp(15px,min(1.8vw,3vh),34px); min-width:9vw; min-height:44px; padding:.28em .8em; }
 .cr-quick { display:flex; justify-content:center; gap:.35rem; }
+.cr-center-actions { display:flex; align-items:center; justify-content:center; gap:.4rem; flex-wrap:wrap; }
+.cr-mini-qr-btn {
+  min-height:36px; padding:.28em .65em; border-radius:10px; border:1px solid #f8c788b3;
+  background:#1f1e3ce6; color:#ffe6ba; font-size:clamp(11px,1.25vw,16px); font-weight:800; cursor:pointer;
+}
+.cr-mini-qr-btn:hover { background:#2e2b58; }
+.cr-qr-close {
+  position:absolute; top:10px; right:10px; padding:.45rem .85rem; border-radius:12px;
+  border:1px solid #f8c788; background:#1f1e3c; color:#ffe6ba; font-weight:800; cursor:pointer; z-index:9;
+}
 .cr-warning {position:absolute;left:50%;top:1%;transform:translateX(-50%);z-index:10;padding:12px;background:#fff0c9;color:#481727;border-radius:14px;}
 .cr-remote {display:grid;place-items:center;min-height:100dvh;padding:clamp(0px,2vw,26px);background:var(--page)}
 .cr-desk {display:flex;flex-direction:column; color:var(--ink);background:var(--panel);border:1px solid var(--line);

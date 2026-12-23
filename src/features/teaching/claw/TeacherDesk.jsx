@@ -206,7 +206,7 @@ export function TeacherDesk({state,send,t,english,remote,close,words,course,orig
           {!remote&&<a href={viewer} target="_blank" rel="noreferrer">{t('screen')} ↗</a>}
           {!finished&&<>
             <button onClick={()=>send('auto')}>{state.auto?L('停止自動推進','Stop autoplay'):L('自動進下一題','Enable autoplay')}</button>
-            {!active&&<button onClick={()=>send('lock')}>{t(state.locked?'unlock':'lock')}</button>}
+            <button onClick={()=>send('lock')}>{t(state.locked?'unlock':'lock')}</button>
             {state.phase==='play'&&<button onClick={()=>send('add')}>{t('extra')}</button>}
             {active&&<button onClick={()=>{if(window.confirm(t('restart')))send('restart')}}>{t('restart')}</button>}
             {(active||state.phase==='ready')&&<button onClick={()=>{if(window.confirm(t('skip')))send('skip')}}>{t('skip')}</button>}
@@ -214,6 +214,30 @@ export function TeacherDesk({state,send,t,english,remote,close,words,course,orig
           </>}
           {finished&&<button onClick={onReset}>{t('reset')}</button>}
         </div>
+        {!finished&&Object.entries(state?.invites||state?.projectorInvites||{}).length>0&&!state.locked&&(
+          <div className="cr-record">
+            <b>{L('臨時加入連結（直接排隊尾）','Late-join QR (end of queue)')}</b>
+            {Object.entries(state.invites||state.projectorInvites||{}).map(([team,token])=>{
+              const joinUrl=`${origin}/?${new URLSearchParams({view:'claw',room:state.code,clawJoin:token})}`;
+              return (
+                <div className="cr-row" key={token}>
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=${encodeURIComponent(joinUrl)}`}
+                    alt={L('臨時加入 QR','Late-join QR')}
+                    width={84}
+                    height={84}
+                    style={{borderRadius:'8px',background:'#fff',padding:'4px'}}
+                  />
+                  <small style={{flex:1}}>
+                    {team==='random'?L('單 QR 自動分隊','Balanced random team'):t(team)}
+                    <br/>
+                    {L('用手機掃碼點「我是老師」即可接手遙控教師機。','Scan and tap "I\'m the teacher" to use a phone remote.')}
+                  </small>
+                </div>
+              );
+            })}
+          </div>
+        )}
         <strong>{L('課堂回顧','Review')} · {L('未得分','Unscored')} {missed.length}</strong>
         {state.history?.map(h=><div className="cr-record" key={h.index}>
           <b>#{h.index+1} {h.frenzy?'Frenzy':h.answer} · {h.skipped?t('skipped'):h.winners.map(t).join(' + ')||t(h.frenzy?'tie':'none')}</b>

@@ -149,7 +149,6 @@ export class ClawRoom {
     this.readStart = this.elapsed;
     this.deadline = this.elapsed + (card.frenzy ? 3 : card.read) * 1000;
     this.paused = false;
-    this.locked = true;
   }
 
   playAt(time) {

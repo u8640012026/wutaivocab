@@ -214,6 +214,7 @@ function ScoreCard({ state, t, send, teacher }) {
 
 function Stage({ state, t, english, dark, teacher = false, send, origin, children, gear, quick, connected }) {
   const [fullscreen, setFullscreen] = useState(false);
+  const [qrPopupOpen, setQrPopupOpen] = useState(false);
   const stage = useRef(null);
   const sound = useCabinetSound(state, connected);
   const countdown = Math.ceil((state?.remaining ?? 0) / 1000);
@@ -222,6 +223,7 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   const lobby = state?.phase === 'lobby';
   const phase = state?.phase;
   const showQr = inviteEntries.length > 0 && (phase === 'lobby' || phase === 'ready' && !state.locked);
+  const canLateJoin = inviteEntries.length > 0 && !state?.locked && phase !== 'finished' && !showQr;
   async function expand() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -232,9 +234,14 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   return <section ref={stage} className={`claw-stage ${state?'cr-display':''} ${fullscreen ? 'claw-stage-expanded' : ''}`} aria-label={t('title')}>
     <div className="cr-glass" data-frenzy-finale={Boolean(state?.frenzy && phase === 'play' && countdown <= 10 && !state.paused)}>
     <ClawScene snapshot={scene} dark={dark} unavailable={t('webgl')} />
-    {showQr && <div className={`claw-qr-row ${inviteEntries.length === 1 ? 'single' : ''}`}>
+    {(showQr || (qrPopupOpen && canLateJoin)) && <div className={`claw-qr-row ${inviteEntries.length === 1 ? 'single' : ''}`}>
       {inviteEntries.map(([team, token]) => <QrCard title={team === 'random' ? t('join') : t(team)} t={t} team={team} key={token}
         url={`${origin}/?${new URLSearchParams({ view: 'claw', room: state.code, clawJoin: token })}`} />)}
+      {qrPopupOpen && canLateJoin && (
+        <button type="button" className="cr-qr-close" onClick={() => setQrPopupOpen(false)}>
+          {english ? 'Close QR' : '收起 QR'}
+        </button>
+      )}
     </div>}
     {state?.frenzy && phase==='reading' && <div className="claw-prompt"><h2>{t('frenzy')}</h2><strong className="claw-clock heartbeat">{countdown}</strong></div>}
     {state?.question && <div className="claw-prompt">
@@ -271,7 +278,19 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
       </div>)}
       <div className="cr-center">
         <small>{state.frenzy?'Frenzy · ':''}{t('round')} {state.index+1} / {state.total}{state.points>1?' ×'+state.points:''}{state.autoSeconds?' · '+state.autoSeconds+'s':''}</small>
-        {teacher?quick:<strong>{t(state.paused?'paused':({lobby:'scan',reading:'ready',ready:'ready',play:'play',result:'score',settling:'settling',finished:'finished'})[phase])}</strong>}
+        <div className="cr-center-actions">
+          {teacher?quick:<strong>{t(state.paused?'paused':({lobby:'scan',reading:'ready',ready:'ready',play:'play',result:'score',settling:'settling',finished:'finished'})[phase])}</strong>}
+          {canLateJoin && (
+            <button
+              type="button"
+              className="cr-mini-qr-btn"
+              onClick={() => setQrPopupOpen((v) => !v)}
+              title={english ? 'Show late-join QR (joins end of queue)' : '顯示臨時加入 QR（直接排隊尾）'}
+            >
+              {english ? 'QR Join' : '臨時 QR'}
+            </button>
+          )}
+        </div>
       </div>
     </div>}
     {children}

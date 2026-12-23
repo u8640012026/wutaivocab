@@ -69,7 +69,7 @@ test('either solo claw can play, score and start another round, including random
 test('a second team joining during solo play waits for the next round', () => {
   const { room, teacher, red, step, send } = match({ teams: ['red'] });
   step(7000);
-  send(teacher, 'lock');
+  // Late join is open by default during play; new players join the queue for the next round.
   const blue = room.identify(room.join(room.invites.blue, 'Blue'));
   room.markOnline(blue.player, true);
   assert.equal(room.view(blue).canMove, false);
