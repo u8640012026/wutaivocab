@@ -1,9 +1,12 @@
+import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
 import { ClawRoom } from '../../../scripts/claw-room.mjs';
 
 const MAX_ROOMS = 2;
 const MAX_PAYLOAD_BYTES = 98304;
 const TICK_MS = 60;
+const DEFAULT_SUPABASE_URL = 'https://fqkdkmcqjswufzbvkram.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_M9phUn6LH1yeVA9NbIXesg_tVABCW5z';
 
 function parseAllowedOrigins(env) {
   return String(env?.ALLOWED_ORIGINS || 'https://wutaivocab.pages.dev')
@@ -60,20 +63,25 @@ async function verifyTeacherAccess(body, request, env) {
     return true;
   }
 
-  // 2) Signed teacher token issued by the main teacher auth backend.
+  // 2) Verify teacher RPC session token directly with Supabase (same mechanism as wutai-town-do).
   const authHeader = request.headers.get('authorization') || '';
-  const token = String(body?.teacherToken || authHeader.replace(/^Bearer\s+/i, '')).trim();
-  const townAuthUrl = String(env?.TOWN_AUTH_URL || '').replace(/\/+$/, '');
-  if (token && townAuthUrl) {
+  const rpcToken = String(body?.rpcToken || body?.teacherToken || authHeader.replace(/^Bearer\s+/i, '')).trim();
+  const sbUrl = String(env?.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  const sbKey = String(env?.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY).trim();
+  if (rpcToken && sbUrl && sbKey) {
     try {
-      const resp = await fetch(`${townAuthUrl}/api/teacher-auth/verify`, {
+      const resp = await fetch(`${sbUrl}/rest/v1/rpc/wutai_teacher_check_session`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token }),
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: sbKey,
+          Authorization: `Bearer ${sbKey}`,
+        },
+        body: JSON.stringify({ p_token: rpcToken }),
       });
-      if (resp.ok) {
-        const result = await resp.json().catch(() => null);
-        if (result?.ok || result?.valid) return true;
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data?.valid && ['basic', 'advanced', 'superuser'].includes(data.tier)) {
+        return true;
       }
     } catch {
       // Fall through to reject when verification service is unreachable.
@@ -104,10 +112,9 @@ function publishSocket(session, force = false) {
   }
 }
 
-export class ClawHub {
-  constructor(state, env) {
-    this.state = state;
-    this.env = env;
+export class ClawHub extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
     this.rooms = new Map();
     this.sessions = new Set();
     this.tickTimer = null;

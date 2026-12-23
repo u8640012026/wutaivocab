@@ -130,8 +130,8 @@
 
 - **2026-12-23 教學館投票／搶答教師驗證鎖 ＋ 夾娃娃機雲端 DO 房服骨架（`workers/wutai-claw-do/`）**：
   1. **教學館投票／搶答教師驗證門檻（`LiveClassroomPanel.jsx`）**：開啟連線室改需通過 `isTeacherSessionVerified()` 或即時輸入教師密碼（`verifyTeacherPasscode()`，零前端硬編碼密碼），防止外網訪客誤開投票／搶答房間（中英雙語與日夜版已同步）。
-  2. **雙爪夾娃娃機雲端房服（`workers/wutai-claw-do/`）**：新增獨立 Cloudflare Durable Object 服務（直接沿用 `scripts/claw-room.mjs` 單一核心），強制全域最多 **2 台**、無房間即停止計時器利於休眠、支援 `teacherToken` 或 Worker Secret `CLAW_TEACHER_PIN` 驗證，詳見 [`workers/wutai-claw-do/README.md`](workers/wutai-claw-do/README.md)。
-  3. **前端無縫切換（`ClawActivity.jsx`）**：支援 `VITE_CLAW_WORKER_URL`（未設定則維持本機同源 `/claw-api/...` 相容 `npm run claw:preview`），開房／接管時自動附帶已登入之 `teacherToken`。
+  2. **雙爪夾娃娃機雲端房服（`workers/wutai-claw-do/`，已上線）**：已部署至 **`https://wutai-claw-do.u8640012026.workers.dev`**（`ClawHub extends DurableObject`，實測 `/claw-api/info` 回傳 `200 OK`；全域最多 **2 台**、無房間即停止計時器利於休眠、對接 Supabase `wutai_teacher_check_session` 驗證已登入之 `9800xx` 教師並支援 Worker Secret `CLAW_TEACHER_PIN`）。
+  3. **前端無縫切換（`ClawActivity.jsx`）**：預設連線 `DEFAULT_CLAW_WORKER_URL`（免設 Cloudflare Pages 環境變數；`claw-preview` 本機模式維持同源 `/claw-api/...`），開房／接管時自動附帶 `getTeacherRpcToken()`。
 
 - **2026-12-23 即時連線減流與防呆保護（`LiveClassroomPanel` / `LiveStudentRoom` / `useTownMultiplayer` / `TeacherHub`）**：
   1. **教學館即時投票／搶答雙軌分離＋逾時自動關閉**：將原共用廣播頻道拆為 `_in`（僅教師訂閱接收 `student_join` / `student_vote` / `student_buzz`，學生端不訂閱）與 `_out`（學生訂閱接收 `teacher_state` / `room_closed`），消除 N×N 扇出（30 人同秒投票由理論 930 則降至約 30 則）；並加入學生投票 `800ms` 防連點冷卻及教師端 **45 分鐘無操作自動關閉頻道**提示。

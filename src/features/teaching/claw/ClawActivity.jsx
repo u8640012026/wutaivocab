@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { useI18n } from '../../../context/I18nContext';
 import { useStudent } from '../../../context/StudentContext';
 import { useTheme } from '../../../context/ThemeContext';
-import { getTeacherToken } from '../../../services/teacherAuthService';
+import { getTeacherRpcToken, getTeacherToken } from '../../../services/teacherAuthService';
 import { getUnitsForBook } from '../data/curriculumUnits';
 import { TeacherDesk } from './TeacherDesk';
 import { ClawScene } from './ClawScene';
@@ -65,6 +65,8 @@ function save(key, value) {
   } catch { /* A restricted browser can still keep the session in memory. */ }
 }
 
+const DEFAULT_CLAW_WORKER_URL = 'https://wutai-claw-do.u8640012026.workers.dev';
+
 function resolveClawBaseUrl() {
   if (typeof window !== 'undefined' && import.meta.env.DEV) {
     try {
@@ -74,17 +76,24 @@ function resolveClawBaseUrl() {
   }
   const envUrl = String(import.meta.env.VITE_CLAW_WORKER_URL || '').trim();
   if (envUrl) return envUrl.replace(/\/+$/, '');
-  return '';
+  // Keep local LAN preview (npm run claw:preview) on same-origin /claw-api/*.
+  if (import.meta.env.MODE === 'claw-preview') return '';
+  return DEFAULT_CLAW_WORKER_URL;
 }
 
 async function api(action, data) {
   try {
     const base = resolveClawBaseUrl();
+    const rpcToken = (action === 'create' || action === 'claim') ? getTeacherRpcToken() : '';
     const token = (action === 'create' || action === 'claim') ? getTeacherToken() : '';
     const headers = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (rpcToken || token) headers.Authorization = `Bearer ${rpcToken || token}`;
     const body = data
-      ? (token && !data.teacherToken ? { ...data, teacherToken: token } : data)
+      ? {
+          ...data,
+          ...(rpcToken && !data.rpcToken ? { rpcToken } : {}),
+          ...(token && !data.teacherToken ? { teacherToken: token } : {}),
+        }
       : undefined;
     const response = await fetch(`${base}/claw-api/${action}`, body ? {
       method: 'POST', headers, body: JSON.stringify(body),
