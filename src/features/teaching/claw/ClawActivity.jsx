@@ -340,8 +340,17 @@ function Joystick({ enabled, send, t, fx }) {
     const { x, y, width, height } = pad.current.getBoundingClientRect();
     const rawX = (event.clientX - x - width / 2) / (width * 0.30);
     const rawZ = (event.clientY - y - height / 2) / (height * 0.30);
-    const scale = Math.max(1, Math.hypot(rawX, rawZ));
-    axis.current = { x: rawX / scale, z: rawZ / scale };
+    const mag = Math.min(1, Math.hypot(rawX, rawZ));
+    // 12% deadzone + gentle quadratic curve for precise aiming on small touchscreens
+    const deadzone = 0.12;
+    if (mag < deadzone) {
+      axis.current = { x: 0, z: 0 };
+    } else {
+      const normalized = (mag - deadzone) / (1 - deadzone);
+      const curved = normalized * normalized;
+      const scale = curved / Math.max(mag, 0.0001);
+      axis.current = { x: rawX * scale, z: rawZ * scale };
+    }
     setOffset(axis.current);
   }
   function begin(event) {

@@ -401,8 +401,8 @@ export class ClawRoom {
     for (const team of TEAMS) {
       const claw = this.claws[team];
       if (claw.state === 'lifting' && this.elapsed >= claw.end) claw.state = claw.ball === null ? 'idle' : 'held';
-      if (['idle', 'held'].includes(claw.state) && this.elapsed - claw.lastMove < 300) {
-        const distance = delta * 0.0047;
+      if (['idle', 'held'].includes(claw.state) && this.elapsed - claw.lastMove < 140) {
+        const distance = delta * 0.0033;
         claw.x = clamp(claw.x + claw.axisX * distance, -FIELD.x + 0.35, FIELD.x - 0.35);
         claw.z = clamp(claw.z + claw.axisZ * distance, -FIELD.z + 0.33, FIELD.z - 0.33);
       }

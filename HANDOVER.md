@@ -128,6 +128,14 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-24 雙爪夾娃娃機搖桿手感與瞄準升級 ＋ 下次待辦清單**：
+  - **已完成**：搖桿加入 `12%` 死區與二次方微調曲線（`ClawActivity.jsx`）、爪速 `0.0047 → 0.0033`、放手滑行尾巴 `300ms → 140ms`（`scripts/claw-room.mjs`）、抓取覆蓋率門檻 `0.55 → 0.45`（`clawRules.js`）。
+  - **下次接續待辦（Mark 已拍板方向）**：
+    1. **立即結算＋正向不重疊 MVP 頒獎台**（控場新增「立即結算頒獎」，獎項：神手王／閃電手／神準王命中率／驚喜王）。
+    2. **候場學生 0 封包猜題應援卡**（排隊手機本地點選答案預測、計本地連對，不增加任何伺服器封包）。
+    3. **聽音辨字題型（Listen & Grab）**（每 10 題出現 2 題，接 `speakEnglish()` 0.8x 慢速＋重聽鈕）。
+    4. **神秘發光球（50% 出現率，戳破消失＋夾具復位，不毀掉對手努力）**：優先候選「下一題升級狂歡 / 排雷提示 / 大爪加持 10s / 雙方 +5s」。
+
 - **2026-12-23 教學館投票／搶答教師驗證鎖 ＋ 夾娃娃機雲端 DO 房服骨架（`workers/wutai-claw-do/`）**：
   1. **教學館投票／搶答教師驗證門檻（`LiveClassroomPanel.jsx`）**：開啟連線室改需通過 `isTeacherSessionVerified()` 或即時輸入教師密碼（`verifyTeacherPasscode()`，零前端硬編碼密碼），防止外網訪客誤開投票／搶答房間（中英雙語與日夜版已同步）。
   2. **雙爪夾娃娃機雲端房服（`workers/wutai-claw-do/`，已上線）**：已部署至 **`https://wutai-claw-do.u8640012026.workers.dev`**（`ClawHub extends DurableObject`，實測 `/claw-api/info` 回傳 `200 OK`；全域最多 **2 台**、無房間即停止計時器利於休眠、對接 Supabase `wutai_teacher_check_session` 驗證已登入之 `9800xx` 教師並支援 Worker Secret `CLAW_TEACHER_PIN`）。

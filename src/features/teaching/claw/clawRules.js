@@ -1,7 +1,7 @@
 export const TEAMS = ['red', 'blue'];
 export const FIELD = { x: 4.45, z: 2.55, ballRadius: 0.485, clawRadius: 0.63 };
 export const EXIT = { x: 3.66, z: 1.83, width: 1.20, depth: 1.02 };
-export const GRAB_THRESHOLD = 0.55;
+export const GRAB_THRESHOLD = 0.45;
 export const READ_MS = 7000;
 export const BUZZ_MS = 2000;
 export const DESCENT_MS = 410;
