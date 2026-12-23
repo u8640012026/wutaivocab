@@ -1,12 +1,11 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, Gamepad2, Maximize, Minimize } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, Maximize, Minimize } from 'lucide-react';
 import { AnimalPlaceSlotMachine } from './AnimalPlaceSlotMachine';
 import { UnitSpinnerTool } from './UnitSpinnerTool';
 import { PhonicsJumpGame } from './PhonicsJumpGame';
 import { SayTheWordOnBeatGame } from './SayTheWordOnBeatGame';
 
-const ClawPreview = import.meta.env.MODE === 'claw-preview'
-  ? lazy(() => import('./claw/ClawActivity')) : null;
+const ClawPreview = lazy(() => import('./claw/ClawActivity'));
 
 const ACTIVITIES = [
   {
@@ -62,20 +61,20 @@ const ACTIVITIES = [
       <SayTheWordOnBeatGame embedded selectedBook={selectedBook} selectedUnit={selectedUnit} unitVocab={unitVocab} lang={lang} />
     ),
   },
-  ...(ClawPreview ? [{
+  {
     id: 'claw',
-    icon: Gamepad2,
+    artwork: '/assets/teaching/claw_machine.png',
     zh: '雙爪夾娃娃機',
     en: 'Double Claw',
     detailZh: '單字、句型與雙爪搶球',
     detailEn: 'Two teams race to grab the answer',
     projectByDefault: true,
-    color: 'from-amber-50 to-rose-50 border-amber-200 hover:border-rose-400 dark:from-indigo-950 dark:to-slate-900 dark:border-violet-700',
-    artworkColor: 'from-rose-100 to-sky-100 dark:from-indigo-900 dark:to-slate-900',
+    color: 'from-white to-rose-50 border-rose-200/80 hover:border-rose-400 dark:from-slate-900 dark:to-rose-950/35 dark:border-rose-800/60 dark:hover:border-rose-600',
+    artworkColor: 'from-rose-100/90 to-rose-50 dark:from-rose-900/55 dark:to-slate-900',
     render: ({ selectedBook, selectedUnit, unitVocab, unitSentences }) => (
       <Suspense fallback={null}><ClawPreview embedded sentences={unitSentences} selectedBook={selectedBook} selectedUnit={selectedUnit} words={unitVocab} /></Suspense>
     ),
-  }] : []),
+  },
 ];
 
 export function TeachingToolsStudio({

@@ -56,8 +56,7 @@ import { isSuperuserSession } from './services/teacherAuthService';
 import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
 
-const ClawPreview = import.meta.env.MODE === 'claw-preview'
-  ? lazy(() => import('./features/teaching/claw/ClawActivity')) : null;
+const ClawPreview = lazy(() => import('./features/teaching/claw/ClawActivity'));
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
