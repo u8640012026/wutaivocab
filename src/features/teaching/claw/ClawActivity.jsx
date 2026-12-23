@@ -4,7 +4,12 @@ import QRCode from 'qrcode';
 import { useI18n } from '../../../context/I18nContext';
 import { useStudent } from '../../../context/StudentContext';
 import { useTheme } from '../../../context/ThemeContext';
-import { getTeacherRpcToken, getTeacherToken } from '../../../services/teacherAuthService';
+import {
+  getTeacherRpcToken,
+  getTeacherToken,
+  isTeacherSessionVerified,
+  verifyTeacherPasscode,
+} from '../../../services/teacherAuthService';
 import { getUnitsForBook } from '../data/curriculumUnits';
 import { TeacherDesk } from './TeacherDesk';
 import { ClawScene } from './ClawScene';
@@ -49,7 +54,7 @@ const TEXT = {
   tie: ['紅藍並列', 'Draw'], finish: ['結束活動', 'End match'], finished: ['最終比分', 'Final score'], next: ['收起比分', 'Close scores'], final: ['看總比分', 'View final score'],
   webgl: ['投影裝置需要啟用 WebGL。', 'Enable WebGL on the projector device.'],
   generic: ['無法連線到教學預覽。', 'The classroom preview server is unavailable.'],
-  errorPin: ['預覽教師碼不符。', 'That preview PIN is incorrect.'], errorJoin: ['房間已鎖定、已滿或入口已失效。', 'The room is locked, full, or the invitation has expired.'],
+  errorPin: ['教師密碼不符或尚未通過教師驗證。', 'Incorrect teacher passcode or session not verified.'], errorJoin: ['房間已鎖定、已滿或入口已失效。', 'The room is locked, full, or the invitation has expired.'],
   full:['目前已有 2 台使用中，請等其中一台結束或閒置 5 分鐘。','Both machines are busy. Try again when a room closes or idles for 5 minutes.'],
   errorRate: ['請稍候再試。', 'Wait a moment and try again.'], reset: ['返回房間設定', 'Back to setup'],
 };
@@ -380,6 +385,8 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
   const [count, setCount] = useState('10');
   const [repeat,setRepeat] = useState(false);
   const [duration, setDuration] = useState('30');
+  const isCloudMode = Boolean(resolveClawBaseUrl());
+  const teacherVerified = isTeacherSessionVerified();
   const [pin, setPin] = useState('');
   const [grouping, setGrouping] = useState('random');
   const [buzz, setBuzz] = useState(false);
@@ -394,9 +401,17 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
     [grade,book,selected,activeKind,source,lesson]);
   const available = repeat && bank.length ? 60 : Math.min(bank.length,60);
   const valid = Number.isInteger(Number(count)) && +count >= 10 && +count <= available;
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    if (valid && !pending) onCreate({ pin, grouping, buzz, course:{book:grade<3?-grade:book,unit:selected}, duration: Number(duration), deck: Array.from({length:+count},(_,i)=>({ ...bank[i%bank.length], grade })) });
+    if (!valid || pending) return;
+    if (isCloudMode && !teacherVerified && pin.trim()) {
+      const auth = await verifyTeacherPasscode(pin.trim(), { gate: 'teacher' });
+      if (!auth?.ok) {
+        onCreate({ __authFailed: true });
+        return;
+      }
+    }
+    onCreate({ pin, grouping, buzz, course:{book:grade<3?-grade:book,unit:selected}, duration: Number(duration), deck: Array.from({length:+count},(_,i)=>({ ...bank[i%bank.length], grade })) });
   }
   return <form className="claw-setup" onSubmit={submit}>
     <h1>{t('select')}</h1>
@@ -418,7 +433,26 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
       <label>{t('seconds')}<input inputMode="numeric" type="number" min="10" max="90" value={duration} onChange={(event) => setDuration(event.target.value)} required /></label>
       <label>{t('mode')}<select value={String(buzz)} onChange={(event) => setBuzz(event.target.value === 'true')}><option value="false">{t('reading')}</option><option value="true">{t('buzzer')}</option></select></label>
       <label>{t('grouping')}<select value={grouping} onChange={(event) => setGrouping(event.target.value)}><option value="random">{t('random')}</option><option value="split">{t('split')}</option></select></label>
-      <label>{t('pin')}<input type="password" inputMode="numeric" autoComplete="off" placeholder="••••••••" value={pin} onChange={(event) => setPin(event.target.value)} required /></label>
+      {isCloudMode && teacherVerified ? (
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center">
+          {t('title') === 'Double Claw' ? '✓ Teacher verified — ready to host' : '✓ 已驗證教師身分，可直接建立房間'}
+        </div>
+      ) : (
+        <label>
+          {isCloudMode
+            ? (t('title') === 'Double Claw' ? 'Teacher passcode' : '教師密碼')
+            : t('pin')}
+          <input
+            type="password"
+            autoComplete={isCloudMode ? 'current-password' : 'off'}
+            inputMode={isCloudMode ? 'text' : 'numeric'}
+            placeholder="••••••••"
+            value={pin}
+            onChange={(event) => setPin(event.target.value)}
+            required
+          />
+        </label>
+      )}
     </div>
     <div className="claw-setup-footer"><span>{t('available')} <b>{bank.length}</b></span><CoreButton type="submit" icon={Play} className="primary" disabled={!valid || pending}>{t('create')}</CoreButton></div>
     {bank.length>0 && <label className="cr-repeat"><input type="checkbox" checked={repeat} onChange={event=>setRepeat(event.target.checked)} />{t('repeat')}</label>}
@@ -479,6 +513,10 @@ export default function ClawActivity({ selectedBook, selectedUnit, words = EMPTY
   }, [role]);
 
   async function enter(action, payload) {
+    if (payload?.__authFailed) {
+      setError('errorPin');
+      return;
+    }
     setPending(true);
     setError('');
     const token = await api(action, payload);
