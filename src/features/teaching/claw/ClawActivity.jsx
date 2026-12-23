@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { useI18n } from '../../../context/I18nContext';
 import { useStudent } from '../../../context/StudentContext';
 import { useTheme } from '../../../context/ThemeContext';
+import { getTeacherToken } from '../../../services/teacherAuthService';
 import { getUnitsForBook } from '../data/curriculumUnits';
 import { TeacherDesk } from './TeacherDesk';
 import { ClawScene } from './ClawScene';
@@ -64,10 +65,29 @@ function save(key, value) {
   } catch { /* A restricted browser can still keep the session in memory. */ }
 }
 
+function resolveClawBaseUrl() {
+  if (typeof window !== 'undefined' && import.meta.env.DEV) {
+    try {
+      const override = new URLSearchParams(window.location.search).get('clawServer');
+      if (override) return override.replace(/\/+$/, '');
+    } catch { /* ignore */ }
+  }
+  const envUrl = String(import.meta.env.VITE_CLAW_WORKER_URL || '').trim();
+  if (envUrl) return envUrl.replace(/\/+$/, '');
+  return '';
+}
+
 async function api(action, data) {
   try {
-    const response = await fetch(`/claw-api/${action}`, data ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    const base = resolveClawBaseUrl();
+    const token = (action === 'create' || action === 'claim') ? getTeacherToken() : '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const body = data
+      ? (token && !data.teacherToken ? { ...data, teacherToken: token } : data)
+      : undefined;
+    const response = await fetch(`${base}/claw-api/${action}`, body ? {
+      method: 'POST', headers, body: JSON.stringify(body),
     } : undefined);
     const payload = await response.json();
     return response.ok ? payload : { error: payload.error || 'request' };
@@ -87,8 +107,9 @@ function useRoom(credentials) {
     let retries = 0;
     let readOnly = false;
     function connect() {
-      const url = new URL('/claw-api/socket', location.origin);
-      url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const base = resolveClawBaseUrl() || location.origin;
+      const url = new URL('/claw-api/socket', base);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       url.search = new URLSearchParams({ room: code, key: readOnly ? fallback : key, remote: remote ? '1' : '0' });
       const ws = new WebSocket(url);
       socket.current = ws;

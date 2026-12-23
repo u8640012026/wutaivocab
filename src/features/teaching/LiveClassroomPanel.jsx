@@ -24,6 +24,10 @@ import {
   normalizeSeatCode,
 } from '../../utils/localRoster';
 import { LocalRosterModal } from '../../components/LocalRosterModal';
+import {
+  isTeacherSessionVerified,
+  verifyTeacherPasscode,
+} from '../../services/teacherAuthService';
 
 const generateRoomCode = () => String(Math.floor(1000 + Math.random() * 9000));
 
@@ -70,8 +74,48 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
   const idleTimerRef = useRef(null);
   const drawTimerRef = useRef(null);
   const [idleNotice, setIdleNotice] = useState(false);
+  const [showTeacherGate, setShowTeacherGate] = useState(false);
+  const [teacherPasscode, setTeacherPasscode] = useState('');
+  const [teacherAuthError, setTeacherAuthError] = useState('');
+  const [teacherAuthPending, setTeacherAuthPending] = useState(false);
 
   const IDLE_ROOM_TIMEOUT_MS = 45 * 60 * 1000;
+
+  const handleToggleRoom = () => {
+    soundEngine.click();
+    if (isRoomActive) {
+      setIsRoomActive(false);
+      return;
+    }
+    if (isTeacherSessionVerified()) {
+      setShowTeacherGate(false);
+      setIsRoomActive(true);
+    } else {
+      setTeacherAuthError('');
+      setShowTeacherGate(true);
+    }
+  };
+
+  const handleTeacherUnlock = async (e) => {
+    e.preventDefault();
+    if (!teacherPasscode.trim() || teacherAuthPending) return;
+    setTeacherAuthPending(true);
+    setTeacherAuthError('');
+    try {
+      const res = await verifyTeacherPasscode(teacherPasscode.trim(), { gate: 'teacher' });
+      if (res?.ok) {
+        setTeacherPasscode('');
+        setShowTeacherGate(false);
+        setIsRoomActive(true);
+      } else {
+        setTeacherAuthError(isZh ? '教師密碼不正確，請重試。' : 'Incorrect teacher passcode.');
+      }
+    } catch {
+      setTeacherAuthError(isZh ? '驗證失敗，請稍後再試。' : 'Verification failed. Please retry.');
+    } finally {
+      setTeacherAuthPending(false);
+    }
+  };
 
   const joinUrl = useMemo(() => {
     const base =
@@ -366,10 +410,7 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
           <button
             type="button"
             data-testid="live-room-toggle-btn"
-            onClick={() => {
-              soundEngine.click();
-              setIsRoomActive((v) => !v);
-            }}
+            onClick={handleToggleRoom}
             className={`px-2.5 py-1 rounded-xl text-xs font-black cursor-pointer transition ${
               isRoomActive
                 ? 'bg-emerald-600 text-white shadow-xs'
@@ -379,6 +420,48 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
             {isRoomActive ? (isZh ? '連線中 (關閉)' : 'Live (Stop)') : isZh ? '開啟連線室' : 'Start Room'}
           </button>
         </div>
+
+        {showTeacherGate && !isRoomActive && (
+          <form
+            onSubmit={handleTeacherUnlock}
+            className="rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 p-2.5 space-y-2"
+          >
+            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              {isZh
+                ? '為防止訪客誤開連線室，請先輸入教師密碼開啟投票／搶答。'
+                : 'Teacher passcode required to start a live poll or buzzer room.'}
+            </p>
+            <div className="flex gap-1.5">
+              <input
+                type="password"
+                value={teacherPasscode}
+                onChange={(e) => setTeacherPasscode(e.target.value)}
+                placeholder={isZh ? '輸入教師密碼' : 'Teacher passcode'}
+                autoComplete="current-password"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100"
+              />
+              <button
+                type="submit"
+                disabled={teacherAuthPending || !teacherPasscode.trim()}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black cursor-pointer shrink-0"
+              >
+                {teacherAuthPending ? '…' : isZh ? '驗證開啟' : 'Verify'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setShowTeacherGate(false); setTeacherAuthError(''); }}
+                className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs font-bold cursor-pointer shrink-0"
+              >
+                {isZh ? '取消' : 'Cancel'}
+              </button>
+            </div>
+            {teacherAuthError && (
+              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400" role="alert">
+                {teacherAuthError}
+              </p>
+            )}
+          </form>
+        )}
 
         {idleNotice && (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">

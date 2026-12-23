@@ -1,0 +1,346 @@
+import { timingSafeEqual } from 'node:crypto';
+import { ClawRoom } from '../../../scripts/claw-room.mjs';
+
+const MAX_ROOMS = 2;
+const MAX_PAYLOAD_BYTES = 98304;
+const TICK_MS = 60;
+
+function parseAllowedOrigins(env) {
+  return String(env?.ALLOWED_ORIGINS || 'https://wutaivocab.pages.dev')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function resolveCorsOrigin(request, env) {
+  const origin = request.headers.get('origin') || '';
+  if (!origin) return '';
+  const allowed = parseAllowedOrigins(env);
+  if (allowed.includes(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return origin;
+  return '';
+}
+
+function corsHeaders(request, env) {
+  const origin = resolveCorsOrigin(request, env);
+  const headers = {
+    'cache-control': 'no-store',
+    vary: 'Origin',
+  };
+  if (origin) {
+    headers['access-control-allow-origin'] = origin;
+    headers['access-control-allow-methods'] = 'GET,POST,OPTIONS';
+    headers['access-control-allow-headers'] = 'Content-Type,Authorization';
+  }
+  return headers;
+}
+
+function jsonResponse(request, env, status, data) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      ...corsHeaders(request, env),
+    },
+  });
+}
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a || ''));
+  const right = Buffer.from(String(b || ''));
+  if (!left.length || left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
+async function verifyTeacherAccess(body, request, env) {
+  // 1) Optional Cloudflare Worker secret PIN (for quick verification / fallback).
+  const secretPin = String(env?.CLAW_TEACHER_PIN || '').trim();
+  const candidatePin = String(body?.pin || '').trim();
+  if (secretPin && candidatePin && safeEqual(candidatePin, secretPin)) {
+    return true;
+  }
+
+  // 2) Signed teacher token issued by the main teacher auth backend.
+  const authHeader = request.headers.get('authorization') || '';
+  const token = String(body?.teacherToken || authHeader.replace(/^Bearer\s+/i, '')).trim();
+  const townAuthUrl = String(env?.TOWN_AUTH_URL || '').replace(/\/+$/, '');
+  if (token && townAuthUrl) {
+    try {
+      const resp = await fetch(`${townAuthUrl}/api/teacher-auth/verify`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      if (resp.ok) {
+        const result = await resp.json().catch(() => null);
+        if (result?.ok || result?.valid) return true;
+      }
+    } catch {
+      // Fall through to reject when verification service is unreachable.
+    }
+  }
+  return false;
+}
+
+function publishSocket(session, force = false) {
+  const room = session.room;
+  if (!room || session.ws.readyState !== 1) return;
+  const snapshot = room.view(session.identity);
+  if (snapshot.control) {
+    if (session.remote) delete snapshot.scene;
+    if (session.revision !== room.revision || force) {
+      snapshot.deck = room.deck;
+      snapshot.history = room.history;
+      session.revision = room.revision;
+    }
+  }
+  const data = JSON.stringify(snapshot);
+  if (!force && data === session.lastSent) return;
+  try {
+    session.ws.send(data);
+    session.lastSent = data;
+  } catch {
+    session.closed = true;
+  }
+}
+
+export class ClawHub {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.rooms = new Map();
+    this.sessions = new Set();
+    this.tickTimer = null;
+    this.frame = 0;
+  }
+
+  ensureTicking() {
+    if (this.tickTimer !== null || this.rooms.size === 0) return;
+    this.tickTimer = setInterval(() => this.tick(), TICK_MS);
+  }
+
+  stopTickingIfIdle() {
+    if (this.rooms.size === 0 && this.tickTimer !== null) {
+      clearInterval(this.tickTimer);
+      this.tickTimer = null;
+      this.frame = 0;
+    }
+  }
+
+  tick() {
+    const now = Date.now();
+    for (const [code, room] of this.rooms.entries()) {
+      if (now >= room.expires) this.rooms.delete(code);
+      else room.tick(now);
+    }
+    this.frame += 1;
+    for (const session of Array.from(this.sessions)) {
+      if (session.closed || session.ws.readyState !== 1) {
+        this.sessions.delete(session);
+        continue;
+      }
+      if (!this.rooms.has(session.room.code) || now >= session.room.expires) {
+        try { session.ws.close(4004, 'room expired'); } catch {}
+        this.sessions.delete(session);
+        continue;
+      }
+      if (session.identity.player && this.frame % 2) continue;
+      if (
+        (session.remote || (session.identity.player && session.room.chosen[session.identity.player.team] !== session.identity.player)) &&
+        this.frame % 6
+      ) continue;
+      publishSocket(session);
+    }
+    this.stopTickingIfIdle();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(request, this.env) });
+    }
+
+    if (path === '/claw-api/info' && request.method === 'GET') {
+      return jsonResponse(request, this.env, 200, {
+        mode: 'cloud',
+        activeRooms: this.rooms.size,
+        maxRooms: MAX_ROOMS,
+        lanOrigin: '',
+      });
+    }
+
+    if (path === '/claw-api/socket') {
+      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return jsonResponse(request, this.env, 426, { error: 'upgrade_required' });
+      }
+      const room = this.rooms.get(url.searchParams.get('room'));
+      const key = url.searchParams.get('key');
+      const now = Date.now();
+      const identity = room && room.expires > now && room.identify(key);
+
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+
+      if (!identity) {
+        server.close(4004, 'room or session expired');
+        return new Response(null, { status: 101, webSocket: client });
+      }
+
+      const session = {
+        ws: server,
+        room,
+        key,
+        remote: url.searchParams.get('remote') === '1',
+        identity,
+        until: 0,
+        messages: 0,
+        replaced: false,
+        closed: false,
+        revision: -1,
+        lastSent: '',
+      };
+
+      if (identity.player || identity.role === 'teacher') {
+        for (const previous of this.sessions) {
+          if (previous.key === key && previous.room === room) {
+            previous.replaced = true;
+            previous.closed = true;
+            try { previous.ws.close(4001, 'controller replaced'); } catch {}
+            this.sessions.delete(previous);
+          }
+        }
+        if (identity.player) room.markOnline(identity.player, true);
+      }
+
+      this.sessions.add(session);
+
+      server.addEventListener('message', (event) => {
+        const ts = Date.now();
+        if (ts >= session.until) {
+          session.until = ts + 1000;
+          session.messages = 0;
+        }
+        const raw = typeof event.data === 'string' ? event.data : '';
+        if (
+          ++session.messages > 65 ||
+          session.replaced ||
+          ts >= session.room.expires ||
+          session.identity.role === 'viewer' ||
+          (session.identity.player && raw.length > 2048)
+        ) return;
+
+        const player = session.identity.player;
+        if (
+          player &&
+          (session.room.chosen[player.team] !== player ||
+            session.room.paused ||
+            !(session.room.phase === 'play' || (session.room.phase === 'reading' && session.room.buzz)))
+        ) return;
+
+        let msg;
+        try { msg = JSON.parse(raw); } catch { return; }
+        if (msg && typeof msg === 'object') {
+          session.room.input(session.identity, msg, ts);
+        }
+      });
+
+      const handleClose = () => {
+        session.closed = true;
+        this.sessions.delete(session);
+        if (session.identity.player && !session.replaced) {
+          session.room.markOnline(session.identity.player, false);
+        }
+        this.stopTickingIfIdle();
+      };
+      server.addEventListener('close', handleClose);
+      server.addEventListener('error', handleClose);
+
+      publishSocket(session, true);
+      this.ensureTicking();
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (request.method !== 'POST') {
+      return jsonResponse(request, this.env, 405, { error: 'method' });
+    }
+
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > MAX_PAYLOAD_BYTES) {
+      return jsonResponse(request, this.env, 413, { error: 'payload' });
+    }
+
+    let body;
+    try {
+      const text = await request.text();
+      if (text.length > MAX_PAYLOAD_BYTES) return jsonResponse(request, this.env, 413, { error: 'payload' });
+      body = JSON.parse(text);
+    } catch {
+      return jsonResponse(request, this.env, 400, { error: 'request' });
+    }
+
+    if (path === '/claw-api/create' || path === '/claw-api/claim') {
+      const authorized = await verifyTeacherAccess(body, request, this.env);
+      if (!authorized) {
+        return jsonResponse(request, this.env, 403, { error: 'pin' });
+      }
+      if (path === '/claw-api/claim') {
+        const room = this.rooms.get(body.code);
+        const key = room?.transfer(body.proof, Date.now());
+        if (!key) return jsonResponse(request, this.env, 403, { error: 'join' });
+        for (const session of this.sessions) {
+          if (session.room === room && session.identity.role === 'teacher') {
+            session.identity = room.identify(room.viewer);
+            session.key = room.viewer;
+            session.remote = false;
+            publishSocket(session, true);
+          }
+        }
+        return jsonResponse(request, this.env, 200, {
+          code: room.code,
+          key,
+          viewer: room.viewer,
+          course: room.course,
+          lanOrigin: '',
+        });
+      }
+      if (this.rooms.size >= MAX_ROOMS) {
+        return jsonResponse(request, this.env, 429, { error: 'full' });
+      }
+      const room = ClawRoom.create(body);
+      if (!room) return jsonResponse(request, this.env, 400, { error: 'deck' });
+      room.course = {
+        book: Number(body.course?.book) || 1,
+        unit: String(body.course?.unit ?? 'all').slice(0, 28),
+      };
+      this.rooms.set(room.code, room);
+      this.ensureTicking();
+      return jsonResponse(request, this.env, 201, {
+        code: room.code,
+        key: room.teacher,
+        viewer: room.viewer,
+        lanOrigin: '',
+      });
+    }
+
+    if (path === '/claw-api/join') {
+      const room = this.rooms.get(body.code);
+      const key = room?.join(body.invite, body.name);
+      return key
+        ? jsonResponse(request, this.env, 201, { code: room.code, key })
+        : jsonResponse(request, this.env, 403, { error: 'join' });
+    }
+
+    return jsonResponse(request, this.env, 404, { error: 'not_found' });
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const id = env.CLAW_HUB.idFromName('global-claw-hub');
+    const stub = env.CLAW_HUB.get(id);
+    return stub.fetch(request);
+  },
+};
