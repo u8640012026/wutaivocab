@@ -128,6 +128,11 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-23 即時連線減流與防呆保護（`LiveClassroomPanel` / `LiveStudentRoom` / `useTownMultiplayer` / `TeacherHub`）**：
+  1. **教學館即時投票／搶答雙軌分離＋逾時自動關閉**：將原共用廣播頻道拆為 `_in`（僅教師訂閱接收 `student_join` / `student_vote` / `student_buzz`，學生端不訂閱）與 `_out`（學生訂閱接收 `teacher_state` / `room_closed`），消除 N×N 扇出（30 人同秒投票由理論 930 則降至約 30 則）；並加入學生投票 `800ms` 防連點冷卻及教師端 **45 分鐘無操作自動關閉頻道**提示。
+  2. **3D 小鎮鬼抓人減流**：常規鬼抓人移動間隔由 `110ms` 放寬至 **`200ms`（5 Hz）**（保留 `forceFlush: 60ms` 近距即時性），預估單節 30 人常規上行請求量降約 **45%**，並採「先觀察真實用量、不急著硬熔斷避免誤封」。
+  3. **教師後台擂台探測降頻**：`TeacherHub` 對戰擂台輪詢由 `5s` 調整為 **`10s`**，且僅在分頁可見（`document.visibilityState === 'visible'`）時執行。
+
 - **2026-12-23 雙爪音效版＋正式接入英語教學館活動（`main`）**　已將雙爪夾娃娃機（含 Frenzy、背景音樂與機械/按鍵音效）正式合入 `main` 並開啟「英語教學館 → 活動」卡片入口（`TeachingToolsStudio.jsx` / `App.jsx`，採 `lazy` 動態分塊載入）與統一風格簡筆線稿圖示（`public/assets/teaching/claw_machine.png`）。機台可開聲音及靜音，學生機有獨立搖桿與按鍵回饋。普通題顯示時降低 Homely Arcade（CC0，1.62 MB）音量；Frenzy 使用 Empacotatron（CC0，421 KB）30 秒剪輯，最後十秒切入加速段並亮紅色呼吸光。音樂授權及剪輯方式見[音樂素材說明](src/features/teaching/claw/audio/README.md)。教室現場音量仍待校正；外網手機掃碼對戰需另外啟動 WebSocket 房間伺服器（`npm run claw:preview`）。
 
 - **2026-12-23 雙爪第三版，僅區網教學預覽**　見[最新規格第 10～11 節](docs/DUAL_CLAW_CLASSROOM_GAME_SPEC.md)及[同時使用量與故障範圍](docs/CLAW_CAPACITY.md)。從英語教學館「活動 → 本課活動」帶入當課單字和句型。機台下方顯示隊伍、題號、輪值和比分。齒輪或手機掃碼「我是老師」驗證後調整題單、玩法、隊列及控場。支援雙倍、Frenzy、手動題、課堂回顧及未得分題重練。預覽教師碼只在啟動時產生。單一服務限 2 台，閒置 4 分鐘提醒，5 分鐘即使有人在線也清房。候場裝置不送遊戲操作。未更動正式站、資料庫、雲端房間或其他遊戲的流量規則。

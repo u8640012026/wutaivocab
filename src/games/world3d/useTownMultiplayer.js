@@ -706,7 +706,7 @@ export function useTownMultiplayer({
   const sendMove = useCallback((x, z, yaw, sceneId, forceFlush = false) => {
     const now = performance.now();
     const prev = lastMoveSentRef.current;
-    const minIntervalMs = forceFlush ? 60 : (inTagModeRef.current ? 110 : 330);
+    const minIntervalMs = forceFlush ? 60 : (inTagModeRef.current ? 200 : 330);
     if (now - prev.ts < minIntervalMs) return;
     if (!forceFlush && prev.sceneId === sceneId && prev.x !== null && Math.hypot(x - prev.x, z - prev.z) < 0.08) {
       return;

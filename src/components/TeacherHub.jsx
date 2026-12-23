@@ -510,8 +510,13 @@ export const TeacherHub = ({
 
   useEffect(() => {
     if (activeTab === 'arenas') {
-      probeArenasInHub();
-      const interval = setInterval(probeArenasInHub, 5000);
+      const probeIfVisible = () => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          probeArenasInHub();
+        }
+      };
+      probeIfVisible();
+      const interval = setInterval(probeIfVisible, 10000);
       return () => clearInterval(interval);
     }
   }, [activeTab, probeArenasInHub]);

@@ -37,16 +37,25 @@ export function LiveStudentRoom({ initialRoom = '', onBack }) {
   const clientIdRef = useRef(
     `stu_${Math.random().toString(36).slice(2, 9)}_${Date.now().toString(36)}`
   );
-  const channelRef = useRef(null);
+  const outChannelRef = useRef(null);
+  const inChannelRef = useRef(null);
+  const lastVoteAtRef = useRef(0);
 
   useEffect(() => {
     if (!joined || !roomCode) return undefined;
-    const ch = supabase.channel(`wutai_live_${roomCode}`, {
+    // Dual-track separation: students ONLY subscribe to _out (teacher_state),
+    // and send votes/buzzes to _in (teacher-only subscriber) to prevent N×N fan-out.
+    const inCh = supabase.channel(`wutai_live_${roomCode}_in`, {
       config: { broadcast: { self: false } },
     });
-    channelRef.current = ch;
+    inChannelRef.current = inCh;
 
-    ch.on('broadcast', { event: 'teacher_state' }, ({ payload }) => {
+    const outCh = supabase.channel(`wutai_live_${roomCode}_out`, {
+      config: { broadcast: { self: false } },
+    });
+    outChannelRef.current = outCh;
+
+    outCh.on('broadcast', { event: 'teacher_state' }, ({ payload }) => {
       if (!payload) return;
       setTeacherState((prev) => {
         if (payload.buzzerOpen && !prev.buzzerOpen) {
@@ -59,9 +68,14 @@ export function LiveStudentRoom({ initialRoom = '', onBack }) {
       });
     });
 
-    ch.subscribe((status) => {
+    outCh.on('broadcast', { event: 'room_closed' }, () => {
+      setJoined(false);
+      setSafetyError('課堂互動室已結束或逾時自動關閉。');
+    });
+
+    outCh.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
-        ch.send({
+        inCh.send({
           type: 'broadcast',
           event: 'student_join',
           payload: { id: clientIdRef.current, seatCode },
@@ -70,8 +84,10 @@ export function LiveStudentRoom({ initialRoom = '', onBack }) {
     });
 
     return () => {
-      supabase.removeChannel(ch);
-      if (channelRef.current === ch) channelRef.current = null;
+      supabase.removeChannel(outCh);
+      supabase.removeChannel(inCh);
+      if (outChannelRef.current === outCh) outChannelRef.current = null;
+      if (inChannelRef.current === inCh) inChannelRef.current = null;
     };
   }, [joined, roomCode, seatCode]);
 
@@ -91,12 +107,15 @@ export function LiveStudentRoom({ initialRoom = '', onBack }) {
   };
 
   const handleVote = (option) => {
-    if (!channelRef.current) return;
+    if (!inChannelRef.current) return;
+    const now = Date.now();
+    if (now - lastVoteAtRef.current < 800) return;
+    lastVoteAtRef.current = now;
     setMyVote(option);
     try {
       soundEngine.click();
     } catch {}
-    channelRef.current
+    inChannelRef.current
       .send({
         type: 'broadcast',
         event: 'student_vote',
@@ -106,12 +125,12 @@ export function LiveStudentRoom({ initialRoom = '', onBack }) {
   };
 
   const handleBuzz = () => {
-    if (!channelRef.current || !teacherState.buzzerOpen || hasBuzzed) return;
+    if (!inChannelRef.current || !teacherState.buzzerOpen || hasBuzzed) return;
     setHasBuzzed(true);
     try {
       soundEngine.correct();
     } catch {}
-    channelRef.current
+    inChannelRef.current
       .send({
         type: 'broadcast',
         event: 'student_buzz',

@@ -65,8 +65,13 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
   const [buzzerWinner, setBuzzerWinner] = useState(null); // { id, name, time }
   const [buzzerQueue, setBuzzerQueue] = useState([]);
 
-  const channelRef = useRef(null);
+  const inChannelRef = useRef(null);
+  const outChannelRef = useRef(null);
+  const idleTimerRef = useRef(null);
   const drawTimerRef = useRef(null);
+  const [idleNotice, setIdleNotice] = useState(false);
+
+  const IDLE_ROOM_TIMEOUT_MS = 45 * 60 * 1000;
 
   const joinUrl = useMemo(() => {
     const base =
@@ -117,9 +122,25 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
     return /^\d+\s*號$|^Seat\s+\d+$/i.test(str) ? str : null;
   };
 
+  const resetIdleTimer = useCallback(() => {
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = setTimeout(() => {
+      try {
+        outChannelRef.current?.send({
+          type: 'broadcast',
+          event: 'room_closed',
+          payload: { reason: 'idle_timeout' },
+        }).catch(() => {});
+      } catch {}
+      setIdleNotice(true);
+      setIsRoomActive(false);
+    }, IDLE_ROOM_TIMEOUT_MS);
+  }, [IDLE_ROOM_TIMEOUT_MS]);
+
   const broadcastState = useCallback((override = {}) => {
-    const ch = channelRef.current;
+    const ch = outChannelRef.current;
     if (!ch) return;
+    resetIdleTimer();
     const cur = latestStateRef.current;
     const rawWinner = override.buzzerWinner !== undefined ? override.buzzerWinner : cur.buzzerWinner;
     const winnerSeat = rawWinner ? normalizeSeatCode(rawWinner.seatCode) : '';
@@ -136,25 +157,49 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
         drawnResult: sanitizeBroadcastDrawn(rawDrawn),
       },
     }).catch(() => {});
-  }, []);
+  }, [resetIdleTimer]);
 
   useEffect(() => {
     if (!isRoomActive) {
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
+      if (idleTimerRef.current) {
+        clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      if (inChannelRef.current) {
+        supabase.removeChannel(inChannelRef.current);
+        inChannelRef.current = null;
+      }
+      if (outChannelRef.current) {
+        try {
+          outChannelRef.current.send({
+            type: 'broadcast',
+            event: 'room_closed',
+            payload: { reason: 'teacher_closed' },
+          }).catch(() => {});
+        } catch {}
+        supabase.removeChannel(outChannelRef.current);
+        outChannelRef.current = null;
       }
       return undefined;
     }
 
-    const ch = supabase.channel(`wutai_live_${roomCode}`, {
+    setIdleNotice(false);
+    // Dual-track separation: ONLY the teacher subscribes to _in so student
+    // votes/buzzes never fan out across all student phones (cuts >93% msgs).
+    const inCh = supabase.channel(`wutai_live_${roomCode}_in`, {
       config: { broadcast: { self: false } },
     });
-    channelRef.current = ch;
+    const outCh = supabase.channel(`wutai_live_${roomCode}_out`, {
+      config: { broadcast: { self: false } },
+    });
+    inChannelRef.current = inCh;
+    outChannelRef.current = outCh;
+    resetIdleTimer();
 
-    ch.on('broadcast', { event: 'student_join' }, ({ payload }) => {
+    inCh.on('broadcast', { event: 'student_join' }, ({ payload }) => {
       const seatCode = normalizeSeatCode(payload?.seatCode);
       if (!payload?.id || !seatCode) return;
+      resetIdleTimer();
       setConnectedStudents((prev) => {
         const exists = prev.some((s) => s.seatCode === seatCode);
         const next = exists
@@ -166,15 +211,17 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
       broadcastState();
     });
 
-    ch.on('broadcast', { event: 'student_vote' }, ({ payload }) => {
+    inCh.on('broadcast', { event: 'student_vote' }, ({ payload }) => {
       const seatCode = normalizeSeatCode(payload?.seatCode);
       if (!payload?.option || !seatCode) return;
+      resetIdleTimer();
       setPollVotes((prev) => ({ ...prev, [seatCode]: payload.option }));
     });
 
-    ch.on('broadcast', { event: 'student_buzz' }, ({ payload }) => {
+    inCh.on('broadcast', { event: 'student_buzz' }, ({ payload }) => {
       const seatCode = normalizeSeatCode(payload?.seatCode);
       if (!payload?.id || !seatCode) return;
+      resetIdleTimer();
 
       if (latestStateRef.current.buzzerOpen && !latestStateRef.current.buzzerWinner) {
         const winnerObj = { id: payload.id, seatCode, at: Date.now() };
@@ -199,17 +246,24 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
       );
     });
 
-    ch.subscribe((status) => {
+    outCh.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         broadcastState();
       }
     });
+    inCh.subscribe();
 
     return () => {
-      supabase.removeChannel(ch);
-      if (channelRef.current === ch) channelRef.current = null;
+      if (idleTimerRef.current) {
+        clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      supabase.removeChannel(inCh);
+      supabase.removeChannel(outCh);
+      if (inChannelRef.current === inCh) inChannelRef.current = null;
+      if (outChannelRef.current === outCh) outChannelRef.current = null;
     };
-  }, [isRoomActive, roomCode, broadcastState]);
+  }, [isRoomActive, roomCode, broadcastState, resetIdleTimer]);
 
   useEffect(() => {
     return () => {
@@ -325,6 +379,14 @@ export function LiveClassroomPanel({ lang = 'zh', drawOnly = false }) {
             {isRoomActive ? (isZh ? '連線中 (關閉)' : 'Live (Stop)') : isZh ? '開啟連線室' : 'Start Room'}
           </button>
         </div>
+
+        {idleNotice && (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+            {isZh
+              ? '互動室已閒置超過 45 分鐘，系統已自動關閉連線以節省資源。需要時請重新點選「開啟互動」。'
+              : 'Session closed automatically after 45 minutes of inactivity. Re-open whenever you need it.'}
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-bold text-slate-500 dark:text-slate-400">
