@@ -1,9 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, Maximize, Minimize } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, Gamepad2, Maximize, Minimize } from 'lucide-react';
 import { AnimalPlaceSlotMachine } from './AnimalPlaceSlotMachine';
 import { UnitSpinnerTool } from './UnitSpinnerTool';
 import { PhonicsJumpGame } from './PhonicsJumpGame';
 import { SayTheWordOnBeatGame } from './SayTheWordOnBeatGame';
+
+const ClawPreview = import.meta.env.MODE === 'claw-preview'
+  ? lazy(() => import('./claw/ClawActivity')) : null;
 
 const ACTIVITIES = [
   {
@@ -59,6 +62,20 @@ const ACTIVITIES = [
       <SayTheWordOnBeatGame embedded selectedBook={selectedBook} selectedUnit={selectedUnit} unitVocab={unitVocab} lang={lang} />
     ),
   },
+  ...(ClawPreview ? [{
+    id: 'claw',
+    icon: Gamepad2,
+    zh: '雙爪夾娃娃機',
+    en: 'Double Claw',
+    detailZh: '單字、句型與雙爪搶球',
+    detailEn: 'Two teams race to grab the answer',
+    projectByDefault: true,
+    color: 'from-amber-50 to-rose-50 border-amber-200 hover:border-rose-400 dark:from-indigo-950 dark:to-slate-900 dark:border-violet-700',
+    artworkColor: 'from-rose-100 to-sky-100 dark:from-indigo-900 dark:to-slate-900',
+    render: ({ selectedBook, selectedUnit, unitVocab, unitSentences }) => (
+      <Suspense fallback={null}><ClawPreview embedded sentences={unitSentences} selectedBook={selectedBook} selectedUnit={selectedUnit} words={unitVocab} /></Suspense>
+    ),
+  }] : []),
 ];
 
 export function TeachingToolsStudio({
@@ -154,7 +171,8 @@ export function TeachingToolsStudio({
       className={`group grid min-w-0 grid-cols-[5.5rem_1fr] overflow-hidden rounded-2xl border bg-gradient-to-br text-left shadow-sm shadow-slate-900/5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 lg:grid-cols-1 ${activity.color}`}
     >
       <span className={`grid min-h-24 place-items-center border-r border-slate-900/5 bg-gradient-to-br p-3 dark:border-white/5 lg:min-h-36 lg:border-b lg:border-r-0 ${activity.artworkColor}`}>
-        <img src={activity.artwork} alt="" className="size-16 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert lg:size-24" />
+        {activity.icon ? <activity.icon aria-hidden="true" className="size-12 text-indigo-800 dark:text-indigo-200 lg:size-16" />
+          : <img src={activity.artwork} alt="" className="size-16 object-contain mix-blend-multiply dark:mix-blend-screen dark:invert lg:size-24" />}
       </span>
       <span className="flex min-w-0 items-center gap-2 px-3 py-3 sm:px-4 lg:min-h-24 lg:px-5">
         <span className="min-w-0 flex-1">

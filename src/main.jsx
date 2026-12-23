@@ -6,7 +6,7 @@ import { I18nProvider } from './context/I18nContext';
 import { StudentProvider } from './context/StudentContext';
 import './index.css';
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD && import.meta.env.MODE !== 'claw-preview') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });

@@ -1,5 +1,5 @@
 /* global __APP_BUILD_VERSION__ */
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { Header } from './components/Header';
 import { Lobby } from './components/Lobby';
 import { TeacherHub } from './components/TeacherHub';
@@ -55,6 +55,9 @@ import { DAILY_ADVENTURE_TASK_COUNT, getLocalDateKey } from './utils/dailyAdvent
 import { isSuperuserSession } from './services/teacherAuthService';
 import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
+
+const ClawPreview = import.meta.env.MODE === 'claw-preview'
+  ? lazy(() => import('./features/teaching/claw/ClawActivity')) : null;
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -142,6 +145,7 @@ export function App() {
 
       if (!target || target === 'home' || target === 'portal') return 'portal';
       if (target === 'vocab' || target === 'lobby') return 'lobby';
+      if (ClawPreview && target === 'claw') return 'claw';
 
       const VALID_VIEWS = [
         'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'say-on-beat', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
@@ -301,6 +305,15 @@ export function App() {
   };
 
   useEffect(() => {
+    // Players and the read-only projector use the room's snapshot, not a second
+    // download of the entire word bank on every classroom device.
+    if (ClawPreview) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'claw' && params.has('room') && (params.has('clawJoin') || params.has('screen'))) {
+        setIsLoading(false);
+        return;
+      }
+    }
     loadWords();
 
     try {
@@ -719,6 +732,10 @@ export function App() {
       // ignore storage error
     }
   }, [isStudentLoading, currentView, isLoggedIn, isModalOpen, dailyAdventureState, currentStudent?.student_id]);
+
+  if (ClawPreview && currentView === 'claw') {
+    return <ErrorBoundary><Suspense fallback={null}><ClawPreview words={words} onBack={() => handleNavigate('teaching')} /></Suspense></ErrorBoundary>;
+  }
 
   // 當處於單字學習遊戲或大廳且單字尚未同步完成時顯示輕量載入動畫
   if (isLoading && words.length === 0 && currentView !== 'portal' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'say-on-beat' && currentView !== 'live' && currentView !== 'textbook' && currentView !== 'langlab' && currentView !== 'town' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'workshop') {
