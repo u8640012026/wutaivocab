@@ -1,8 +1,18 @@
 import homelyUrl from './audio/homely-arcade.mp3?url';
+import toyBoxUrl from './audio/toy-box.mp3?url';
 import frenzyUrl from './audio/frenzy-30.mp3?url';
 
+const NORMAL_TRACKS = [
+  { url: toyBoxUrl, weight: 0.7 },
+  { url: homelyUrl, weight: 0.3 },
+];
+
+function pickNormalTrackUrl() {
+  return Math.random() < NORMAL_TRACKS[0].weight ? NORMAL_TRACKS[0].url : NORMAL_TRACKS[1].url;
+}
+
 const MUSIC = {
-  normal: { url: homelyUrl, from: 0, loop: true },
+  normal: { url: toyBoxUrl, from: 0, loop: true },
   frenzy: { url: frenzyUrl, from: 0, loop: true, loopEnd: 20 },
   finale: { url: frenzyUrl, from: 20, loop: false },
 };
@@ -16,6 +26,7 @@ export function createClawAudio() {
   let pending;
   let enabled = false;
   let musicVolume = 0;
+  let normalUrl = pickNormalTrackUrl();
   const decoded = new Map();
   const motors = new Map();
 
@@ -217,6 +228,7 @@ export function createClawAudio() {
       return;
     }
     const track = MUSIC[name];
+    const trackUrl = name === 'normal' ? normalUrl : track.url;
     const offset = name === 'finale' ? Math.max(0, (10000 - remaining) / 1000) : 0;
     if (cue?.name === name && (name !== 'finale' || Math.abs(cue.offset + now - cue.at - offset) < 0.29)) return;
     if (pending?.name === name) {
@@ -225,7 +237,7 @@ export function createClawAudio() {
     }
     const request = { name, offset };
     pending = request;
-    load(track.url).then(buffer => {
+    load(trackUrl).then(buffer => {
       if (pending !== request || !enabled) return;
       pending = null;
       if (!buffer || (name === 'finale' && request.offset >= 9.98)) return;
@@ -259,6 +271,7 @@ export function createClawAudio() {
   }
 
   return { resume, play, music, motor, disable, close, preload() {
-    if (context) for (const url of [homelyUrl, frenzyUrl]) void load(url);
+    normalUrl = pickNormalTrackUrl();
+    if (context) for (const url of [normalUrl, frenzyUrl]) void load(url);
   } };
 }
