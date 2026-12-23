@@ -234,15 +234,28 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   return <section ref={stage} className={`claw-stage ${state?'cr-display':''} ${fullscreen ? 'claw-stage-expanded' : ''}`} aria-label={t('title')}>
     <div className="cr-glass" data-frenzy-finale={Boolean(state?.frenzy && phase === 'play' && countdown <= 10 && !state.paused)}>
     <ClawScene snapshot={scene} dark={dark} unavailable={t('webgl')} />
-    {(showQr || (qrPopupOpen && canLateJoin)) && <div className={`claw-qr-row ${inviteEntries.length === 1 ? 'single' : ''}`}>
-      {inviteEntries.map(([team, token]) => <QrCard title={team === 'random' ? t('join') : t(team)} t={t} team={team} key={token}
-        url={`${origin}/?${new URLSearchParams({ view: 'claw', room: state.code, clawJoin: token })}`} />)}
-      {qrPopupOpen && canLateJoin && (
-        <button type="button" className="cr-qr-close" onClick={() => setQrPopupOpen(false)}>
-          {english ? 'Close QR' : '收起 QR'}
-        </button>
-      )}
-    </div>}
+    {(showQr || (qrPopupOpen && canLateJoin)) && (
+      <div className={`claw-qr-row ${showQr && inviteEntries.length === 1 ? 'single' : ''} ${qrPopupOpen && canLateJoin ? 'cr-qr-sides' : ''}`}>
+        {(qrPopupOpen && canLateJoin && inviteEntries.length === 1
+          ? [inviteEntries[0], inviteEntries[0]]
+          : inviteEntries
+        ).map(([team, token], idx) => (
+          <div key={`${token}-${idx}`} className={qrPopupOpen && canLateJoin ? 'cr-qr-side-item' : undefined} onClick={qrPopupOpen && canLateJoin ? () => setQrPopupOpen(false) : undefined}>
+            <QrCard
+              title={team === 'random' ? t('join') : t(team)}
+              t={t}
+              team={team}
+              url={`${origin}/?${new URLSearchParams({ view: 'claw', room: state.code, clawJoin: token })}`}
+            />
+          </div>
+        ))}
+        {qrPopupOpen && canLateJoin && (
+          <button type="button" className="cr-qr-close" onClick={() => setQrPopupOpen(false)}>
+            {english ? 'Close QR' : '收起 QR'}
+          </button>
+        )}
+      </div>
+    )}
     {state?.frenzy && phase==='reading' && <div className="claw-prompt"><h2>{t('frenzy')}</h2><strong className="claw-clock heartbeat">{countdown}</strong></div>}
     {state?.question && <div className="claw-prompt">
       <h2><TextWithDirection active={state.question.direction} text={english ? state.question.en : state.question.zh} /></h2>

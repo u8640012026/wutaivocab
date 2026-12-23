@@ -61,6 +61,17 @@
 .cr-qr-close {
   position:absolute; top:10px; right:10px; padding:.45rem .85rem; border-radius:12px;
   border:1px solid #f8c788; background:#1f1e3c; color:#ffe6ba; font-weight:800; cursor:pointer; z-index:9;
+  pointer-events:auto;
+}
+.cr-display .claw-qr-row.cr-qr-sides {
+  inset:12% 2% 10%;
+  justify-content:space-between;
+  align-items:center;
+  pointer-events:none;
+}
+.cr-qr-side-item { pointer-events:auto; cursor:pointer; }
+.cr-display .claw-qr-row.cr-qr-sides .claw-qr {
+  width:min(22vw, 36vh, 300px);
 }
 .cr-warning {position:absolute;left:50%;top:1%;transform:translateX(-50%);z-index:10;padding:12px;background:#fff0c9;color:#481727;border-radius:14px;}
 .cr-remote {display:grid;place-items:center;min-height:100dvh;padding:clamp(0px,2vw,26px);background:var(--page)}
