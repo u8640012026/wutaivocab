@@ -128,6 +128,15 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-27 《霧臺足球世界盃》勝利頒獎音樂定案 ＋「足球小王子」導覽確認 ＋ 手機大廳重排版（`public/games/soccer/`）**：
+  - 下載並以 FFmpeg 自 **`8.0s`（第 9 秒）** 起剪接 Otomusu *Victory Parade Fanfare*（`凱旋パレードのファンファーレ`）為 [`bgm-victory.mp3`](public/games/soccer/assets/bgm-victory.mp3)（`150.07s`、160 kbps、-16 LUFS、2.86 MB，0.15s 淡入／0.5s 淡出）；接上世界盃奪冠（`showChampionAward`）與 1P 進攻大成功（`g >= 2`）。
+  - 新手導覽主角定名「**足球小王子**」，採 `soccerboy.webp` 沿中心左右 `±15°` 講話擺動上線（待機 `±6°`）；開閉口影格待後續有空再補（無眨眼需求）。
+  - 修復原 CSS `@media (max-width:600px) and (max-height:760px)` 漏關大括號問題，並重排手機直向／橫向大廳改採 `justify-content: center` 平衡置中、模式卡全寬舒展、操作按鈕重整為「`開始` 滿寬主鈕＋`新手導覽`／`回大廳` 雙鈕並列」。
+
+- **2026-12-26 《霧臺足球世界盃》新增「足球小王子」新手導覽（`public/games/soccer/assets/soccerboy.webp` / `public/games/soccer/index.html`）**：
+  - 由 `muse/socderboy.jpg` 去背（移除洋紅底與右下浮水印、feather despill）產出透明 `256×256` [`soccerboy.webp`](public/games/soccer/assets/soccerboy.webp)（16.8 KB）。
+  - 比照射箭「小波」導覽實作 **6 步互動新手導覽**（大廳歡迎 → 選模式 → 整備室題目範圍 → 無倒數練習答題 → `SHOT`/`ADVANCE` 決策 → 點球門射門 → 教學完成）；頭像支援沿中心左右 `±15°` 講話擺動動畫（待機輕晃 `±6°`）、首次自動顯示（`localStorage: wutai-soccer:tutorial-seen:v1`）、大廳 **`新手導覽`** 重播鈕、隨時跳過與語音朗讀 (`zh-TW`)；教學場完全隔離，**絕不送出 `WUTAI_GAME_COMPLETE` 或影響排行榜**，直接按「開始」會自動關閉導覽進正式賽。
+
 - **2026-12-26 熱門活動 Top 5 連線模式雙計（`BattleGame.jsx`）**：
   - 新增 `countHumanPlayersFromRoster` 與 `recordBattleDualStats(rawMode, humanCount)`：所有連線模式（`meteor`／`memory` 房主與收包全員、`archery-pvp`／`archery-coop`、`word-arena` 非作廢場）完賽時，**每位順利完賽玩家**各自累加對應玩法原權重（`meteor +1`、`memory +3`、`archery-ranking +1`、`word-arena +1`）；並依開局鎖定名單檢查 **`humanCount >= 2`** 才額外累加 **`'battle'`（`+3`）**（排除連線館內 1P 遊戲與 1 真人＋2 AI 之 `archery-coop`）。維持同裝置 10 分鐘冷卻防刷，僅影響熱門活動統計、不動戰績排行榜。
 

@@ -41,6 +41,44 @@ summary{cursor:pointer;font-weight:700}
 .lobbyActions{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
 #lobbyHomeBtn{font-size:16px;font-weight:700;padding:13px 22px;background:rgba(255,255,255,.16);color:#fff;border:2px solid rgba(255,255,255,.45)}
 #lobbyHomeBtn:hover{background:rgba(255,255,255,.26)}
+#tutorialBtn{font-size:16px;font-weight:800;padding:13px 22px;background:#e7f3f0;color:#0e4a46;border:2px solid #14635e;box-shadow:0 6px 14px rgba(0,0,0,.28)}
+#tutorialBtn:hover{background:#d4ebe5}
+/* 新手導覽（小足帶逛，比照反曲弓射箭賽風格） */
+#tutorialLayer{position:fixed;inset:0;z-index:90;display:none;pointer-events:none;overflow:hidden}
+#tutorialLayer.show{display:block}
+#tutorialHighlight{position:absolute;z-index:1;border:4px solid #ffd97a;border-radius:18px;box-shadow:0 0 0 3px rgba(176,48,36,.9),0 0 28px rgba(255,217,122,.95);transition:left .34s ease,top .34s ease,width .34s ease,height .34s ease;pointer-events:none}
+#tutorialLayer.dim #tutorialHighlight{box-shadow:0 0 0 9999px rgba(8,24,16,.42),0 0 0 3px rgba(176,48,36,.9),0 0 28px rgba(255,217,122,.95)}
+#tutorialArrow{position:absolute;z-index:3;width:46px;height:46px;margin:-23px;display:grid;place-items:center;color:#ffd97a;font-size:40px;font-weight:900;text-shadow:0 2px 0 #8c2418,0 5px 14px rgba(0,0,0,.55);transition:left .34s ease,top .34s ease,transform .34s ease;animation:tutorialArrowBob .72s ease-in-out infinite alternate;pointer-events:none}
+@keyframes tutorialArrowBob{from{translate:0 -3px}to{translate:0 4px}}
+#tutorialCard{position:absolute;z-index:4;left:14px;bottom:14px;width:min(420px,calc(100vw - 28px));pointer-events:auto;display:flex;align-items:center;gap:12px;padding:11px 13px;border:3px solid #1c2a22;border-radius:22px;background:rgba(255,254,248,.97);color:#1c2a22;box-shadow:0 18px 44px rgba(8,20,14,.5)}
+#tutorialCard.pos-top{bottom:auto;top:56px}
+#tutorialCard.pos-top-right{bottom:auto;top:56px;left:auto;right:14px}
+#tutorialCard.pos-bottom-left{top:auto;bottom:18px;left:14px}
+#tutorialHead{width:76px;height:76px;flex:0 0 auto;border-radius:50%;overflow:hidden;border:3px solid #14635e;background:radial-gradient(circle at 50% 35%,#e7f7ef,#b9e0d2);box-shadow:0 6px 16px rgba(10,25,18,.32)}
+#tutorialHead img{width:100%;height:100%;object-fit:contain;transform-origin:50% 50%;display:block;animation:tutorialHeadTilt 1.5s ease-in-out infinite}
+#tutorialLayer.talking #tutorialHead img{animation:tutorialHeadTalk .55s ease-in-out infinite}
+@keyframes tutorialHeadTilt{0%,100%{transform:scale(1.04) rotate(-6deg)}50%{transform:scale(1.04) rotate(6deg)}}
+@keyframes tutorialHeadTalk{0%,100%{transform:scale(1.06) rotate(-15deg)}50%{transform:scale(1.06) rotate(15deg)}}
+.tutorial-main{flex:1;min-width:0}
+#tutorialName{color:#14635e;font-size:13px;font-weight:900;letter-spacing:.08em}
+#tutorialKeyword{color:#1c2a22;font-size:clamp(19px,3vw,24px);font-weight:900;line-height:1.18;margin-top:1px}
+#tutorialText{color:#33463b;font-size:13.5px;line-height:1.4;margin-top:4px}
+#tutorialDots{display:flex;gap:5px;margin-top:7px}
+#tutorialDots span{width:9px;height:9px;border-radius:50%;background:#c8d6cc;border:1.5px solid #8aa494}
+#tutorialDots span.on{background:#d64533;border-color:#8c2418}
+.tutorial-btns{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+#tutorialNextBtn{border:0;border-radius:12px;padding:9px 13px;min-width:86px;background:linear-gradient(180deg,#1e7d46,#145c32);color:#fff;font-size:14px;font-weight:900;box-shadow:0 5px 14px rgba(20,92,50,.32)}
+#tutorialSkipBtn{border:2px solid #9db8a8;border-radius:12px;padding:6px 11px;background:#fff;color:#43554a;font-size:13px;font-weight:800}
+@media (max-width:640px){
+ #tutorialCard{left:8px;right:8px;width:auto;bottom:10px;padding:9px 10px;gap:9px;border-radius:18px}
+ #tutorialCard.pos-top,#tutorialCard.pos-top-right{top:48px;bottom:auto;left:8px;right:8px}
+ #tutorialHead{width:56px;height:56px}
+ #tutorialText{font-size:12.5px}
+ #tutorialNextBtn{min-width:70px;padding:8px 9px;font-size:13px}
+ #tutorialSkipBtn{padding:5px 8px;font-size:12px}
+ #tutorialBtn,#lobbyHomeBtn{font-size:14px;padding:10px 16px}
+}
+@media (prefers-reduced-motion:reduce){#tutorialArrow,#tutorialHead img,#tutorialLayer.talking #tutorialHead img{animation:none}#tutorialHighlight,#tutorialArrow{transition:none}}
 #lobbyTilt{font-size:14px;white-space:normal;overflow-wrap:anywhere;max-width:94vw;text-align:center;line-height:1.4;color:#cfe8d4;background:rgba(8,35,20,.7);border-radius:999px;padding:6px 16px}
 #lobbyTilt b{color:#ffd94d}
 /* 籤表 / 設定 */
@@ -534,25 +572,27 @@ body.night #defense{background:url(assets/defense_bg_night.webp) center top/cove
 
 @media (max-width:600px){.fiCard{padding:12px 10px 76px;left:auto;right:0;top:0;width:55%;max-width:55%;height:100%;border-radius:0;display:flex;flex-direction:column;justify-content:center}.fiCard.oppCard{left:auto;right:0;top:0;width:55%;max-width:55%}.fiCardHead{gap:7px}.fiCardName{font-size:clamp(19px,6vw,23px);line-height:1.08}.fiCardEn{font-size:clamp(10px,3vw,12px);letter-spacing:.04em;line-height:1.15}.fiCardInfo{font-size:14.5px;line-height:1.32;margin-top:5px}.fiCard .flag{width:min(48px,12vw)}.fiCheer{left:0;right:55%;bottom:9%;font-size:14px;letter-spacing:.1em;padding:0 8px}#finalIntro.tilt .fiCheer,#finalIntro.opptilt .fiCheer{opacity:0}.fiCardInfo .fiMatch{font-size:min(.9em,3.6vw);column-gap:.18em}}
 @media (max-height:560px){#player{height:48%}#qcard{padding:10px 12px}.opt{padding:9px 6px}h1{font-size:30px}.mode{height:84px;padding:10px 12px}.mode b{font-size:20px}.mode span{display:block;font-size:13px;margin-top:4px}.slot{min-height:40px;padding:6px 10px}}
-@media (max-width:600px){ /* 手機大廳：內容超高時靠上捲動，標題不被置中裁切；子項不收縮不覆蓋 */
- #lobby .wrap{justify-content:flex-start;gap:7px;padding:10px 12px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
- h1{font-size:27px}.weave{height:7px}.modes{gap:7px}
- .mode{width:min(330px,90vw);height:70px;padding:8px 12px}
- .row{width:100%;flex-wrap:nowrap}
- .row>span:first-child{flex:none}
- #gradeRow{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
- #bookRow{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
- #gradeRow .chip{width:auto;height:56px;padding:6px 2px}
- #bookRow .chip{width:auto;height:40px}
- .mode b{font-size:19px}.mode span{display:block;font-size:13px;margin-top:4px}
- details{padding:7px 14px}#nick{min-height:21px}
- #startBtn{font-size:21px;padding:11px 46px}}
-@media (max-width:600px) and (max-height:760px){ /* 矮手機直向：壓間距保一頁，副標與暱稱不裁不疊；避開手機底欄 */
- #lobby .wrap{gap:3px;padding-top:6px}
- #lobby h1{font-size:22px}
- .mode{height:50px;padding:5px 12px}.mode b{font-size:17px}.mode span{font-size:12px;margin-top:1px}
- #gradeRow .chip{height:46px}#bookRow .chip{height:32px}
- details{padding:3px 14px}#startBtn{padding:6px 44px;font-size:20px}@media (max-aspect-ratio:1/1){ /* 手機直向：上動作下題目 */
+@media (max-width:600px){ /* 手機直向大廳：垂直置中舒展、主按鈕置頂滿寬＋次要雙鈕並列 */
+ #lobby .wrap{justify-content:center;gap:14px;padding:20px 16px calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+ h1{font-size:clamp(29px,8vw,36px)}.weave{height:7px;width:min(320px,82vw)}
+ .modes{width:min(344px,92vw);display:flex;flex-direction:column;gap:11px;align-items:stretch}
+ .mode{width:100%;height:auto;min-height:76px;padding:13px 16px;border-radius:16px}
+ .mode b{font-size:20px}.mode span{display:block;font-size:13.5px;margin-top:4px}
+ #scopePill{width:min(344px,92vw);font-size:13.5px;padding:7px 14px}
+ details{width:min(344px,92vw);padding:9px 14px;font-size:14px}#nick{min-height:20px;font-size:14px}
+ #lobbyTilt{font-size:12.5px;padding:5px 14px;max-width:92vw}
+ .lobbyActions{width:min(344px,92vw);display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+ #startBtn{grid-column:1/-1;width:100%;font-size:20px;padding:14px 20px;border-radius:16px}
+ #tutorialBtn,#lobbyHomeBtn{width:100%;font-size:15px;padding:11px 10px;border-radius:14px;white-space:nowrap}
+}
+@media (max-width:600px) and (max-height:740px){ /* 矮手機直向：維持平衡置中不擠頂端 */
+ #lobby .wrap{gap:10px;padding-top:14px;padding-bottom:calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+ #lobby h1{font-size:26px}
+ .mode{min-height:64px;padding:10px 14px}.mode b{font-size:18px}.mode span{font-size:12.5px;margin-top:2px}
+ details{padding:7px 13px;font-size:13px}
+ #startBtn{padding:12px 18px;font-size:19px}
+}
+@media (max-aspect-ratio:1/1){ /* 手機直向：上動作下題目 */
  #play{grid-template-columns:1fr;grid-template-rows:minmax(0,1.05fr) minmax(0,1fr)}
  #qpanel{padding:8px;gap:8px}
  #vsPanels{flex-direction:row}
@@ -564,19 +604,17 @@ body.night #defense{background:url(assets/defense_bg_night.webp) center top/cove
  #count{width:76px;height:76px;font-size:40px}#gkCount{width:64px;height:64px;font-size:36px}
  #passDir{gap:8px;width:96%;justify-content:center}#passDir button{font-size:16px;padding:10px 14px}
  #hud{gap:5px}.fiName{font-size:20px}.fiNameEn{letter-spacing:.1em}}
-@media (max-height:500px){ /* 手機橫向緊湊：模式卡與年級副標完整，總高壓進一頁，超高捲動不覆蓋 */
- #lobby .wrap{gap:5px;padding:7px 12px;justify-content:flex-start}
- #lobby h1{font-size:22px}.weave{height:6px}.modes{gap:10px;flex-wrap:nowrap}
- .mode{width:min(212px,30vw);height:64px;padding:7px 10px}
- .mode b{font-size:18px}.mode span{display:block;font-size:13px;margin-top:3px}
- .row{width:min(760px,98vw);flex-wrap:nowrap}
- .row>span:first-child{flex:none}
- #gradeRow{flex:1;display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
- #bookRow{flex:1;display:grid;grid-template-columns:repeat(8,1fr);gap:7px}
- #gradeRow .chip{width:auto;height:52px;padding:5px 2px}
- #bookRow .chip{width:auto;height:36px}
- details{padding:4px 14px;font-size:14px}#nick{min-height:20px;font-size:14px}
- #lobbyTilt{font-size:13px;padding:3px 14px}#startBtn{font-size:20px;padding:8px 44px}
+@media (max-height:520px){ /* 手機橫向：兩張模式卡與按鈕列均衡置中 */
+ #lobby .wrap{gap:10px;padding:12px 16px;justify-content:center}
+ #lobby h1{font-size:24px}.weave{height:6px;width:min(380px,70vw)}.modes{gap:12px;flex-wrap:nowrap}
+ .mode{width:min(250px,42vw);height:72px;padding:9px 12px}
+ .mode b{font-size:18px}.mode span{display:block;font-size:12.5px;margin-top:3px}
+ #scopePill{font-size:13px;padding:5px 14px}
+ details{padding:6px 14px;font-size:13px}#nick{min-height:18px;font-size:13.5px}
+ #lobbyTilt{font-size:12px;padding:4px 14px}
+ .lobbyActions{display:flex;flex-wrap:nowrap;gap:10px;width:auto}
+ #startBtn{font-size:18px;padding:10px 30px}
+ #tutorialBtn,#lobbyHomeBtn{font-size:14px;padding:10px 18px}
  #play{grid-template-columns:minmax(0,1.6fr) minmax(260px,.9fr)}
  #qpanel{padding:7px;gap:7px}
  #qcard{padding:9px 11px}#qprompt{font-size:18px}#qhint{margin-bottom:6px}
@@ -600,6 +638,7 @@ body.night #defense{background:url(assets/defense_bg_night.webp) center top/cove
  <div id="lobbyTilt"></div>
  <div class="lobbyActions">
   <button id="startBtn">▶ 開始 1P 進攻</button>
+  <button id="tutorialBtn" type="button">新手導覽</button>
   <button id="lobbyHomeBtn" type="button">🏠 回大廳</button>
  </div>
 </div></section>
@@ -737,6 +776,24 @@ body.night #defense{background:url(assets/defense_bg_night.webp) center top/cove
  <button class="ghostBtn" id="homeBtn">回大廳</button>
 </div></section>
 </div>
+<div id="tutorialLayer" aria-live="polite">
+ <div id="tutorialHighlight" aria-hidden="true"></div>
+ <div id="tutorialArrow" aria-hidden="true">➜</div>
+ <section id="tutorialCard" aria-label="新手導覽">
+  <div id="tutorialHead"><img id="tutorialHeadImg" src="assets/soccerboy.webp" alt="足球小王子"></div>
+  <div class="tutorial-main">
+   <div id="tutorialName">足球小王子</div>
+   <div id="tutorialKeyword">歡迎！</div>
+   <div id="tutorialText"></div>
+   <div id="tutorialDots" aria-hidden="true"></div>
+  </div>
+  <div class="tutorial-btns">
+   <button id="tutorialNextBtn" type="button">下一步</button>
+   <button id="tutorialSkipBtn" type="button">跳過</button>
+  </div>
+ </section>
+</div>
+
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -798,8 +855,8 @@ function flagSVG(c){ const v='viewBox="0 0 60 40" preserveAspectRatio="none"';
   default:return H("#888","#fff","#888"); } }
 const flagHTML=c=>`<span class="flag">${flagSVG(c)}</span>`;
 /* ---------- 音效自合成 / BGM（四首定案見 BGM-LINKS.md，檔案放 assets/） ---------- */
-const BGM={lobby:"assets/bgm-lobby.mp3",attack:"assets/bgm-attack.mp3",cpu:"assets/bgm-cpu.mp3",final:"assets/bgm-final.mp3",finalCpu:"assets/bgm-final-cpu.mp3"};
-const BGM_VOL={lobby:.30,attack:.26,cpu:.26,final:.28,finalCpu:.28};
+const BGM={lobby:"assets/bgm-lobby.mp3",attack:"assets/bgm-attack.mp3",cpu:"assets/bgm-cpu.mp3",final:"assets/bgm-final.mp3",finalCpu:"assets/bgm-final-cpu.mp3",victory:"assets/bgm-victory.mp3"};
+const BGM_VOL={lobby:.30,attack:.26,cpu:.26,final:.28,finalCpu:.28,victory:.30};
 let bgmAudio=null,bgmKey=null,desiredBgmKey=null,muted=false,duckTimer=null,audioUnlocked=false,bgmPlayPending=false;
 function ensureBGM(restart){ const key=desiredBgmKey; if(!key||!BGM[key]||muted)return;
   if(!bgmAudio){bgmAudio=new Audio();bgmAudio.loop=true;bgmAudio.preload="auto";}
@@ -1195,7 +1252,7 @@ function selectBook(i){ if(i<1||i>8)return;book=i;
   if($("bookRow"))$("bookRow").querySelectorAll(".chip").forEach(b=>b.classList.toggle("sel",+b.dataset.book===i)); }
 $("muteBtn").onclick=()=>{ muted=!muted;$("muteBtn").textContent=muted?"🔇 靜音":"🔊 音效";
   if(muted&&bgmAudio)bgmAudio.pause(); else unlockAudio(); };
-function goLobby(){ stopLoops();phase="lobby";show("lobby");playBGM("lobby");Bridge.send("WUTAI_EXIT_GAME"); }
+function goLobby(){ stopLoops();if(Tutorial.active)endTutorial(false,false);phase="lobby";show("lobby");playBGM("lobby");Bridge.send("WUTAI_EXIT_GAME"); }
 $("exitBtn").onclick=goLobby; $("homeBtn").onclick=goLobby;
 $("bracketHome").onclick=goLobby; $("setupHome").onclick=goLobby;
 if($("lobbyHomeBtn"))$("lobbyHomeBtn").onclick=goLobby;
@@ -1234,6 +1291,8 @@ async function startAttackWave(){
 function next1pQuestion(after){ stopLoops();
   $("shot").classList.remove("on");$("frost").classList.remove("on");
   restoreAttackUI();
+  if(Tutorial.active&&Tutorial.practice&&after==="shot"){ return tutorialOnShotDone(); }
+  if(Tutorial.active&&Tutorial.practice&&after==="wrong"){ return askQuestion(); }
   if(after==="shot")match.wavesDone[0]++;
   if(total>=P1_QUESTIONS||match.wavesDone[0]>=WAVES)return finishMatch();
   let waveChanged=false;
@@ -1267,6 +1326,12 @@ function askQuestion(){ phase="question";curQ=Bridge.nextQuestion();total++;matc
   frameId=setInterval(()=>{ f=(f+1)%6;$("player").src=pf[f];$("defender").src=df[f]; },150);
   qDeadline=Date.now()+QTIME;
   clearInterval(timerId);
+  if(Tutorial.active&&Tutorial.practice){
+    $("timerFill").style.width="100%";
+    tutorialOnQuestion();
+    hud();
+    return;
+  }
   timerId=setInterval(()=>{ const left=qDeadline-Date.now(),p=clamp(left/QTIME,0,1);
     $("timerFill").style.width=(p*100)+"%";
     const d=$("defender"),grow=1-p;
@@ -1396,6 +1461,7 @@ function showChoice(){ phase="choice";$("frost").classList.add("on");
   /* 1P 第 9 題答對只剩 SHOT：推進沒有下一題了 */
   const lastQ=mode==="1p"&&total>=P1_QUESTIONS;
   $("passBtn").style.display=(match.stage>=3||lastQ)?"none":"";
+  if(Tutorial.active&&Tutorial.practice)tutorialOnChoice();
   $("passSub").textContent="下一題";
   $("shotSub").textContent=match.stage>=3?"+50":
     (match.stage===1?"遠射 +50":"拚破門 +50");
@@ -1417,7 +1483,8 @@ function doShot(){ if(phase!=="choice")return;
   phase="shot";$("shot").classList.add("on");
   $("qcard").style.display="none";panelMsg("⚽ 射門");
   resetShotScene(match.stage);drawCross();
-  $("shotHint").style.display="none"; }
+  $("shotHint").style.display="none";
+  if(Tutorial.active&&Tutorial.practice)tutorialOnShot(); }
 function drawCross(){ const c=$("cross");if(phase!=="shot"){c.style.display="none";return;}
   layoutShotScene();const r=$("shotScene").getBoundingClientRect();
   c.style.display="block";c.style.left=(crossPos.x*r.width)+"px";c.style.top=(crossPos.y*r.height)+"px"; }
@@ -1973,9 +2040,12 @@ function playerPkKick(){ return new Promise(resolve=>{
   $("shot").addEventListener("pointerdown",handler);
   if(FAST)setTimeout(()=>{if(phase==="shot")
     handler({clientX:innerWidth*(0.25+rng()*0.5),clientY:innerHeight*0.42});},1000); }); }
-function showResult(winner){ phase="result";SFX.whistle();playBGM("lobby");
+function showResult(winner){
+  if(Tutorial.active&&Tutorial.practice){ return tutorialOnShotDone(); }
+  phase="result";SFX.whistle();playBGM("lobby");
   const dur=Math.round((Date.now()-startAt)/1000);
   if(mode==="1p"){ const g=match.goals[0];
+    if(g>=2)playBGM("victory",true);
     $("rTitle").textContent=g>=2?"🏆 進攻大成功！":g===1?"⚽ 破門得分！":"比賽結束，再接再厲！";
     $("rBody").innerHTML="三次進攻破門 第一次 <b>"+match.waveGoals[0]+"</b>・第二次 <b>"+
       match.waveGoals[1]+"</b>・第三次 <b>"+match.waveGoals[2]+"</b><br>破門共 <b>"+g+
@@ -2229,7 +2299,7 @@ async function startCupMatch(){ const opp=taiwanOpponent();
   hud();setTimeout(startWave,1000*DELAY); }
 /* 賽後頒獎：捧盃照＋CHAMPION 金色霓虹（上方夜空，不壓臉） */
 function showChampionAward(oppName,scoreText,totalPoints){
-  phase="champion";document.body.classList.add("night");show("champion");playBGM("final",true);
+  phase="champion";document.body.classList.add("night");show("champion");playBGM("victory",true);
   $("chBar").innerHTML=flagHTML("TPE")+" 台灣奪冠！決賽 <b>"+scoreText+"</b> "+oppName+"・累積總積分 <b>"+totalPoints+"</b>";
   const ph=document.querySelector(".chPhoto");ph.style.animation="none";void ph.offsetWidth;ph.style.animation="";
   const w=document.querySelector(".chWord");w.style.animation="none";void w.offsetWidth;w.style.animation="";
@@ -2506,10 +2576,13 @@ function showSetup(){ phase="setup";show("setup");
     card.appendChild(fg);grid.appendChild(card); }); }
 $("vsStart").onclick=()=>startGame();
 /* ---------- 開局 ---------- */
-async function startGame(){ syncModeFromCard(); await enableTilt();
-  if(mode==="cup"){ if(!cup||cup.champion||cup.eliminated){cup=drawBracket();saveCup();}
+async function startGame(isTutorialPractice){
+  if(!isTutorialPractice&&Tutorial.active)endTutorial(true,false);
+  syncModeFromCard(); await enableTilt();
+  if(!isTutorialPractice&&mode==="cup"){ if(!cup||cup.champion||cup.eliminated){cup=drawBracket();saveCup();}
     return showBracket(); }
-  if(mode==="vs"&&phase!=="setup"&&phase!=="result")return showSetup();
+  if(!isTutorialPractice&&mode==="vs"&&phase!=="setup"&&phase!=="result")return showSetup();
+  if(isTutorialPractice)mode="1p";
   correct=0;total=0;wrongItems=[];startAt=Date.now();
   if(!Bridge.questions.length)Bridge.questions=fakeQuestions(60);
   if(mode==="1p")match=newMatch([{name:"台灣",code:"TPE"},{name:"電腦",code:"FRA"}]);
@@ -2518,6 +2591,194 @@ async function startGame(){ syncModeFromCard(); await enableTilt();
   setTimeout(startWave,600*DELAY); }
 $("startBtn").onclick=()=>{ syncModeFromCard();
   if(mode==="vs")showSetup();else startGame(); };
+/* ---------- 新手導覽（小足帶逛） ---------- */
+const TUTORIAL_SEEN_KEY="wutai-soccer:tutorial-seen:v1";
+const Tutorial={active:false,auto:false,step:0,practice:false,finished:false,targetEl:null,posTimer:null,priorMode:"1p"};
+function tutorialSeen(){ try{return localStorage.getItem(TUTORIAL_SEEN_KEY)==="1";}catch(e){return false;} }
+function markTutorialSeen(){ try{localStorage.setItem(TUTORIAL_SEEN_KEY,"1");}catch(e){} }
+function stopTutorialVoice(){
+  Tutorial.talking=false;
+  clearTimeout(Tutorial.talkTimer);
+  const lay=$("tutorialLayer");if(lay)lay.classList.remove("talking");
+  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
+}
+function speakZhGuide(text){
+  if(!text)return;
+  clearTimeout(Tutorial.talkTimer);
+  const lay=$("tutorialLayer");
+  Tutorial.talking=true;
+  if(lay)lay.classList.add("talking");
+  const endTalk=()=>{
+    Tutorial.talking=false;
+    clearTimeout(Tutorial.talkTimer);
+    if(lay)lay.classList.remove("talking");
+  };
+  const fallbackMs=clamp(text.length*190,1800,6500);
+  Tutorial.talkTimer=setTimeout(endTalk,fallbackMs);
+  if(muted)return;
+  try{
+    if(!window.speechSynthesis)return;
+    const u=new SpeechSynthesisUtterance(text);
+    u.lang="zh-TW";u.rate=1.02;
+    u.onend=endTalk;u.onerror=endTalk;
+    speechSynthesis.cancel();speechSynthesis.speak(u);
+  }catch(e){}
+}
+function tutorialRenderDots(step){
+  const box=$("tutorialDots");if(!box)return;
+  box.innerHTML="";
+  for(let i=1;i<=6;i++){
+    const s=document.createElement("span");
+    if(i<=Math.min(6,step))s.className="on";
+    box.appendChild(s);
+  }
+}
+function tutorialSetCard(keyword,text,nextLabel,showNext,posClass){
+  $("tutorialKeyword").textContent=keyword;
+  $("tutorialText").textContent=text||"";
+  const next=$("tutorialNextBtn");
+  next.style.display=showNext?"":"none";
+  if(nextLabel)next.textContent=nextLabel;
+  const skip=$("tutorialSkipBtn");
+  skip.textContent=Tutorial.finished?"回大廳":"跳過";
+  const card=$("tutorialCard");
+  card.classList.remove("pos-top","pos-top-right","pos-bottom-left");
+  if(posClass)card.classList.add(posClass);
+  tutorialRenderDots(Tutorial.step);
+  positionTutorial();
+}
+function tutorialSetTarget(el,dim){
+  Tutorial.targetEl=el||null;
+  $("tutorialLayer").classList.toggle("dim",Boolean(dim));
+  positionTutorial();
+}
+function positionTutorial(){
+  if(!Tutorial.active)return;
+  const hi=$("tutorialHighlight"),arrow=$("tutorialArrow");
+  const el=Tutorial.targetEl;
+  const r=el&&el.getBoundingClientRect?el.getBoundingClientRect():null;
+  if(!r||r.width<2||r.height<2){hi.style.display="none";arrow.style.display="none";return;}
+  hi.style.display="";arrow.style.display="grid";
+  const pad=6;
+  const left=clamp(r.left-pad,2,Math.max(2,innerWidth-12));
+  const top=clamp(r.top-pad,2,Math.max(2,innerHeight-12));
+  const width=clamp(r.width+pad*2,24,innerWidth-left-2);
+  const height=clamp(r.height+pad*2,24,innerHeight-top-2);
+  hi.style.left=left+"px";hi.style.top=top+"px";
+  hi.style.width=width+"px";hi.style.height=height+"px";
+  const card=$("tutorialCard").getBoundingClientRect();
+  const cCx=card.left+card.width/2,cCy=card.top+card.height/2;
+  const tCx=r.left+r.width/2,tCy=r.top+r.height/2;
+  const dx=tCx-cCx,dy=tCy-cCy;
+  let ax,ay,ang;
+  if(Math.abs(dx)>=Math.abs(dy)){
+    ax=dx>=0?r.left-22:r.right+22;ay=tCy;ang=dx>=0?0:180;
+  }else{
+    ax=tCx;ay=dy>=0?r.top-22:r.bottom+22;ang=dy>=0?90:-90;
+  }
+  arrow.style.left=clamp(ax,22,innerWidth-22)+"px";
+  arrow.style.top=clamp(ay,22,innerHeight-22)+"px";
+  arrow.style.transform="rotate("+ang+"deg)";
+}
+function startTutorial(auto){
+  if(Tutorial.active)return;
+  Tutorial.active=true;Tutorial.auto=Boolean(auto);Tutorial.practice=false;Tutorial.finished=false;
+  Tutorial.priorMode=mode||"1p";
+  $("tutorialHeadImg").src="assets/soccerboy.webp";
+  $("tutorialLayer").classList.add("show");
+  clearInterval(Tutorial.posTimer);
+  Tutorial.posTimer=setInterval(positionTutorial,220);
+  setTutorialStep(1,!auto);
+}
+function endTutorial(markSeen,returnLobby){
+  if(!Tutorial.active)return;
+  const wasPractice=Tutorial.practice;
+  Tutorial.active=false;Tutorial.practice=false;Tutorial.finished=false;
+  clearInterval(Tutorial.posTimer);
+  stopTutorialVoice();
+  $("tutorialLayer").classList.remove("show","dim");
+  if(markSeen)markTutorialSeen();
+  if(wasPractice&&returnLobby){
+    stopLoops();
+    $("shot").classList.remove("on");$("frost").classList.remove("on");
+    restoreAttackUI();
+    selectMode(Tutorial.priorMode||"1p");
+    phase="lobby";show("lobby");playBGM("lobby");
+  }
+}
+function setTutorialStep(step,speak){
+  Tutorial.step=step;
+  if(step===1){
+    const msg="嗨！我是足球小王子，帶你認識霧臺足球世界盃！";
+    tutorialSetCard("歡迎上場！",msg,Tutorial.auto?"開始導覽":"下一步",true,"pos-bottom-left");
+    tutorialSetTarget(document.querySelector("#lobby h1"),true);
+    if(speak)speakZhGuide(msg);
+  }else if(step===2){
+    const msg="1P 進攻最多 9 題練手感；世界盃打八強到決賽，還會擲骰抽道具，兩邊分開上榜！";
+    tutorialSetCard("選擇模式",msg,"下一步",true,"pos-bottom-left");
+    tutorialSetTarget(document.querySelector("#lobby .modes"),true);
+    if(speak!==false)speakZhGuide(msg);
+  }else if(step===3){
+    const msg="年級與冊次已經從整備室帶入囉！按下開始練習，我帶你踢完第一球。";
+    tutorialSetCard("題目範圍",msg,"開始練習",true,"pos-bottom-left");
+    tutorialSetTarget($("scopePill"),true);
+    if(speak!==false)speakZhGuide(msg);
+  }
+}
+function tutorialOnQuestion(){
+  Tutorial.step=4;
+  const msg="看題目選出正確答案！教學時沒有倒數壓力，答對就能選擇射門或推進。";
+  tutorialSetCard("先答一題！",msg,"",false,"pos-top");
+  tutorialSetTarget($("qcard"),false);
+  speakZhGuide(msg);
+}
+function tutorialOnChoice(){
+  Tutorial.step=5;
+  const msg="答對了！左邊 SHOT 馬上拚射門，右邊 ADVANCE 繼續推進（球門變大、分數更高）。";
+  tutorialSetCard("射門或推進",msg,"",false,"pos-top-right");
+  tutorialSetTarget($("frost"),false);
+  speakZhGuide(msg);
+}
+function tutorialOnShot(){
+  Tutorial.step=6;
+  const msg="直接點擊球門裡想踢的位置射門！踢完這球就正式開賽囉。";
+  tutorialSetCard("瞄準射門！",msg,"",false,"pos-top-right");
+  tutorialSetTarget($("shotGoal"),false);
+  speakZhGuide(msg);
+}
+function tutorialOnShotDone(){
+  stopLoops();
+  Tutorial.finished=true;Tutorial.step=6;
+  markTutorialSeen();
+  const msg="太棒了！你已經學會基本玩法囉，準備好就開始正式比賽吧！";
+  tutorialSetCard("教學完成！",msg,"開始比賽",true,"pos-bottom-left");
+  tutorialSetTarget(null,false);
+  speakZhGuide(msg);
+}
+$("tutorialNextBtn").onclick=()=>{
+  if(!Tutorial.active)return;
+  unlockAudio();
+  if(Tutorial.finished){
+    const prior=Tutorial.priorMode||"1p";
+    endTutorial(true,false);
+    $("shot").classList.remove("on");$("frost").classList.remove("on");
+    restoreAttackUI();
+    selectMode(prior);
+    if(prior==="cup")showBracket();else startGame(false);
+    return;
+  }
+  if(Tutorial.step===1)setTutorialStep(2,true);
+  else if(Tutorial.step===2)setTutorialStep(3,true);
+  else if(Tutorial.step===3){
+    Tutorial.practice=true;
+    Tutorial.step=4;
+    $("tutorialLayer").classList.remove("dim");
+    tutorialSetTarget(null,false);
+    startGame(true);
+  }
+};
+$("tutorialSkipBtn").onclick=()=>endTutorial(true,true);
+if($("tutorialBtn"))$("tutorialBtn").onclick=()=>{ unlockAudio();startTutorial(false); };
 $("dfHomeBtn").onclick=()=>goLobby();
 $("dfAgainBtn").onclick=()=>{ if(mode==="cup"&&cup&&cup.eliminated){cup=drawBracket();saveCup();showBracket();}
   else{phase="lobby";show("lobby");playBGM("lobby");} };
@@ -2568,9 +2829,10 @@ window.__soccer={get phase(){return phase},get match(){return match},get cup(){r
   setDive:(x,y)=>{gkDive={x,y}},moveDefender,DEF_PARAMS,DEF_SPEED,DEF_SPEED_SHOES,get defX(){return defX},get defTarget(){return defTarget},interceptPass,finishMatch,endAttackWave,next1pQuestion,
   get total(){return total},get correct(){return correct},P1_QUESTIONS,P1_WAVE_Q,WAVE_NAME,p1WaveOf,SHOT_TABLE,P1_SHOT_TABLE,showFinalIntro,startCupMatch,trophySVG,
   playBGM,playAttackBGM,attackBgmKey,showTurnBanner,showChampionAward,showDefeat,DEFEAT_TEXT,TEAM_COLORS,unlockAudio,
-  DICE_FACES,DICE_NORMALS,showDiceRoll,rollDiceOnce,cupItems,ITEM_NAME,get diceRot(){return diceRot},get bgmState(){return{desired:desiredBgmKey,key:bgmKey,paused:bgmAudio?bgmAudio.paused:null,muted,unlocked:audioUnlocked}}};
+  DICE_FACES,DICE_NORMALS,showDiceRoll,rollDiceOnce,cupItems,ITEM_NAME,Tutorial,startTutorial,endTutorial,get diceRot(){return diceRot},get bgmState(){return{desired:desiredBgmKey,key:bgmKey,paused:bgmAudio?bgmAudio.paused:null,muted,unlocked:audioUnlocked}}};
 Bridge.send("WUTAI_GAME_READY");
 setTimeout(()=>{ if(!Bridge.init&&!$("nick").textContent)
   $("nick").textContent="球員：雲豹小勇士（本機試玩）"; },400);
 loadCup();playBGM("lobby");refreshTiltStatus();
+setTimeout(()=>{ if(phase==="lobby"&&!tutorialSeen()&&!Tutorial.active)startTutorial(true); },550);
 </script></body></html>

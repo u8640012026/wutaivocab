@@ -23,6 +23,7 @@
 | `bgm-cpu.mp3` | 電腦進攻 | Pixabay「Sports Football Soccer Music」https://pixabay.com/music/percussion-sports-football-soccer-music-499975/ | Pixabay Content License |
 | `bgm-final.mp3` | 決賽我方＋決賽 intro | Pixabay「Sport Dubstep」https://pixabay.com/music/upbeat-sport-dubstep-277111/ | Pixabay Content License |
 | `bgm-final-cpu.mp3` | 決賽電腦進攻 | Pixabay「Sports Energetic Metalcore」https://pixabay.com/music/metal-sports-sports-energetic-metalcore-521530/ | Pixabay Content License、無 Content ID 盾牌；**試聽版未定案**，Mark 試聽後可能換回舊混音版，換檔只需覆蓋同名檔案 |
+| `bgm-victory.mp3` | 勝利頒獎（世界盃奪冠／1P 進攻大成功） | Otomusu「凱旋パレードのファンファーレ / Victory Parade Fanfare」https://otomusu.com/en/music/%e5%87%b1%e6%97%8b%e3%83%91%e3%83%ac%e3%83%bc%e3%83%89%e3%81%ae%e3%83%95%e3%82%a1%e3%83%b3%e3%83%95%e3%82%a1%e3%83%bc%e3%83%ac/ | 免費、商用 OK、可剪輯、標示可選（自 `8.0s` 第 9 秒起裁切、-16 LUFS、160kbps） |
 
 剪接參數：去頭尾空白、loudnorm 約 -16 LUFS（決賽電腦約 -18.5）、頭尾淡入淡出 loop 接點。聽音題發音時 BGM ducking 壓低。
 
