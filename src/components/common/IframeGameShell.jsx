@@ -16,6 +16,8 @@ export const IframeGameShell = ({
   nickname = '',
   honorMode,
   honorBook,
+  resolveHonorMode,
+  settlementDelayMs = 900,
   practiceOnly = false,
   hideSettlementOverlay = false,
   winTitleZh = '🎉 守城大捷！成績結算',
@@ -39,6 +41,8 @@ export const IframeGameShell = ({
     buildInitPayload,
     buildMoreQuestions,
     onBridgeMessage,
+    resolveHonorMode,
+    settlementDelayMs,
     toggleTheme,
     onBack,
     hideSettlementOverlay,
@@ -49,11 +53,13 @@ export const IframeGameShell = ({
       buildInitPayload,
       buildMoreQuestions,
       onBridgeMessage,
+      resolveHonorMode,
+      settlementDelayMs,
       toggleTheme,
       onBack,
       hideSettlementOverlay,
     };
-  }, [buildInitPayload, buildMoreQuestions, onBridgeMessage, toggleTheme, onBack, hideSettlementOverlay]);
+  }, [buildInitPayload, buildMoreQuestions, onBridgeMessage, resolveHonorMode, settlementDelayMs, toggleTheme, onBack, hideSettlementOverlay]);
 
   const postToGame = (msg) => {
     const win = iframeRef.current?.contentWindow;
@@ -120,19 +126,25 @@ export const IframeGameShell = ({
         }
         case 'WUTAI_GAME_COMPLETE': {
           const p = data.payload || {};
+          const resolvedMode = callbacksRef.current.resolveHonorMode?.(p) || null;
           const nextCompletion = {
             won: Boolean(p.won),
             score: Number(p.score) || 0,
             correctCount: Number(p.correctCount) || 0,
             totalCount: Math.max(1, Number(p.totalCount) || 1),
-            durationSec: Math.max(1, Math.round(Number(p.durationSec) || 1)),
+            durationSec: Math.max(1, Math.round(Number(p.durationSec ?? p.elapsedSeconds) || 1)),
             wrongItems: Array.isArray(p.wrongItems) ? p.wrongItems : [],
+            subMode: p.mode || null,
+            honorMode: resolvedMode,
+            practiceOnlyOverride: p.mode === 'vs',
           };
           callbacksRef.current.onBridgeMessage?.(data);
           if (!callbacksRef.current.hideSettlementOverlay) {
+            const delayMs = Number(callbacksRef.current.settlementDelayMs);
+            const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 900;
             setTimeout(() => {
               setCompletion(nextCompletion);
-            }, 900);
+            }, waitMs);
           }
           break;
         }
@@ -233,13 +245,13 @@ export const IframeGameShell = ({
 
             <div className="mt-4">
               <HonorSubmissionCard
-                mode={honorMode}
+                mode={completion.honorMode || honorMode}
                 book={honorBook}
                 score={completion.score}
                 correctCount={completion.correctCount}
                 totalCount={completion.totalCount}
                 time={completion.durationSec}
-                practiceOnly={practiceOnly || !honorBook}
+                practiceOnly={Boolean(practiceOnly || completion.practiceOnlyOverride || !honorBook)}
                 reviewWords={completion.wrongItems}
               />
             </div>

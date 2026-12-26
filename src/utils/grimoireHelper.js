@@ -107,8 +107,8 @@ export const GRIMOIRE_BOOKS = [
   }
 ];
 
-// 前三大單元學習區域對應之 12 大單人遊戲挑戰（探索 4 款 + 極速 4 款 + 經典 4 款）
-// 友善容錯機制：全冊 12 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（8 冊共 80 項 = 八星大宗師）
+// 前三大單元學習區域對應之 14 大單人遊戲挑戰（探索 4 款 + 極速/競技 6 款 + 詞句 4 款）
+// 友善容錯機制：全冊 14 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（8 冊共 80 項 = 八星大宗師）
 export const REQUIRED_MODES_FOR_MASTER = 10;
 
 export const GRIMOIRE_GAME_MODES = [
@@ -118,11 +118,13 @@ export const GRIMOIRE_GAME_MODES = [
   { id: 'maze', nameZh: '字母巡航迷宮', icon: '🌀', category: 'explore' },
   { id: 'memory', nameZh: '翻牌記憶對決', icon: '🃏', category: 'explore' },
 
-  // ── 極速反應 (4 款) ──
+  // ── 競技殿堂 (6 款) ──
   { id: 'mole', nameZh: '單字打地鼠', icon: '🔨', category: 'speed' },
   { id: 'swipe', nameZh: '極速是非滑牌', icon: '⚡', category: 'speed' },
   { id: 'meteor', nameZh: '3D 隕石防衛戰', icon: '☄️', category: 'speed' },
   { id: 'snake', nameZh: '叢林神山貪食蛇', icon: '🐍', category: 'speed' },
+  { id: 'archery-ranking', nameZh: '霧臺反曲弓射箭賽', icon: '🎯', category: 'speed' },
+  { id: 'soccer', nameZh: '霧臺足球世界盃', icon: '⚽', category: 'speed', note: '1P 進攻或世界盃任一三星' },
 
   // ── 詞句試煉 (4 款) ──
   { id: 'sentence', nameZh: '句型積木工坊', icon: '🧩', category: 'quiz', note: '課本句型重組與情境造句' },
@@ -461,7 +463,7 @@ export const getLifetimeGrimoireStars = (studentId = 'guest') => {
 };
 
 /**
- * 將各遊戲模式字串精確映射至八冊秘典之 12 大模式代碼
+ * 將各遊戲模式字串精確映射至八冊秘典之挑戰模式代碼
  */
 export const mapModeToGrimoireId = (mode) => {
   if (!mode) return null;
@@ -474,6 +476,8 @@ export const mapModeToGrimoireId = (mode) => {
   if (m.startsWith('swipe')) return 'swipe';
   if (m.startsWith('meteor')) return 'meteor';
   if (m.startsWith('snake')) return 'snake';
+  if (m.startsWith('archery')) return 'archery-ranking';
+  if (m.startsWith('soccer')) return 'soccer';
   if (m.startsWith('sentence')) return 'sentence';
   if (m.startsWith('spelling')) return 'spelling';
   if (m.startsWith('handwriting')) return 'handwriting';

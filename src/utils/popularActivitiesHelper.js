@@ -10,6 +10,7 @@ export const POPULAR_ACTIVITY_CATALOG = [
   { id: 'word-arena', nameZh: '單字快打擂台', nameEn: 'Word Arena', categoryZh: '競技殿堂', categoryEn: 'Arena', weight: 1, targetView: 'word-arena' },
   { id: 'castle-war', nameZh: '霧臺城堡戰爭', nameEn: 'Castle War', categoryZh: '競技殿堂', categoryEn: 'Arena', weight: 1, targetView: 'castle-war' },
   { id: 'archery-ranking', nameZh: '霧臺反曲弓射箭賽', nameEn: 'Archery Ranking', categoryZh: '競技殿堂', categoryEn: 'Arena', weight: 1, targetView: 'archery-ranking' },
+  { id: 'soccer', nameZh: '霧臺足球世界盃', nameEn: 'Wutai Soccer Cup', categoryZh: '競技殿堂', categoryEn: 'Arena', weight: 3, targetView: 'soccer' },
   { id: 'dots', nameZh: '石板圍地盤', nameEn: 'Slate Dots', categoryZh: '競技殿堂', categoryEn: 'Arena', weight: 1, targetView: 'dots' },
   { id: 'town-tag', nameZh: '3D 小鎮鬼抓人', nameEn: '3D Town Tag', categoryZh: '霧臺小鎮', categoryEn: '3D Town', weight: 1, targetView: 'town-3d' },
 
@@ -55,6 +56,7 @@ export const mapModeToActivityId = (rawMode) => {
   if (m.startsWith('word-arena')) return 'word-arena';
   if (m.startsWith('castle')) return 'castle-war';
   if (m.startsWith('archery')) return 'archery-ranking';
+  if (m.startsWith('soccer')) return 'soccer';
   if (m.startsWith('dots')) return 'dots';
   if (m.startsWith('memory')) return 'memory';
   if (m.startsWith('maze')) return 'maze';

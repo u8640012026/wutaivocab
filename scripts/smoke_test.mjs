@@ -139,6 +139,7 @@ const ALL_GAME_IDS = [
   'hoops',
   'castle-war',
   'archery-ranking',
+  'soccer',
   'wutai-quest',
   'sentence',
   'quiz-choice',
@@ -1775,6 +1776,51 @@ async function run() {
     }
   }
   console.log('  ✓ Archery Ranking (archery-ranking): Bridge v1.0 iframe + G1/G4/G6 quiz injection verified');
+
+  // 5D-soccer. 霧臺足球世界盃 (soccer)：Bridge v1.0 iframe + 雙模式簡化大廳 + 低/中/高年級題型分流 E2E
+  for (const scCase of [
+    { label: 'G1 Lower (ABC)', query: 'grade=1&book=abc' },
+    { label: 'G4 Middle (Choice+Spelling)', query: 'grade=4&book=3' },
+    { label: 'G6 Upper (Choice+Spelling+Cloze)', query: 'grade=6&book=7' },
+  ]) {
+    client.exceptions = [];
+    await client.send('Page.navigate', { url: `${BASE_URL}/?view=soccer&${scCase.query}` });
+    await waitForAppReady();
+    const scCheck = await client.evaluate(`
+      (async () => {
+        let doc = null, startBtn = null;
+        for (let i = 0; i < 20; i++) {
+          const shell = document.querySelector('[data-iframe-game="soccer"]');
+          const iframe = shell && shell.querySelector('iframe');
+          doc = iframe && iframe.contentDocument;
+          startBtn = doc && doc.getElementById('startBtn');
+          if (startBtn && doc.defaultView?.__soccer?.Bridge?.active) break;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        if (!doc) return { ok: false, reason: 'missing iframe shell or contentDocument' };
+        if (!startBtn) return { ok: false, reason: 'missing #startBtn inside iframe' };
+        const modeCount = doc.querySelectorAll('.mode').length;
+        const hasGradeRow = Boolean(doc.getElementById('gradeRow'));
+        const hasBookRow = Boolean(doc.getElementById('bookRow'));
+        const scopeText = doc.getElementById('scopePill')?.textContent || '';
+        if (modeCount !== 2 || hasGradeRow || hasBookRow) {
+          return { ok: false, reason: 'unexpected lobby controls', modeCount, hasGradeRow, hasBookRow, scopeText };
+        }
+        startBtn.click();
+        await new Promise(r => setTimeout(r, 950));
+        const opts = doc.querySelectorAll('#opts .opt');
+        if (!opts || opts.length === 0) return { ok: false, reason: 'missing quiz options inside iframe' };
+        const txt = document.body.innerText || '';
+        return {
+          ok: !txt.includes('畫面載入遇到小插曲') && opts.length >= 3 && Boolean(doc.getElementById('stage')),
+        };
+      })()
+    `);
+    if (!scCheck?.ok || client.exceptions.length > 0) {
+      failures.push({ target: `Soccer (${scCase.label})`, details: scCheck, exceptions: client.exceptions });
+    }
+  }
+  console.log('  ✓ Soccer (soccer): Bridge v1.0 iframe + 2-mode lobby + G1/G4/G6 quiz injection verified');
 
   // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
   client.exceptions = [];

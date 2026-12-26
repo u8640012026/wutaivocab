@@ -176,6 +176,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: 'Recurve solo & 3v3 bracket'
   },
   {
+    id: 'adv_game_soccer',
+    category: 'game',
+    targetView: 'soccer',
+    icon: '⚽',
+    colorTheme: 'amber',
+    weight: 10,
+    titleZh: '霧臺足球世界盃',
+    titleEn: 'Wutai Soccer Cup',
+    shortZh: '1P 進攻與世界盃淘汰賽',
+    shortEn: '1P attack & World Cup'
+  },
+  {
     id: 'adv_game_escape',
     category: 'game',
     targetView: 'escape',

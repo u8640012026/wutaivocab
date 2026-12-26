@@ -174,6 +174,8 @@ export const GAME_KING_CATEGORIES = [
       { id: 'hoops', name: '籃球神射手', icon: Target, unit: '分', modeKeys: ['hoops-vocab', 'hoops-abc', 'hoops'] },
       { id: 'castle-war', name: '霧臺城堡戰爭', icon: Swords, unit: '分', modeKeys: ['castle-vocab', 'castle-abc', 'castle-war'] },
       { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', icon: Target, unit: '分', modeKeys: ['archery-vocab', 'archery-abc', 'archery-ranking'] },
+      { id: 'soccer-1p', name: '足球 1P 進攻挑戰', icon: Trophy, unit: '分', modeKeys: ['soccer-1p-vocab', 'soccer-1p-abc', 'soccer-1p'] },
+      { id: 'soccer-cup', name: '足球世界盃', icon: Trophy, unit: '分', modeKeys: ['soccer-cup-vocab', 'soccer-cup-abc', 'soccer-cup'] },
       { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '秒', modeKeys: ['word-arena', 'word-arena-abc'] }
     ]
   },
@@ -655,7 +657,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub, onNavigateActivity }
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
       'escape', 'spotter', 'maze', 'memory', 'srpg', 'wutai-quest',
-      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'word-arena',
+      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer-1p', 'soccer-cup', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'
     ];

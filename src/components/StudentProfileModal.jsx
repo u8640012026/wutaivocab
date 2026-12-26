@@ -246,6 +246,8 @@ export const StudentProfileModal = () => {
           hoops: '🏀',
           'castle-war': '🏰',
           'archery-ranking': '🎯',
+          'soccer-1p': '⚽',
+          'soccer-cup': '🏆',
           'word-arena': '⚔️',
           quiz: '🎯',
           listening: '🎧',

@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-22（2D/3D 黑熊影城＆影音館新增《Mary Chris-tmas》《A SNOWY DAY》特映 ＋ 檢定館聽力 TTS 防唸出 `dot dot dot` 修復）  
+> **最後整理**：2026-12-26（《霧臺足球世界盃》Bridge v1.0 整合上線＋射箭與足球納入八冊秘典 10% 點亮）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -127,6 +127,21 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-26 《霧臺足球世界盃 / Wutai Soccer World Cup》正式整合上線 ＋ 射箭與足球納入八冊秘典 10% 點亮（`?view=soccer`）**：
+  - **資產與文件**：由 `muse/soccer-antigravity-clean-2026-12-26.zip` 解壓部署 [`public/games/soccer/`](public/games/soccer/index.html)（589 檔：`index.html` + 588 資產、最大單檔 `bgm-lobby.mp3` 3.26 MB）；交接規格收錄於 [`docs/ai-handoff/soccer/`](docs/ai-handoff/soccer/README-ANTIGRAVITY.md)。決賽電腦進攻 BGM `bgm-final-cpu.mp3`（重金屬）照原樣部署。
+  - **Bridge v1.0 適配與大廳修簡（`public/games/soccer/index.html` / `src/games/soccer/SoccerGame.jsx` / `src/components/common/IframeGameShell.jsx`）**：
+    - 修復 `payload` 層級相容（`WUTAI_INIT` / `WUTAI_QUESTIONS` / `WUTAI_GAME_COMPLETE` / `WUTAI_NICKNAME_CHANGE`）、`wrongItems` 正規化（相容物件型 `vocabWord`）與同源 `postMessage` 目標 origin。
+    - 足球大廳移除年級／冊次按鈕改由 `Lobby` 整備室統一帶入唯讀 `#scopePill`，並暫時隱藏 `1 vs 1`（同平板對抗玩法待後續重新設計），大廳僅留 **`1P 進攻挑戰`** 與 **`世界盃`** 兩張模式卡及「回大廳」鈕。
+    - 題庫沿用共用 [`src/utils/bridgeQuestionEngine.js`](src/utils/bridgeQuestionEngine.js)（一二年級 `abc` 純字母、三年級第 1–2 冊聽音選義／認字、四年級單字＋辨錯字、五六年級單字＋辨錯字＋填空）；並於「聽音選意思」題型自動清空破梗 `hintText`、啟用慢速 TTS 與 `qTtsText()` 防物件轉字串。
+    - `IframeGameShell` 新增選用 `resolveHonorMode` 與 `settlementDelayMs`（足球 `1800ms` 利於先看捧盃／落敗畫面），結算精準分流 `soccer-1p-vocab`/`soccer-1p-abc` 與 `soccer-cup-vocab`/`soccer-cup-abc`。
+  - **五項收尾連動全完成**：
+    1. **排行榜分榜**（方案 2）：`LeaderboardView` 競技殿堂新增 **`足球 1P 進攻挑戰`** 與 **`足球世界盃`** 兩張獨立榜單（皆採預設 `score DESC, time ASC` 同分秒數少排前），同步加入 `StudentProfileModal` 圖示。
+    2. **金幣與探索積分**：透過 `IframeGameShell` → `HonorSubmissionCard` 正常核發，教師與非合格冊次維持純練習隔離。
+    3. **八冊秘典 10% 點亮**：`src/utils/grimoireHelper.js` 新增 `archery-ranking` 與 `soccer`（`GRIMOIRE_GAME_MODES` 擴至 **14 款任選 10 款三星＝100% 點亮**，不影響既有進度）；`GrimoireSanctuaryModal.jsx` 改為動態顯示總款數。
+    4. **熱門活動／今日冒險／使用說明**：已接入 `popularActivitiesHelper.js`（`soccer` 權重 ×3）、`dailyAdventureHelper.js`（`adv_game_soccer`）、本手冊與 [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)。
+    5. **驗證全綠**：`npm run lint`（0 errors）、`npm run build`（31.14s）與 6 階段 `node scripts/smoke_test.mjs`（含新增 `5D-soccer` 雙模式大廳＋G1/G4/G6 題型注入）全數通過。
+  - **後續待辦**：未來整體重新規劃「遊戲之王」各榜分類收納方式；`1 vs 1` 玩法（如改為合作或異機對戰）定案後再行開放；實體 iPad 橫屏觸控與 Safari 音訊／傾斜授權待校內實測。
 
 - **2026-12-24 雙爪夾娃娃機搖桿手感與瞄準升級 ＋ 下次待辦清單**：
   - **已完成**：搖桿加入 `12%` 死區與二次方微調曲線（`ClawActivity.jsx`）、爪速 `0.0047 → 0.0033`、放手滑行尾巴 `300ms → 140ms`（`scripts/claw-room.mjs`）、抓取覆蓋率門檻 `0.55 → 0.45`（`clawRules.js`）。

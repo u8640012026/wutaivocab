@@ -316,7 +316,7 @@ export const GrimoireSanctuaryModal = ({
           </div>
 
           {/* ════════════════════════════════════════════════════════
-              右欄 (5/12)：選取書冊之 12 大單元挑戰模式清單
+              右欄 (5/12)：選取書冊之單元挑戰模式清單
              ════════════════════════════════════════════════════════ */}
           <div className={`md:col-span-5 flex flex-col justify-between p-3 rounded-2xl border min-h-0 overflow-hidden shadow-inner ${
             isDark ? 'bg-slate-900/90 border-white/10' : 'bg-white border-stone-300'
@@ -349,11 +349,11 @@ export const GrimoireSanctuaryModal = ({
 
               {/* 友善容錯提示橫幅 */}
               <div className="px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 flex items-center justify-between">
-                <span>🎯 全冊 12 款挑戰中，任選 10 款三星即可 100% 點亮本冊！</span>
+                <span>🎯 全冊 {GRIMOIRE_GAME_MODES.length} 款挑戰中，任選 {REQUIRED_MODES_FOR_MASTER} 款三星即可 100% 點亮本冊！</span>
               </div>
             </div>
 
-            {/* 中部：12 款遊戲挑戰模式清單 (自帶平滑滾動，絕不擠爆畫面) */}
+            {/* 中部：遊戲挑戰模式清單 (自帶平滑滾動，絕不擠爆畫面) */}
             <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
               {GRIMOIRE_GAME_MODES.map((mode) => {
                 const starVal = selectedProgress.modesStatus[mode.id] || 0;

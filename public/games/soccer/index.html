@@ -1,0 +1,2576 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Wutai Soccer 霧臺足球世界盃</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;font-family:"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:#123d22;color:#fff}
+#app{position:fixed;inset:0}
+.screen{position:absolute;inset:0;display:none}
+.screen.on{display:flex;flex-direction:column}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px}
+button:focus-visible{outline:3px solid #ffd94d;outline-offset:2px}
+.flag{display:inline-block;width:34px;height:auto;aspect-ratio:3/2;border-radius:3px;overflow:hidden;vertical-align:-5px;box-shadow:0 1px 4px rgba(0,0,0,.45);flex:none}
+.flag svg{width:100%;height:100%;display:block}
+/* 大廳 */
+#lobby{background:linear-gradient(rgba(8,40,24,.45),rgba(8,40,24,.8)),url(assets/stadium_bg.webp) center 30%/cover}
+#lobby .wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:14px;min-height:0;overflow:auto}
+#lobby .wrap>*{flex:none} /* 子項不收縮：內容超高時捲動，不壓扁文字、不互相覆蓋 */
+h1{margin:0;font-size:clamp(28px,5.2vw,52px);letter-spacing:.04em;text-shadow:0 3px 10px rgba(0,0,0,.55);text-align:center}
+h1 small{display:block;font-size:.42em;color:#ffe9a8;letter-spacing:.3em}
+.weave{height:10px;width:min(560px,86vw);border-radius:5px;background:repeating-linear-gradient(90deg,#b3312c 0 26px,#f3e3c2 26px 34px,#2c5f4a 34px 60px,#f3e3c2 60px 68px)}
+.modes{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.mode{width:212px;height:104px;padding:16px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,252,244,.96);color:#17301f;text-align:center;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+.mode b{font-size:22px;display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.25}.mode span{font-size:14px;color:#4a5a4e;display:block;margin-top:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.mode{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.mode.sel{outline:4px solid #ffd94d;background:#fff3cf}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;font-size:16px}
+#gradeRow,#bookRow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{padding:5px 4px;background:rgba(255,255,255,.16);color:#fff;border:2px solid rgba(255,255,255,.5);white-space:nowrap;text-align:center;line-height:1.15;overflow:visible}
+#gradeRow .chip{width:104px;height:62px}
+#bookRow .chip{width:84px;height:44px}
+.chip.sel{background:#ffd94d;color:#17301f;border-color:#ffd94d;font-weight:700}
+.chip small{display:block;font-size:11px;line-height:1.25;margin-top:2px;font-weight:400;opacity:.85}
+#speakBtn{display:none;margin:0 0 8px;padding:8px 16px;border-radius:999px;background:#2e7d46;color:#fff;font-size:16px;font-weight:800}
+#speakBtn.on{display:inline-block}
+details{width:min(660px,94vw);background:rgba(10,35,22,.74);border-radius:14px;padding:10px 16px;font-size:15px;line-height:1.65}
+summary{cursor:pointer;font-weight:700}
+#startBtn{font-size:24px;font-weight:800;padding:15px 58px;background:#e8b93c;color:#241a04;box-shadow:0 8px 20px rgba(0,0,0,.4)}
+#nick{color:#ffe9a8;font-size:15px;min-height:21px;line-height:1.4;text-align:center;max-width:94vw;overflow-wrap:anywhere}
+#scopePill{color:#d1fae5;background:rgba(8,35,20,.78);border:1px solid rgba(110,231,183,.45);border-radius:999px;padding:6px 16px;font-size:15px;font-weight:700;text-align:center;max-width:94vw;line-height:1.4}
+.lobbyActions{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+#lobbyHomeBtn{font-size:16px;font-weight:700;padding:13px 22px;background:rgba(255,255,255,.16);color:#fff;border:2px solid rgba(255,255,255,.45)}
+#lobbyHomeBtn:hover{background:rgba(255,255,255,.26)}
+#lobbyTilt{font-size:14px;white-space:normal;overflow-wrap:anywhere;max-width:94vw;text-align:center;line-height:1.4;color:#cfe8d4;background:rgba(8,35,20,.7);border-radius:999px;padding:6px 16px}
+#lobbyTilt b{color:#ffd94d}
+/* 籤表 / 設定 */
+#bracket,#setup{background:linear-gradient(rgba(8,40,24,.6),rgba(8,40,24,.88)),url(assets/stadium_bg.webp) center 30%/cover;align-items:center;padding:16px;overflow:auto}
+#bracket.on,#setup.on{display:flex}
+#bracket h2,#setup h2{margin:4px 0 10px;font-size:clamp(24px,4vw,38px);text-shadow:0 3px 10px rgba(0,0,0,.6)}
+/* 網球式籤表（Mark 定案）：每場兩列 排名/國旗/國家/比分，一列一行不換行；
+   晉級輔助線贏家粗線往下一輪、台灣紅色粗線、落敗暗灰不打叉、未打細灰線 */
+/* 共同 16 半列網格：四強每列中心＝對應八強場次兩列中點，
+   決賽每列中心＝對應四強場次中點，冠軍中心＝決賽兩列中點 */
+.tree{display:grid;grid-template-columns:.92fr .96fr .96fr .72fr;gap:16px;align-items:stretch;justify-content:center;width:min(680px,98vw);flex:none;height:min(300px,calc(100dvh - 150px));min-height:0;margin:auto 0}
+.col{display:grid;grid-template-rows:22px repeat(16,minmax(0,1fr));row-gap:2px;min-width:0;min-height:0}
+.col h3{grid-row:1;text-align:center;margin:0;color:#ffe9a8;font-size:15px;white-space:nowrap;align-self:center}
+.match{display:contents}
+.col[data-round="0"] .match[data-index="0"] .trow:nth-child(1){grid-row:2/4}
+.col[data-round="0"] .match[data-index="0"] .trow:nth-child(2){grid-row:4/6}
+.col[data-round="0"] .match[data-index="1"] .trow:nth-child(1){grid-row:6/8}
+.col[data-round="0"] .match[data-index="1"] .trow:nth-child(2){grid-row:8/10}
+.col[data-round="0"] .match[data-index="2"] .trow:nth-child(1){grid-row:10/12}
+.col[data-round="0"] .match[data-index="2"] .trow:nth-child(2){grid-row:12/14}
+.col[data-round="0"] .match[data-index="3"] .trow:nth-child(1){grid-row:14/16}
+.col[data-round="0"] .match[data-index="3"] .trow:nth-child(2){grid-row:16/18}
+.col[data-round="1"] .match[data-index="0"] .trow:nth-child(1){grid-row:3/5}
+.col[data-round="1"] .match[data-index="0"] .trow:nth-child(2){grid-row:7/9}
+.col[data-round="1"] .match[data-index="1"] .trow:nth-child(1){grid-row:11/13}
+.col[data-round="1"] .match[data-index="1"] .trow:nth-child(2){grid-row:15/17}
+.col[data-round="2"] .match .trow:nth-child(1){grid-row:5/7}
+.col[data-round="2"] .match .trow:nth-child(2){grid-row:13/15}
+.col[data-round="3"] .match .trow{grid-row:9/11}
+.trow{background:rgba(255,252,244,.95);color:#17301f;border-radius:4px;padding:2px 6px;display:flex;align-items:center;gap:4px;font-weight:700;font-size:13px;min-height:0;height:100%;white-space:nowrap;overflow:hidden;line-height:1.15;position:relative}
+.trow .rk{color:#8a6d1f;font-size:10px;font-weight:800;min-width:18px;text-align:right;flex:none}
+.trow .flag{width:21px;flex:none}
+.trow .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.trow .sc{margin-left:auto;font-weight:900;padding-left:4px;flex:none}
+.trow .sc small{font-size:10px;font-weight:700;color:#8a6d1f}
+.trow.me{outline:2px solid #ffd94d}
+.trow.lose{background:rgba(210,214,210,.75);color:#8b948c}
+.trow.lose .flag{filter:grayscale(.8);opacity:.55}
+.trow.empty{opacity:1;font-weight:800;color:#fff8dc;background:rgba(255,248,220,.16);border:2px dashed rgba(255,233,168,.95);box-shadow:inset 0 0 0 1px rgba(8,35,20,.35);justify-content:center}
+.trow.champ{background:#ffe9a8}
+.trow.champ.empty{background:rgba(255,233,168,.2);color:#ffe9a8;border-color:#ffd94d}
+/* 晉級線：SVG overlay 量測實際列位置繪製（.trow overflow:hidden 會裁列外短線，
+   且線要完整連到下一階段自己那列，不能只到下一場中間） */
+#bracket .tree{gap:16px;position:relative}
+#bracketLines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:0}
+#bracket .col{position:relative;z-index:1}
+@media(max-width:640px){#bracket{padding:8px 5px calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));overflow:hidden}
+ #bracket h2{font-size:23px;margin:0 0 4px}
+ #bracket .tree{gap:7px;width:100%;height:min(284px,calc(100dvh - 138px));grid-template-columns:.9fr .94fr .94fr .7fr}
+ .col{grid-template-rows:19px repeat(16,minmax(0,1fr));row-gap:1px}
+ .trow{font-size:11px;padding:2px 3px;gap:2px;border-radius:4px}
+ .trow .rk{min-width:14px;font-size:8px}.trow .flag{width:15px}
+ .trow .sc{padding-left:2px}.trow .sc small{font-size:8px}
+ .col[data-round="0"] .trow{font-size:10px;padding:2px;gap:1px}
+ .col[data-round="0"] .trow .rk{min-width:13px;font-size:7px}
+ .col[data-round="0"] .trow .flag{width:12px}
+ .col[data-round="0"] .trow .sc{padding-left:1px}.col[data-round="0"] .trow .sc small{font-size:7px}
+ .col h3{font-size:12px}
+ #bracketInfo{margin-top:7px!important;font-size:15px!important;line-height:1.3;text-align:center}
+ #bracket .bigBtn,#bracket .ghostBtn{font-size:15px;padding:9px 13px;margin:7px 2px 0}}
+@media(max-height:500px){#bracket{padding:6px 10px;overflow:hidden}
+ #bracket h2{font-size:21px;margin:0 0 2px}
+ #bracket .tree{gap:14px;width:min(680px,98vw);height:min(264px,calc(100dvh - 112px))}
+ .col{grid-template-rows:19px repeat(16,minmax(0,1fr));row-gap:1px}
+ #bracketInfo{margin-top:5px!important;font-size:15px!important}
+ #bracket .bigBtn,#bracket .ghostBtn{font-size:15px;padding:7px 15px;margin:5px 3px 0}}
+.setupGrid{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;width:min(1060px,98vw)}
+.pcard{background:rgba(255,252,244,.97);color:#17301f;border-radius:18px;padding:16px;width:min(470px,94vw)}
+.pcard h3{margin:0 0 10px;font-size:22px}
+.pcard input{width:100%;font:inherit;font-size:20px;padding:11px 14px;border:2px solid #b9d2ae;border-radius:12px;margin-bottom:12px}
+.flagGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.flagPick{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;background:#eef5ea;color:#17301f;font-size:13px;border:2px solid transparent}
+.flagPick.sel{border-color:#e8b93c;background:#fff3cf}
+.flagPick .flag{width:46px}
+.bigBtn{font-size:21px;font-weight:800;padding:13px 34px;background:#e8b93c;color:#241a04;margin:10px 5px 0}
+.ghostBtn{font-size:18px;padding:13px 26px;background:#eaf3e6;color:#17301f;margin:10px 5px 0}
+/* 比賽 */
+#game{background:#2e7d46}
+#hud{display:flex;gap:9px;align-items:center;padding:7px 12px;background:rgba(8,35,20,.9);font-size:16px;z-index:60;flex-wrap:wrap}
+#hud .pill{background:rgba(255,255,255,.14);padding:4px 12px;border-radius:999px;display:inline-flex;gap:6px;align-items:center;white-space:nowrap;flex:none}
+#hud .flag{width:27px}
+#hud .sp{flex:1}
+.hudBtn{background:rgba(255,255,255,.16);color:#fff;padding:6px 14px}
+#items{display:inline-flex;gap:6px}
+.item{display:inline-flex;align-items:center;gap:4px;background:rgba(255,217,77,.22);border:1px solid #ffd94d;color:#ffe9a8;padding:3px 10px;border-radius:999px;font-size:14px}
+.item svg{width:28px;height:20px}
+#play{flex:1;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,.95fr);min-height:0}
+#stage{position:relative;overflow:hidden;min-height:0;min-width:0}
+#qpanel{background:linear-gradient(180deg,#0d3520,#123d22);padding:10px;display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow:hidden}
+#panelMsg{display:none;flex:1;align-items:center;justify-content:center;text-align:center;font-size:clamp(20px,3vw,30px);font-weight:900;color:#ffe9a8;padding:10px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#panelMsg.on{display:flex}
+#tiltStatus{margin-top:auto;font-size:14px;white-space:normal;overflow-wrap:anywhere;line-height:1.4;color:#cfe8d4;background:rgba(255,255,255,.1);border-radius:999px;padding:6px 14px;text-align:center}
+#tiltStatus b{color:#ffd94d}
+#vsPanels{display:none;gap:10px;flex:1;min-height:0;flex-direction:column}
+#vsPanels>div{min-height:0;overflow:auto}
+/* 進攻草地統一水彩風（Mark 定案）：attack_grass.webp 由 stadium_bg 水彩草地裁切鏡射成無縫磚，與防守/守門/射門同一片草；不再 CSS 平塗條紋 */
+#grass{position:absolute;inset:-380px 0 0;background:url(assets/attack_grass.webp) center top/720px 360px repeat;animation:scroll 3.2s linear infinite}
+#grass.paused{animation-play-state:paused}
+@keyframes scroll{to{transform:translateY(360px)}}
+#stands{position:absolute;top:0;left:0;right:0;height:17%;background:url(assets/stadium_bg.webp) center 12%/cover;opacity:.92;
+ -webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+/* 門框水彩資產（Mark 定案）：goal_frame.webp 左柱/橫樑/右柱圓角交接、圓柱水彩光影；框只有左上右，下面沒有框，只有草地門線。CSS 漸層交接怪已棄用。
+   柱寬已程式 warp 調細至約框寬 1.9%（真實球門柱徑/門寬約 1.6%），同一張資產供進攻三階/射門三階日夜/守門前景以 % 縮放，調整只改這一張、判定框不變。 */
+#goal{z-index:1;position:absolute;left:50%;top:13%;transform:translateX(-50%);border:0;aspect-ratio:1904/761;
+ background:url(assets/goal_frame.webp) center/100% 100% no-repeat,
+  repeating-linear-gradient(45deg,rgba(255,255,255,.26) 0 1px,transparent 1px 13px),repeating-linear-gradient(-45deg,rgba(255,255,255,.26) 0 1px,transparent 1px 13px),rgba(20,60,35,.08);
+ box-shadow:inset 0 10px 10px -8px rgba(0,0,0,.28);
+ transition:width .8s ease}
+#goal::after{content:"";position:absolute;left:-7%;right:-7%;bottom:-2px;height:3px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.75) 10%,rgba(255,255,255,.92) 50%,rgba(255,255,255,.75) 90%,transparent)}
+/* 進攻三階只改寬度、高度由水彩框原比例推算，不再以舞台 % 同時拉寬高造成窄高變形 */
+#goal.s1{width:21%}#goal.s2{width:33%}#goal.s3{width:48%}
+.actor{position:absolute;transform:translateX(-50%);pointer-events:none;filter:drop-shadow(0 10px 8px rgba(0,0,0,.35))}
+#defender{left:63%;bottom:34%;height:26%;z-index:2}
+#player{left:44%;bottom:2%;height:56%;z-index:5}
+#timerBar{height:12px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden;flex:none}
+#timerFill{height:100%;width:100%;background:linear-gradient(90deg,#ffd94d,#ff8a3c)}
+#qcard{background:rgba(255,252,244,.97);color:#17301f;border-radius:18px;padding:14px 16px;box-shadow:0 10px 26px rgba(0,0,0,.4);flex:none}
+#qprompt{font-size:clamp(19px,2.6vw,27px);font-weight:800;margin-bottom:4px;overflow-wrap:anywhere;line-height:1.35}
+#qhint{font-size:14px;color:#5a6a5e;margin-bottom:10px;min-height:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.opt{overflow-wrap:anywhere;line-height:1.3;padding:13px 8px;font-size:clamp(16px,2.2vw,21px);background:#eaf3e6;color:#17301f;border:2px solid #b9d2ae;font-weight:700}
+.opt.good{background:#57b96a;color:#fff}.opt.bad{background:#d9534a;color:#fff}
+#msg{position:absolute;top:11%;left:50%;transform:translateX(-50%);width:94%;font-size:clamp(22px,4.2vw,42px);font-weight:900;text-shadow:0 3px 12px rgba(0,0,0,.6);z-index:48;text-align:center;pointer-events:none;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#pop{position:absolute;top:34%;left:50%;width:96%;transform:translate(-50%,-50%) scale(.7);z-index:49;text-align:center;pointer-events:none;opacity:0;transition:all .18s ease}
+#pop.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#pop .zh{font-size:clamp(30px,5.6vw,60px);line-height:1.2;overflow-wrap:anywhere;font-weight:900;text-shadow:0 4px 16px rgba(0,0,0,.65)}
+#pop .en{font-size:clamp(14px,2.4vw,24px);font-weight:800;letter-spacing:.14em;overflow-wrap:anywhere;color:#ffe9a8;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+#count{position:absolute;top:16%;right:6%;z-index:46;width:110px;height:110px;border-radius:50%;display:none;align-items:center;justify-content:center;
+ background:radial-gradient(circle,rgba(255,70,50,.92),rgba(190,20,20,.75));font-size:58px;font-weight:900;box-shadow:0 0 0 6px rgba(255,90,70,.45),0 10px 26px rgba(0,0,0,.45)}
+#count.on{display:flex;animation:breathe .5s ease-in-out infinite alternate}
+@keyframes breathe{from{transform:scale(.88)}to{transform:scale(1.1)}}
+#dodgeBtns{display:none;gap:12px;justify-content:center;flex:none}
+#dodgeBtns.on{display:flex}
+#dodgeBtns button{width:76px;height:76px;border-radius:50%;font-size:32px;background:rgba(255,252,244,.95);color:#17301f;box-shadow:0 8px 20px rgba(0,0,0,.4);transition:background .12s,transform .12s}
+#dodgeBtns button.tilt{background:#ffd94d;transform:scale(1.14)}
+#dodgeBtns button.sel{background:#ffd94d;outline:4px solid #fff}
+#frost{position:absolute;inset:0;z-index:40;display:none;align-items:center;justify-content:center;gap:12px;padding:10px;
+ background:rgba(220,240,230,.28);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+#frost.on{display:flex}
+.choice{width:min(240px,44%);min-width:0;padding:20px 6px;text-align:center;color:#17301f;box-shadow:0 12px 28px rgba(0,0,0,.4)}
+.choice b{font-size:clamp(18px,4.4vw,34px);display:block;letter-spacing:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2}.choice span{font-size:14px;display:block;margin-top:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#passBtn{background:#bfe6c8}#shotBtn{background:#ffd94d}
+/* 射門 */
+/* 上下延伸不用模糊（Mark 定案）：上方銳利天空漸層、下方水彩草地磚延伸，場景比例與判定不變 */
+#shot{position:absolute;inset:0;z-index:35;display:none;align-items:center;justify-content:center;cursor:crosshair;touch-action:none;
+ background:linear-gradient(180deg,transparent 55%,rgba(20,70,35,.18) 100%),url(assets/attack_grass.webp) center bottom/720px 180px repeat-x,
+  url(assets/stadium_bg.webp) center top/cover no-repeat,#79b84f}
+#shotScene{position:relative;flex:none;background:url(assets/shot_goal_bg.webp) center/cover no-repeat;box-shadow:0 0 0 1px rgba(20,60,35,.25)}
+#shot.on{display:flex}
+#shot.s1 #shotScene{background-image:url(assets/shot_goal_bg_s1.webp)}
+#shot.s2 #shotScene{background-image:url(assets/shot_goal_bg_s2.webp)}
+body.night #stands{background-image:url(assets/stadium_bg_night.webp)}
+body.night #shot{background:linear-gradient(180deg,transparent 45%,rgba(5,35,20,.45) 100%),url(assets/attack_grass_night.webp) center bottom/720px 180px repeat-x,
+  url(assets/stadium_bg_night.webp) center top/cover no-repeat,#1d5c38}
+body.night #shotScene{background-image:url(assets/shot_goal_bg_night.webp)}
+body.night #shot.s1 #shotScene{background-image:url(assets/shot_goal_bg_night_s1.webp)}
+body.night #shot.s2 #shotScene{background-image:url(assets/shot_goal_bg_night_s2.webp)}
+/* 決賽夜場（Mark 定案重畫國際規格運動場）：四角燈塔+看台觀眾+草地受光畫進背景本身，
+   不再疊光暈光束（會變霧）；夜場背景無球門無人物，球門程式疊 #shotGoal 對齊 GOAL_RECTS。 */
+body.night #game{background:#1d5c38}
+body.night #grass{background-image:url(assets/attack_grass_night.webp)}
+body.night #stands{background-position:center 30%;opacity:1}
+body.night #gkScene{background:url(assets/gk_bg_night.webp) center/cover no-repeat}
+body.night .actor,body.night #gk{filter:drop-shadow(0 10px 8px rgba(0,0,0,.35))}
+body.night #defender{z-index:4}
+/* 白天三階背景本身已畫水彩球門與球網，#shotGoal 只保留判定定位、不再疊框疊網，避免雙框；
+   夜場背景無球門，才疊同一張水彩門框資產，網改淡菱形降低即時運算感。 */
+#shotGoal{display:block;position:absolute;z-index:1;pointer-events:none;border:0;box-sizing:border-box;background:none;box-shadow:none}
+body.night #shotGoal{
+ background:url(assets/goal_frame.webp) center/100% 100% no-repeat,
+  repeating-linear-gradient(45deg,rgba(255,255,255,.30) 0 1px,transparent 1px 15px),repeating-linear-gradient(-45deg,rgba(255,255,255,.30) 0 1px,transparent 1px 15px),rgba(10,40,70,.08);
+ box-shadow:inset 0 14px 14px -10px rgba(0,0,0,.30)}
+body.night #shotGoal::after{content:"";position:absolute;left:-4%;right:-4%;bottom:-2px;height:3px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.7) 8%,rgba(255,255,255,.9) 50%,rgba(255,255,255,.7) 92%,transparent)}
+#shot.s1 #shotGoal{left:38%;top:57%;width:24.4%;height:14.1%}
+#shot.s2 #shotGoal{left:28.7%;top:44.1%;width:42.5%;height:24.7%}
+#shot.s3 #shotGoal{left:12%;top:30%;width:76.5%;height:41%}
+body.night #shot.s1 #shotGoal{left:38%;top:46.4%;width:24.4%;height:14.1%} /* 一階門線貼近看台前廣告牌，不留空草地 */
+body.night #shot.s2 #shotGoal{left:28.7%;top:36.8%;width:42.5%;height:24.7%}
+body.night #shot.s3 #shotGoal{left:12%;top:20.5%;width:76.5%;height:41%}
+#gk{z-index:3;position:absolute;left:50%;bottom:24%;height:32%;transform:translateX(-50%);pointer-events:none;transition:left .45s ease,bottom .45s ease,transform .45s ease}
+#shotBall{position:absolute;left:50%;bottom:5%;width:clamp(36px,7.2vh,56px);transform:translateX(-50%);pointer-events:none;z-index:5}
+#cross{position:absolute;width:44px;height:44px;margin:-22px;border:3px solid #ffd94d;border-radius:50%;display:none;pointer-events:none;z-index:6}
+#cross:before,#cross:after{content:"";position:absolute;background:#ffd94d}
+#cross:before{left:50%;top:-9px;width:3px;height:56px;margin-left:-1.5px}
+#cross:after{top:50%;left:-9px;height:3px;width:56px;margin-top:-1.5px}
+.sceneHint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(8,35,20,.88);padding:8px 18px;border-radius:999px;font-size:16px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;z-index:9;text-align:center;max-width:96%;width:max-content}
+/* 防守攔截（Mark 定案角度）：上面電腦與下面玩家比例差不多＝近距離全圖草地視角；
+   一般場地（日場）上緣只有樹叢；決賽夜場上緣只有藍白廣告板。不看台、不遠球門、不天空。 */
+#defense{position:absolute;inset:0;z-index:34;display:none;touch-action:none;
+ background:url(assets/defense_bg.webp) center top/cover no-repeat}
+body.night #defense{background:url(assets/defense_bg_night.webp) center top/cover no-repeat}
+/* 圖層順序：背景看台<球網<人物/門將<球<場景提示<HUD/pop；防守/射門/守門時底層人物文字不露出 */
+#stage:has(#defense.on) #player,#stage:has(#defense.on) #defender,#stage:has(#defense.on) #goal,
+#stage:has(#shot.on) #player,#stage:has(#shot.on) #defender,#stage:has(#shot.on) #goal,
+#stage:has(#gkScene.on) #player,#stage:has(#gkScene.on) #defender,#stage:has(#gkScene.on) #goal{visibility:hidden}
+#gkHint{bottom:auto;top:8px;z-index:11} /* 守門提示在上，不與底部加油團重疊 */
+#defense.on{display:block}
+#cpuAtk{left:50%;top:4%;height:34%;z-index:3}
+#myDef{left:50%;bottom:6%;height:42%;z-index:5}
+#defBall{width:38px;z-index:4;opacity:0} /* 鏡頭在玩家後：球未過玩家前在人物後被遮蔽，過線才到前景 */
+#passDir{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:9;display:none;gap:14px}
+#passDir.on{display:flex}
+#passDir button{font-size:19px;font-weight:800;padding:12px 26px;background:#ffd94d;color:#241a04}
+/* 玩家守門真實比例（Mark 定案，參考真實門後視角）：鏡頭在網子內往外看，
+   球網（#gkNet）只張在左柱/橫樑/右柱框內（與 #gkGoal/#gkFrame 同矩形，layoutGkScene 同步），
+   不是全屏；中等淡化（白線約 34%、1.5px＋輕暗影）看得出是網、不像鐵絲網，
+   框外天空/樹叢/看台/草地無網，預判圈在網後仍清楚；一般場地（日場 gk_bg）草地邊緣是矮樹叢、無廣告板，
+   決賽夜場（gk_bg_night）邊緣才是藍白廣告板＋看台燈塔。
+   球門 7.32x2.44m＝寬高比 3:1 寬而低（layoutGkScene 以舞台像素鎖定，不用 % 高拉成方框）；
+   門柱左/橫樑上/門柱右＋底下草地門線＝預判框範圍，預判圈不出框；
+   玩家門將背影置中站在門柱底連線之前（靠射手側），高＝球門高 76%（185/244cm）；
+   鏡頭約門線後 12m 長焦：射手在罰球點（門線前 11m、距鏡頭約 23m），
+   身高約門將 51%（11.7/23），腳底在罰球點（畫面 51% 高），略偏右助跑；
+   禁區線透視同模型投影：地平線 28%、門線 72%、罰球點 51%、小禁區邊 58.2%、禁區邊 46.5%。
+   圖層（後→前）：背景/看台/草地 z0 < 射手 z3 < 預判圈 z4 < 飛行球 z5（被門將遮蔽）
+   < 玩家門將 z6 < 破門後進網的球 z7（留在畫面前景）< 球網 z8（只在門框內，淡化覆蓋框內門將/球/草皮）
+   < 門柱/橫樑/門線 z9（預判圈與球動起來會被門柱、門將、球遮蔽）< 加油團/提示/倒數。
+   被門柱遮蔽的球＝射到門外（中柱/踢飛走門柱後）；被擋下的球留在門將後被遮蔽。 */
+#gkScene{position:absolute;inset:0;z-index:36;display:none;overflow:hidden;touch-action:none;
+ background:url(assets/gk_bg.webp) center/cover no-repeat}
+#gkScene.on{display:block}
+#gkPitch{z-index:1;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#gkGoal{z-index:4;position:absolute;left:6%;top:44%;width:88%;aspect-ratio:3/1;cursor:crosshair;background:transparent;overflow:hidden}
+#gkFrame{z-index:9;position:absolute;left:6%;top:44%;width:88%;aspect-ratio:3/1;pointer-events:none;box-sizing:border-box;border:0;
+ background:url(assets/goal_frame.webp) center/100% 100% no-repeat,
+  radial-gradient(ellipse 46px 12px at 10px 100%,rgba(0,0,0,.32),transparent 70%),
+  radial-gradient(ellipse 46px 12px at calc(100% - 10px) 100%,rgba(0,0,0,.32),transparent 70%)}
+/* 門框內球網（Mark 定案：網子只張在左上右柱子內、要淡化，不是全屏）：
+   與 #gkGoal/#gkFrame 同矩形（CSS 預設同值、layoutGkScene 以像素同步三者），
+   框外完全無網；菱形網眼 26px，中等淡化——白線約 34% 不透明、1.5px＋輕暗影線，
+   看得出是網但不像鐵絲網，預判圈/門將/射手在網後仍清楚；pointer-events none 不擋點擊。
+   門柱/橫樑 z9 在網前保持門框輪廓，破門球 z7 在網後被淡網覆蓋。 */
+#gkNet{z-index:8;position:absolute;left:6%;top:44%;width:88%;aspect-ratio:3/1;pointer-events:none;
+ background:repeating-linear-gradient(45deg,rgba(255,255,255,.34) 0 1.5px,rgba(15,35,25,.13) 1.5px 2.4px,transparent 2.4px 26px),
+  repeating-linear-gradient(-45deg,rgba(255,255,255,.34) 0 1.5px,rgba(15,35,25,.13) 1.5px 2.4px,transparent 2.4px 26px)}
+/* 下面沒有框：只有草地上的門線（畫線，非門框），兩端延伸出門柱外 */
+#gkFrame::after{content:"";position:absolute;left:-5%;right:-5%;bottom:-3px;height:6px;pointer-events:none;
+ background:linear-gradient(90deg,transparent,rgba(255,255,255,.72) 7%,rgba(255,255,255,.94) 50%,rgba(255,255,255,.72) 93%,transparent);
+ box-shadow:0 2px 3px rgba(0,0,0,.22)}
+#gkShooter{left:60%;top:40%;height:11%;z-index:3}
+#myGk{left:50%;bottom:28.8%;height:22%;z-index:6;transition:left .4s ease,bottom .4s ease,transform .4s ease}
+#gkBall{width:44px;z-index:5;opacity:0;transform:translate(-50%,-50%)}
+.pred{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:4px solid rgba(255,217,77,.95);
+ background:radial-gradient(circle,rgba(255,217,77,.34),rgba(255,140,40,.12));display:flex;align-items:center;justify-content:center;
+ font-weight:900;color:#fff;font-variant-numeric:tabular-nums;text-shadow:0 0 4px rgba(0,0,0,.95),0 2px 6px rgba(0,0,0,.8);pointer-events:none;z-index:4;animation:predBreathe 1.8s ease-in-out infinite alternate} /* 數字加深描邊，在球網後仍清楚；呼吸慢而小、不閃 */
+@keyframes predBreathe{from{transform:translate(-50%,-50%) scale(.98)}to{transform:translate(-50%,-50%) scale(1.02)}} /* 保留置中位移，舊 breathe 只有 scale 會覆蓋 translate 造成圈跳位閃爍 */
+#gkCount{position:absolute;top:3%;left:4%;z-index:11;width:92px;height:92px;border-radius:50%;display:none;align-items:center;justify-content:center;
+ background:radial-gradient(circle,rgba(255,70,50,.92),rgba(190,20,20,.75));font-size:50px;font-weight:900;box-shadow:0 0 0 6px rgba(255,90,70,.45)}
+#gkCount.on{display:flex;animation:breathe 1s ease-in-out infinite alternate}
+#cheer{position:absolute;left:0;right:0;bottom:-4px;width:100%;z-index:10;pointer-events:none;transform:translateY(112%);transition:transform .55s ease}
+#cheer.on{transform:translateY(0)}
+#turnOverlay{position:absolute;inset:0;z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;
+ background:rgba(8,35,20,.9);text-align:center;padding:20px}
+#turnOverlay.on{display:flex}
+#turnOverlay .big{font-size:clamp(28px,5vw,48px);font-weight:900}
+#turnOverlay .flag{width:96px}
+/* 換邊全螢幕橫幅（Mark 定案）：全屏背景虛化，中間國家代表色塊貼齊左右邊（全寬橫幅、非卡片），
+   文字飛入急煞停中間再往另一邊飛出；我方進攻自左飛、敵方進攻自右飛，方向不同營造換邊 */
+#turnBanner{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;overflow:hidden;
+ background:rgba(6,24,14,.45);backdrop-filter:blur(14px) saturate(.7);-webkit-backdrop-filter:blur(14px) saturate(.7)}
+#turnBanner.on{display:flex}
+/* 色塊簡化（Mark：特效疊太多不鮮明，要簡明）：純色水彩底只一層上下明暗漸層，
+   上下只留副色純色邊（花紋拿掉，Mark 補充），粗字只陰影不描邊，國旗只柔光暈不套框。
+   對比照 WCAG：主/副字與底色全數 >=4.5:1（黃底改深字、橘/天藍底壓深保白字） */
+#turnBanner .bar{position:relative;width:100vw;max-width:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ padding:clamp(48px,7.5vh,72px) 5vw;text-align:center;border:none;border-radius:0;color:#fff;overflow:hidden;
+ background:linear-gradient(180deg,color-mix(in srgb,var(--tc1,#9c3a3f) 92%,#fff),var(--tc1,#9c3a3f) 55%,color-mix(in srgb,var(--tc1,#9c3a3f) 90%,#000));
+ box-shadow:0 18px 40px rgba(0,0,0,.45)}
+#turnBanner .bar::before,#turnBanner .bar::after{content:"";position:absolute;left:0;right:0;height:16px;z-index:0;pointer-events:none;
+ background:var(--tc2,#2c3e8f)}
+#turnBanner .bar::before{top:0}
+#turnBanner .bar::after{bottom:0}
+#turnBanner .who{position:relative;z-index:1}
+/* 國旗只柔光暈：白光為主，白底/淺底國旗（日本英格蘭德國烏拉圭）金光，瑞典不用金光（Mark 定案）白光 */
+#turnBanner .bar .flag{width:92px;border-radius:7px;flex:none;
+ box-shadow:0 0 18px 4px rgba(255,255,255,.65)}
+#turnBanner .bar[data-code="JPN"] .flag,#turnBanner .bar[data-code="ENG"] .flag,
+#turnBanner .bar[data-code="GER"] .flag,#turnBanner .bar[data-code="URU"] .flag{
+ box-shadow:0 0 18px 5px rgba(255,190,40,.75)}
+#turnBanner .bar[data-code="ARG"] .flag{box-shadow:0 0 18px 5px rgba(18,58,95,.45)}
+/* 阿根廷：天藍白直條紋純底、深藍粗字（最差對比條紋上 4.6:1） */
+#turnBanner .bar[data-code="ARG"]{background:repeating-linear-gradient(90deg,#6fa8d8 0 92px,#f2f7fb 92px 184px)}
+#turnBanner .bar[data-code="ARG"] .who{color:#123a5f;
+ text-shadow:0 1px 6px rgba(255,255,255,.45)}
+/* 黃色橫幅改深字保對比（巴西深綠字 5.6:1、瑞典深藍字 5.2:1），不用描邊 */
+#turnBanner .bar[data-code="BRA"] .who{color:#173d1f;
+ text-shadow:0 1px 6px rgba(255,255,255,.35)}
+#turnBanner .bar[data-code="SWE"] .who{color:#0b3d66;
+ text-shadow:0 1px 6px rgba(255,255,255,.35)}
+#turnBanner .who{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 16px;
+ font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif;
+ font-size:clamp(44px,8.5vw,92px);font-weight:900;letter-spacing:.04em;color:#fff;
+ text-shadow:0 2px 10px rgba(0,0,0,.35);white-space:normal;overflow-wrap:anywhere;line-height:1.15;will-change:transform,opacity}
+#turnBanner.fromL .who{animation:bannerTextL 1.9s cubic-bezier(.16,.84,.24,1) both}
+#turnBanner.fromR .who{animation:bannerTextR 1.9s cubic-bezier(.16,.84,.24,1) both}
+@keyframes bannerTextL{0%{transform:translateX(-110vw) skewX(-7deg);opacity:0}24%{transform:translateX(2.5vw) skewX(2deg);opacity:1}
+ 32%,72%{transform:translateX(0) skewX(0);opacity:1}100%{transform:translateX(110vw) skewX(7deg);opacity:0}}
+@keyframes bannerTextR{0%{transform:translateX(110vw) skewX(7deg);opacity:0}24%{transform:translateX(-2.5vw) skewX(-2deg);opacity:1}
+ 32%,72%{transform:translateX(0) skewX(0);opacity:1}100%{transform:translateX(-110vw) skewX(-7deg);opacity:0}}
+
+/* 12面足球骰抽道具（Mark 定案）：獲勝宣布時背景虛化，骰子自畫面一側滾入中央停下，
+   點一下真實滾動（拋起彈跳、減速、落地陰影、喀噠聲），結果預抽、停下中獎面正面朝玩家。
+   正十二面體 12 個五邊形面（足球黑塊同形）：跑鞋4/手套4/加油團3/星星再丟1 */
+#diceOverlay{--dice-table:75%;--dice-item-top:29%;position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding-top:5vh;
+ background:rgba(4,24,14,.42);backdrop-filter:blur(14px) saturate(1.25);-webkit-backdrop-filter:blur(14px) saturate(1.25);
+ text-align:center;padding:16px;overflow:hidden}
+#diceOverlay.on{display:flex}
+#diceTitle{font-size:clamp(30px,6vw,54px);font-weight:900;color:#ffe9a8;text-shadow:0 4px 20px rgba(0,0,0,.75);line-height:1.15}
+#diceSub{font-size:clamp(16px,2.6vw,22px);font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.8);min-height:1.4em}
+#diceStage{position:absolute;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);width:min(340px,72vw);height:min(340px,72vw)}
+/* iPad/大螢幕骰子適中（Mark）：舞台上限360px且不超過44dvh，骰子視覺直徑約274px，不過大過小；碰撞邊界由舞台寬推算自動同步 */
+@media (min-width:700px){#diceStage{width:min(360px,44dvh,60vw);height:min(360px,44dvh,60vw)}}
+#diceShadow{position:absolute;left:50%;bottom:2%;width:62%;height:11%;transform:translateX(-50%);
+ background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 68%);border-radius:50%}
+#diceMove{position:absolute;inset:0;will-change:transform}
+#diceScene{position:absolute;inset:0;perspective:1100px}
+#dice{position:absolute;left:50%;top:50%;width:46%;height:46%;margin:-23% 0 0 -23%;
+ transform-style:preserve-3d;cursor:pointer;will-change:transform}
+#diceOverlay.rolling #dice{cursor:default}
+.dface{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+ /* 足球配色（Mark）：黑邊框五邊形＋白面＋中央黑五邊形塊，像足球黑白拼皮；
+    外五邊形微放大2%封接縫，相鄰面黑邊互相疊住成足球縫線 */
+ clip-path:polygon(50% -1%,98.6% 34.2%,80% 91.3%,20% 91.3%,1.4% 34.2%);
+ background:#14181c;
+ color:#14181c;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.dface::before{content:"";position:absolute;inset:3.5% 4.5% 4.5%;
+ background:linear-gradient(150deg,#ffffff 0%,#f7f5ee 55%,#e3ded0 100%);
+ clip-path:polygon(50% 0%,97.6% 34.5%,79.4% 90.5%,20.6% 90.5%,2.4% 34.5%)}
+.dface::after{content:"";position:absolute;inset:13% 23% 32%;background:#20262b;
+ clip-path:polygon(50% 0%,97.6% 34.5%,79.4% 90.5%,20.6% 90.5%,2.4% 34.5%)}
+.dface .dic{position:relative;z-index:1;width:56%;height:40%;margin-bottom:8%}
+.dface .dic svg{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
+.dface .dnm{position:relative;z-index:1;font-size:clamp(11px,2.6vw,15px);font-weight:900;color:#14181c;white-space:nowrap}
+.dface.star::before{background:linear-gradient(150deg,#fff6cf,#ffd94d 60%,#e8b93c)}
+.dface.win{filter:brightness(1.18) saturate(1.25)}
+#diceTitle,#diceSub,#diceResult,#diceHint,#diceItem{pointer-events:none} /* 文字層不擋骰子點擊（星星再丟失效修正） */
+/* 抽到道具揭曉（Mark：像哆啦A夢抽道具）：骰子上方道具名，背後旋轉金光放射；骰子下方才寫說明 */
+#diceItem{position:absolute;left:50%;top:var(--dice-item-top);transform:translate(-50%,-50%) scale(.6);z-index:1; /* 金光在道具名字與骰子圖之後，不蓋字圖（Mark） */
+ font-size:clamp(34px,7vw,64px);font-weight:900;letter-spacing:.06em;white-space:nowrap;color:#fff3c4;
+ text-shadow:0 0 18px rgba(255,196,0,.95),0 0 42px rgba(255,160,0,.75),0 4px 14px rgba(0,0,0,.65);
+ opacity:0;transition:opacity .25s ease,transform .45s cubic-bezier(.2,1.6,.4,1)}
+#diceItem::before{content:"";position:absolute;left:50%;top:50%;width:min(560px,92vw);aspect-ratio:1;
+ transform:translate(-50%,-50%);z-index:-1;border-radius:50%;
+ background:repeating-conic-gradient(from 0deg,rgba(255,205,40,.55) 0deg 9deg,rgba(255,205,40,0) 9deg 20deg);
+ -webkit-mask:radial-gradient(circle,#000 0 32%,transparent 68%);mask:radial-gradient(circle,#000 0 32%,transparent 68%);
+ animation:diceRays 9s linear infinite}
+#diceItem::after{content:"";position:absolute;left:50%;top:50%;width:min(380px,78vw);aspect-ratio:1;
+ transform:translate(-50%,-50%);z-index:-1;border-radius:50%;
+ background:radial-gradient(circle,rgba(255,224,120,.75) 0%,rgba(255,190,30,.35) 42%,transparent 70%)}
+#diceItem.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+@keyframes diceRays{to{transform:translate(-50%,-50%) rotate(360deg)}}
+/* 桌面下方說明/收下鈕/提示改直向堆疊（Mark：收下鈕跟說明疊在一起、下面擠）：
+   依序排不互疊，整組錨在虛擬桌面下方 */
+#diceBottom{position:absolute;left:0;right:0;top:calc(var(--dice-table) + 10px);z-index:3;
+ display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 16px;pointer-events:none}
+#diceResult{font-size:clamp(22px,4.2vw,36px);font-weight:900;color:#fff;text-shadow:0 3px 16px rgba(0,0,0,.85);min-height:1.35em;line-height:1.3}
+#diceResult b{color:#ffe9a8}
+#diceBtn{font-size:22px;font-weight:900;padding:13px 46px;border-radius:999px;background:#e8b93c;color:#241a04;
+ box-shadow:0 8px 22px rgba(0,0,0,.45);display:none;pointer-events:auto}
+#diceBtn.on{display:block}
+#diceHint{font-size:15px;font-weight:700;color:rgba(255,255,255,.92);text-shadow:0 1px 8px rgba(0,0,0,.8)}
+/* 手機直式：虛擬桌面提高（75%→64%），下方說明/按鈕/提示有空間不擠（Mark）；
+   道具名降到上方說明與骰子中間（約30%） */
+@media (max-width:600px) and (orientation:portrait){
+ #diceOverlay{--dice-table:68%;--dice-item-top:30%;padding-top:3.5vh}
+ #diceTitle{font-size:clamp(28px,8vw,40px)}#diceSub{font-size:16px}
+ #diceStage{width:min(300px,74vw);height:min(300px,74vw)}
+ #diceItem{font-size:clamp(32px,9vw,44px)}}
+/* 矮視窗（手機橫向）：舞台縮小、桌面70%、字級收緊，堆疊不溢出 */
+@media (max-height:560px){
+ #diceOverlay{--dice-table:70%;--dice-item-top:25%;padding-top:2vh;gap:2px}
+ #diceStage{width:min(200px,52vh);height:min(200px,52vh)}
+ #diceTitle{font-size:26px}#diceSub{font-size:15px;min-height:1.2em}
+ #diceItem{font-size:30px}
+ #diceBottom{gap:5px;top:calc(var(--dice-table) + 6px)}
+ #diceResult{font-size:20px;min-height:1.25em}
+ #diceBtn{font-size:18px;padding:8px 34px}
+ #diceHint{font-size:13px}}
+
+/* 結算 */
+#result{align-items:center;justify-content:center;background:linear-gradient(rgba(8,40,24,.55),rgba(8,40,24,.88)),url(assets/stadium_bg.webp) center 30%/cover;text-align:center;padding:20px;overflow:auto}
+#result.on{display:flex}
+#result .card{background:rgba(255,252,244,.97);color:#17301f;border-radius:22px;padding:26px 38px;max-width:min(620px,94vw)}
+#result h2{margin:0 0 8px;font-size:36px}#result p{font-size:18px;line-height:1.75;margin:6px 0}
+/* 賽後頒獎：台灣捧盃照（盃為中心、低角度夜空），CHAMPION 金色霓虹在上方夜空，不壓臉 */
+#champion{background:#06182e;overflow:hidden;align-items:center;justify-content:center}
+#champion.on{display:flex}
+.chStage{position:relative;width:min(100vw,calc(100dvh*4/3));height:min(100dvh,75vw);overflow:hidden;background:#06182e;container-type:inline-size}
+.chPhoto{position:absolute;inset:0;background:url(assets/taiwan_champion_trophy.webp) center 50%/cover no-repeat;animation:chZoom 7s ease-out both}
+@keyframes chZoom{from{transform:scale(1.04)}to{transform:scale(1)}}
+.chWord{position:absolute;left:0;right:0;top:2.8%;z-index:3;text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:6.4cqw;font-weight:900;letter-spacing:.18em;line-height:1;color:#ffe9a8;
+ text-shadow:0 0 6px rgba(255,255,255,.95),0 0 16px rgba(255,214,90,.95),0 0 34px rgba(255,170,0,.9),0 0 64px rgba(255,140,0,.75),0 3px 10px rgba(0,0,0,.55);
+ animation:chWordIn .9s cubic-bezier(.2,1.3,.3,1) .45s both}
+@keyframes chWordIn{from{opacity:0;transform:translateY(18px) scale(.92)}to{opacity:1;transform:none}}
+.chBar{position:absolute;left:50%;bottom:3.2%;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:1.6cqw;max-width:96%;
+ padding:1.1cqw 2.2cqw;border-radius:999px;color:#fff;background:rgba(3,10,26,.58);border:1px solid rgba(255,233,168,.45);
+ backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4);
+ font-size:2.35cqw;font-weight:900;white-space:nowrap;animation:chWordIn .7s ease 1s both}
+.chBar .flag{display:inline-block;width:4.6cqw;height:auto;aspect-ratio:3/2;border-radius:3px;overflow:hidden;vertical-align:-.12em}
+.chBar .flag svg{width:100%;height:100%;display:block}
+.chBtns{position:absolute;right:2.2%;bottom:3.2%;z-index:5;display:flex;gap:8px}
+.chBtns button{padding:10px 18px;border-radius:999px;font-size:16px;font-weight:900;cursor:pointer;border:1px solid rgba(255,255,255,.55);
+ color:#fff;background:rgba(3,10,26,.55);backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
+.chBtns .chAgain{background:#ffe9a8;color:#17301f;border-color:#ffe9a8}
+@media (max-width:600px){.chBar{left:2%;transform:none;font-size:3.4cqw;padding:1.6cqw 2.6cqw;bottom:12%}.chBtns{right:2%;bottom:3%}.chBtns button{padding:8px 14px;font-size:14px}}
+/* 落敗結算：台灣開賽列隊圖（不用慶祝圖），中文一行、英文一行壓上方夜空，不壓臉 */
+#defeat{background:#06182e;overflow:hidden;align-items:center;justify-content:center}
+#defeat.on{display:flex}
+.dfPhoto{position:absolute;inset:0;background:url(assets/taiwan_final_lineup.webp) center 50%/cover no-repeat;animation:chZoom 7s ease-out both}
+.dfTitle{position:absolute;left:0;right:0;top:3.2%;z-index:3;text-align:center;color:#fff;animation:chWordIn .9s cubic-bezier(.2,1.3,.3,1) .35s both}
+.dfZh{white-space:nowrap;font-size:5.6cqw;font-weight:900;letter-spacing:.14em;line-height:1.15;text-shadow:0 0 18px rgba(255,233,168,.55),0 3px 14px rgba(0,0,0,.85)}
+.dfEn{white-space:nowrap;font-size:3.1cqw;font-weight:900;letter-spacing:.34em;line-height:1.3;color:#ffe9a8;text-shadow:0 2px 12px rgba(0,0,0,.85)}
+
+/* 決賽 intro：台灣列隊圖 4:3 滿版，膝上 pan 3-4 人帶過 11 人 -> 拉遠全景上方夜空壓介紹 -> 對手國旗字卡（跳過列隊） */
+#finalIntro{background:#06182e;overflow:hidden;align-items:center;justify-content:center}
+#finalIntro.on{display:flex}
+.fiStage{position:relative;width:min(100vw,calc(100dvh*4/3));height:min(100dvh,75vw);overflow:hidden;background:#000;container-type:inline-size}
+.fiPhoto{position:absolute;inset:0;background:url(assets/taiwan_final_lineup.webp) 0% 42%/310% auto no-repeat;transition:background-position 4.6s ease-in-out,background-size 1.6s ease-in-out,opacity .6s ease}
+.fiNight{position:absolute;inset:0;background:url(assets/stadium_bg_night.webp) center 32%/cover no-repeat;opacity:0;transition:opacity .6s ease}
+#finalIntro.pan .fiPhoto{background-position:100% 42%}
+#finalIntro.wide .fiPhoto,#finalIntro.tilt .fiPhoto{background-size:100% auto;background-position:50% 50%} /* 100%可transition，cover不行，zoom out才看得到 */
+#finalIntro.tilt .fiPhoto{transform:translateY(10%) scale(1.15)} /* 原圖覆蓋不露黑邊，不硬補黑條 */
+.fiPhoto,.fiPhotoOpp{will-change:transform}
+#finalIntro .fiPhoto{transition:background-position 4.6s ease-in-out,background-size 1.6s ease-in-out,opacity .6s ease,transform 1.1s ease-in-out}
+#finalIntro.opp .fiPhoto,#finalIntro.opppan .fiPhoto,#finalIntro.oppwide .fiPhoto,#finalIntro.opptilt .fiPhoto{opacity:0}
+#finalIntro.opp .fiNight{opacity:1}
+.fiPhotoOpp{position:absolute;inset:0;background-position:100% 42%;background-size:310% auto;background-repeat:no-repeat;opacity:0;transition:background-position 4.6s ease-in-out,background-size 1.6s ease-in-out,opacity .6s ease}
+#finalIntro.opppan .fiPhotoOpp{opacity:1;background-position:0% 42%}
+#finalIntro.oppwide .fiPhotoOpp,#finalIntro.opptilt .fiPhotoOpp{opacity:1;background-size:100% auto;background-position:50% 50%}
+#finalIntro.opptilt .fiPhotoOpp{transform:translateY(10%) scale(1.15)}
+#finalIntro .fiPhotoOpp{transition:background-position 4.6s ease-in-out,background-size 1.6s ease-in-out,opacity .6s ease,transform 1.1s ease-in-out}
+.fiCard{position:absolute;top:2.5%;left:3.5%;z-index:3;color:#fff;background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(8,28,58,.55));backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);border:1px solid rgba(255,255,255,.42);box-shadow:0 18px 48px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.45);border-radius:18px;padding:10px 18px;opacity:0;transform:translateX(-56px) scale(.96);transition:opacity .55s ease,transform .65s cubic-bezier(.2,1.4,.3,1);width:min(400px,34%);max-width:34%}
+#finalIntro.tilt .fiCard.tpe{opacity:1;transform:none}
+.fiCard.oppCard{left:auto;right:3.5%;top:2.5%;width:min(390px,33%);max-width:33%;text-align:left;transform:translateX(56px) scale(.96)}
+#finalIntro.opp .fiCard.oppCard,#finalIntro.opptilt .fiCard.oppCard{opacity:1;transform:none}
+.fiCard .flag{width:clamp(52px,7vw,78px);height:auto;aspect-ratio:3/2;border-radius:7px;box-shadow:0 8px 22px rgba(0,0,0,.5);display:block}
+.fiCard .flag svg{width:100%;height:100%}
+.fiCardHead{display:flex;align-items:center;gap:clamp(8px,1.4vw,16px);min-width:0}.fiCardNames{min-width:0}.fiCardHead .flag{flex:0 0 auto}.fiCardName{white-space:nowrap;font-size:clamp(24px,3.4vw,40px);font-weight:900;line-height:1.15;text-shadow:0 3px 12px rgba(0,0,0,.7)}
+.fiCardEn{font-size:clamp(14px,1.9vw,22px);font-weight:800;letter-spacing:.12em;color:#ffe9a8;white-space:nowrap}
+.fiCardInfo{font-size:clamp(13px,1.85vw,21px);font-weight:800;line-height:1.45;margin-top:6px;width:100%}
+.fiCardInfo b{color:#ffe9a8}
+#finalIntro .fiCard .fiCardInfo .fiLine .flag{display:inline-block;width:1.3em;height:auto;aspect-ratio:3/2;vertical-align:-.14em;margin:0 .16em;border-radius:2px;overflow:hidden;box-shadow:none}.fiLine .flag svg{width:100%;height:100%;display:block}
+.fiCard>*{opacity:0;transform:translateX(-34px)}
+.fiCard.oppCard>*{transform:translateX(34px)}
+#finalIntro.tilt .fiCard.tpe>*,#finalIntro.opp .fiCard.oppCard>*,#finalIntro.opptilt .fiCard.oppCard>*{animation:fiLineIn .5s cubic-bezier(.2,1.3,.3,1) forwards}
+#finalIntro.tilt .fiCard.tpe>*:nth-child(1),#finalIntro.opp .fiCard.oppCard>*:nth-child(1),#finalIntro.opptilt .fiCard.oppCard>*:nth-child(1){animation-delay:.35s}
+#finalIntro.tilt .fiCard.tpe>*:nth-child(2),#finalIntro.opp .fiCard.oppCard>*:nth-child(2),#finalIntro.opptilt .fiCard.oppCard>*:nth-child(2){animation-delay:.55s}
+#finalIntro.tilt .fiCard.tpe>*:nth-child(3),#finalIntro.opp .fiCard.oppCard>*:nth-child(3),#finalIntro.opptilt .fiCard.oppCard>*:nth-child(3){animation-delay:.75s}
+#finalIntro.tilt .fiCard.tpe>*:nth-child(4),#finalIntro.opp .fiCard.oppCard>*:nth-child(4),#finalIntro.opptilt .fiCard.oppCard>*:nth-child(4){animation-delay:.95s}
+.fiLine{display:block;opacity:0;transform:translateX(-34px)}
+/* 本屆戰績兩筆欄位對齊：本屆/空白、八強/四強、比分、勝敗、國旗、國名同欄寬 */
+.fiCardInfo .fiMatch{display:grid;width:max-content;max-width:100%;grid-template-columns:1.95em 1.95em 1.6em .95em 1.3em 3em;column-gap:.18em;align-items:center;white-space:nowrap;font-size:min(.95em,2.05cqw);font-variant-numeric:tabular-nums}
+.fiMatch>*{min-width:0}.fiMatch .fiM-score b{color:#ffe9a8}.fiMatch .fiM-none{grid-column:2/-1}
+/* 小國旗 margin 必須蓋掉上方 .fiLine .flag 的 .16em 左右邊距（特異性更高），
+   否則旗寬1.3em+邊距.32em 超出 1.3em 欄寬，溢出壓到國名欄＝手機上看起來疊在一起 */
+#finalIntro .fiCard .fiCardInfo .fiMatch .flag{width:1.2em;margin:0;display:block}
+.fiCard.oppCard .fiLine{transform:translateX(34px)}
+#finalIntro.tilt .fiCard.tpe .fiLine,#finalIntro.opp .fiCard.oppCard .fiLine,#finalIntro.opptilt .fiCard.oppCard .fiLine{animation:fiLineIn .5s cubic-bezier(.2,1.3,.3,1) forwards}
+#finalIntro.tilt .fiLine:nth-child(1),#finalIntro.opp .fiCard.oppCard .fiLine:nth-child(1),#finalIntro.opptilt .fiLine:nth-child(1){animation-delay:1.15s}
+#finalIntro.tilt .fiLine:nth-child(2),#finalIntro.opp .fiCard.oppCard .fiLine:nth-child(2),#finalIntro.opptilt .fiLine:nth-child(2){animation-delay:1.35s}
+#finalIntro.tilt .fiLine:nth-child(3),#finalIntro.opp .fiCard.oppCard .fiLine:nth-child(3),#finalIntro.opptilt .fiLine:nth-child(3){animation-delay:1.55s}
+#finalIntro.tilt .fiLine:nth-child(4),#finalIntro.opp .fiCard.oppCard .fiLine:nth-child(4),#finalIntro.opptilt .fiLine:nth-child(4){animation-delay:1.75s}
+@keyframes fiLineIn{to{opacity:1;transform:none}}
+.fiFinalTag{position:absolute;top:8%;right:4.5%;z-index:3;text-align:right;color:#ffe9a8;font-weight:900;line-height:1;text-shadow:0 4px 18px rgba(0,0,0,.8);opacity:0;transition:opacity .55s ease}
+#finalIntro.wide .fiFinalTag,#finalIntro.oppwide .fiFinalTag{opacity:1} /* 字卡(tilt/opptilt)出現前 FINAL 先淡出，不跟毛玻璃疊 */
+.fiFinalTag .en{font-size:clamp(38px,6.5vw,78px);letter-spacing:.18em}
+.fiFinalTag .zh{font-size:clamp(18px,2.8vw,32px);letter-spacing:.5em;color:#fff;margin-top:4px}
+
+/* 電影級運鏡：暗角+轉播下三分之一+歡呼字幕+VS對決（上下黑邊已拿掉，不遮字卡與球員） */
+.fiVig{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,20,.45) 100%)}
+.fiLower{position:absolute;left:4.5%;bottom:10%;z-index:3;color:#fff;opacity:0;transform:translateX(-24px);transition:all .6s ease}
+#finalIntro.pan .fiLower,#finalIntro.opppan .fiLower{opacity:1;transform:none}
+.fiLower .bar{display:inline-block;background:#b3312c;padding:4px 14px;font-weight:900;letter-spacing:.2em;font-size:clamp(13px,1.8vw,20px)}
+.fiLower .nm{font-size:clamp(30px,5vw,58px);font-weight:900;text-shadow:0 4px 16px rgba(0,0,0,.8);line-height:1.1}
+.fiCheer{position:absolute;left:0;right:0;bottom:8.2%;z-index:3;text-align:center;color:#ffe9a8;font-weight:900;font-size:clamp(16px,2.6vw,30px);letter-spacing:.35em;text-shadow:0 3px 12px rgba(0,0,0,.9);opacity:0;transition:opacity .5s}
+#finalIntro.tilt .fiCheer,#finalIntro.opptilt .fiCheer{opacity:1}
+.fiVS{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;gap:4vw;background:rgba(3,10,26,.72);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .5s}
+#finalIntro.vs .fiVS{opacity:1}
+.fiVS .side{text-align:center;color:#fff}
+/* VS 國旗不加白光暈、其他不動（Mark 定案）；只有德國黑條會被黑底吃掉，
+   德國旗加一圈細淺框（outline 不佔版面、不擠比例）跟深底分開 */
+.fiVS .flag{display:block;width:clamp(110px,20vw,240px);height:auto;aspect-ratio:3/2;flex:none;border-radius:10px;overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.7);margin:auto}
+#fiVsFlagR.gerFrame .flag{outline:2px solid rgba(255,248,220,.95);outline-offset:2px}
+.fiVS .flag svg{width:100%;height:100%}
+.fiVS .nm{font-size:clamp(26px,4.5vw,52px);font-weight:900;margin-top:10px}
+.fiVS .vs{font-size:clamp(44px,8vw,96px);font-weight:900;color:#ffe9a8;text-shadow:0 6px 30px rgba(0,0,0,.9)}
+/* 拉回全隊照定格：不推鏡、不縮放，靜止一拍再 tilt */
+.fiSkip{position:absolute;right:12px;bottom:12px;z-index:9;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.5);box-shadow:0 6px 18px rgba(0,0,0,.35);backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4);cursor:pointer}.fiSkip::before{content:"";width:0;height:0;border-left:12px solid rgba(255,255,255,.95);border-top:7px solid transparent;border-bottom:7px solid transparent;margin-left:3px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
+
+@media (max-width:600px){.fiCard{padding:12px 10px 76px;left:auto;right:0;top:0;width:55%;max-width:55%;height:100%;border-radius:0;display:flex;flex-direction:column;justify-content:center}.fiCard.oppCard{left:auto;right:0;top:0;width:55%;max-width:55%}.fiCardHead{gap:7px}.fiCardName{font-size:clamp(19px,6vw,23px);line-height:1.08}.fiCardEn{font-size:clamp(10px,3vw,12px);letter-spacing:.04em;line-height:1.15}.fiCardInfo{font-size:14.5px;line-height:1.32;margin-top:5px}.fiCard .flag{width:min(48px,12vw)}.fiCheer{left:0;right:55%;bottom:9%;font-size:14px;letter-spacing:.1em;padding:0 8px}#finalIntro.tilt .fiCheer,#finalIntro.opptilt .fiCheer{opacity:0}.fiCardInfo .fiMatch{font-size:min(.9em,3.6vw);column-gap:.18em}}
+@media (max-height:560px){#player{height:48%}#qcard{padding:10px 12px}.opt{padding:9px 6px}h1{font-size:30px}.mode{height:84px;padding:10px 12px}.mode b{font-size:20px}.mode span{display:block;font-size:13px;margin-top:4px}.slot{min-height:40px;padding:6px 10px}}
+@media (max-width:600px){ /* 手機大廳：內容超高時靠上捲動，標題不被置中裁切；子項不收縮不覆蓋 */
+ #lobby .wrap{justify-content:flex-start;gap:7px;padding:10px 12px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+ h1{font-size:27px}.weave{height:7px}.modes{gap:7px}
+ .mode{width:min(330px,90vw);height:70px;padding:8px 12px}
+ .row{width:100%;flex-wrap:nowrap}
+ .row>span:first-child{flex:none}
+ #gradeRow{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+ #bookRow{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+ #gradeRow .chip{width:auto;height:56px;padding:6px 2px}
+ #bookRow .chip{width:auto;height:40px}
+ .mode b{font-size:19px}.mode span{display:block;font-size:13px;margin-top:4px}
+ details{padding:7px 14px}#nick{min-height:21px}
+ #startBtn{font-size:21px;padding:11px 46px}}
+@media (max-width:600px) and (max-height:760px){ /* 矮手機直向：壓間距保一頁，副標與暱稱不裁不疊；避開手機底欄 */
+ #lobby .wrap{gap:3px;padding-top:6px}
+ #lobby h1{font-size:22px}
+ .mode{height:50px;padding:5px 12px}.mode b{font-size:17px}.mode span{font-size:12px;margin-top:1px}
+ #gradeRow .chip{height:46px}#bookRow .chip{height:32px}
+ details{padding:3px 14px}#startBtn{padding:6px 44px;font-size:20px}@media (max-aspect-ratio:1/1){ /* 手機直向：上動作下題目 */
+ #play{grid-template-columns:1fr;grid-template-rows:minmax(0,1.05fr) minmax(0,1fr)}
+ #qpanel{padding:8px;gap:8px}
+ #vsPanels{flex-direction:row}
+ #vsPanels .opt{padding:9px 4px;font-size:15px}
+ #player{height:60%}#defender{left:64%}
+ #hud{font-size:13px;padding:5px 8px;gap:5px}
+ .slot{font-size:14px;padding:7px}}
+@media (max-width:600px){#msg{font-size:22px;top:8%}#pop .zh{font-size:32px}.sceneHint{font-size:14px;padding:6px 12px;bottom:8px}
+ #count{width:76px;height:76px;font-size:40px}#gkCount{width:64px;height:64px;font-size:36px}
+ #passDir{gap:8px;width:96%;justify-content:center}#passDir button{font-size:16px;padding:10px 14px}
+ #hud{gap:5px}.fiName{font-size:20px}.fiNameEn{letter-spacing:.1em}}
+@media (max-height:500px){ /* 手機橫向緊湊：模式卡與年級副標完整，總高壓進一頁，超高捲動不覆蓋 */
+ #lobby .wrap{gap:5px;padding:7px 12px;justify-content:flex-start}
+ #lobby h1{font-size:22px}.weave{height:6px}.modes{gap:10px;flex-wrap:nowrap}
+ .mode{width:min(212px,30vw);height:64px;padding:7px 10px}
+ .mode b{font-size:18px}.mode span{display:block;font-size:13px;margin-top:3px}
+ .row{width:min(760px,98vw);flex-wrap:nowrap}
+ .row>span:first-child{flex:none}
+ #gradeRow{flex:1;display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+ #bookRow{flex:1;display:grid;grid-template-columns:repeat(8,1fr);gap:7px}
+ #gradeRow .chip{width:auto;height:52px;padding:5px 2px}
+ #bookRow .chip{width:auto;height:36px}
+ details{padding:4px 14px;font-size:14px}#nick{min-height:20px;font-size:14px}
+ #lobbyTilt{font-size:13px;padding:3px 14px}#startBtn{font-size:20px;padding:8px 44px}
+ #play{grid-template-columns:minmax(0,1.6fr) minmax(260px,.9fr)}
+ #qpanel{padding:7px;gap:7px}
+ #qcard{padding:9px 11px}#qprompt{font-size:18px}#qhint{margin-bottom:6px}
+ .opt{padding:8px 5px;font-size:15px}
+ #dodgeBtns button{width:56px;height:56px;font-size:24px}
+ #hud{font-size:13px;padding:4px 8px;gap:5px}
+ #tiltStatus{font-size:12px;padding:4px 10px}
+ #vsPanels>div{padding:6px 8px!important}#vsPanels .opt{padding:6px 4px;font-size:13px}
+}
+</style></head><body><div id="app">
+
+<section id="lobby" class="screen on"><div class="wrap">
+ <h1><small>WUTAI SOCCER</small>霧臺足球世界盃</h1><div class="weave"></div>
+ <div class="modes">
+  <button class="mode sel" data-mode="1p"><b>⚽ 1P 進攻挑戰</b><span>三次進攻・最多 9 題</span></button>
+  <button class="mode" data-mode="cup"><b>🏆 世界盃</b><span>八強打到決賽</span></button>
+ </div>
+ <div id="scopePill">範圍：由整備室帶入</div>
+ <details><summary>玩法說明</summary>1P 最多三次進攻、最多 9 題：答對選 SHOT 射門，射完進到下一次進攻；或 ADVANCE 推進；答錯原地停留。世界盃含閃躲、防守、守門、擲骰道具與八強到決賽淘汰賽；兩種模式分別計入排行榜。</details>
+ <div id="nick"></div>
+ <div id="lobbyTilt"></div>
+ <div class="lobbyActions">
+  <button id="startBtn">▶ 開始 1P 進攻</button>
+  <button id="lobbyHomeBtn" type="button">🏠 回大廳</button>
+ </div>
+</div></section>
+
+<section id="bracket" class="screen">
+ <h2>🏆 世界盃籤表</h2>
+ <div class="tree" id="tree"></div>
+ <div id="bracketInfo" style="margin-top:12px;font-size:18px"></div>
+ <div><button class="bigBtn" id="bracketPlay">▶ 出戰</button>
+ <button class="ghostBtn" id="bracketReset">重新抽籤</button>
+ <button class="ghostBtn" id="bracketHome">回大廳</button></div>
+</section>
+
+<section id="setup" class="screen">
+ <h2>👥 1 vs 1 設定</h2>
+ <div class="setupGrid" id="setupGrid"></div>
+ <div><button class="bigBtn" id="vsStart">▶ 開踢</button>
+ <button class="ghostBtn" id="setupHome">回大廳</button></div>
+</section>
+
+<section id="game" class="screen">
+ <div id="hud">
+  <span class="pill" id="hMatch">1P 進攻</span>
+  <span class="pill"><span id="hWaveLabel">進攻</span> <b id="hWave">1/3</b></span>
+  <span class="pill" id="hQPill" style="display:none">答題 <b id="hQ">1/9</b></span>
+  <span class="pill">推進 <b id="hStage">一階</b></span>
+  <span class="pill">比分 <b id="hGoals">0</b></span>
+  <span class="pill">積分 <b id="hScore">0</b></span>
+  <span id="items"></span>
+  <span class="sp"></span>
+  <button class="hudBtn" id="muteBtn">🔊 音效</button>
+  <button class="hudBtn" id="exitBtn">回大廳</button>
+ </div>
+ <div id="play"><div id="stage">
+  <div id="grass"></div><div id="stands"></div><div id="goal" class="s1"></div>
+  <img class="actor" id="defender" alt="">
+  <img class="actor" id="player" alt="">
+  <div id="msg"></div>
+  <div id="frost">
+   <button class="choice" id="shotBtn"><b>SHOT ⚽</b><span id="shotSub">拚破門 +50</span></button>
+   <button class="choice" id="passBtn"><b>ADVANCE ➜</b><span id="passSub">下一題</span></button>
+  </div>
+  <div id="shot"><div id="shotScene">
+   <div id="shotGoal"></div>
+   <img id="gk" src="assets/tpe_gk_ready.webp" alt="">
+   <img id="shotBall" src="assets/ball.webp" alt="">
+   <div id="cross"></div>
+   <div class="sceneHint" id="shotHint" style="display:none"></div>
+  </div></div>
+  <div id="defense">
+   <img class="actor" id="cpuAtk" alt="">
+   <img class="actor" id="myDef" src="assets/pdef_ready.webp" alt="">
+   <img class="actor" id="defBall" src="assets/ball.webp" alt="">
+   <div id="passDir"><button data-dir="-1">⬅ 傳左邊</button><button data-dir="1">傳右邊 ➡</button></div>
+   <div class="sceneHint" id="defHint">攔截傳球！</div>
+  </div>
+  <div id="gkScene">
+   <svg id="gkPitch" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+    <g fill="none" stroke="rgba(255,255,255,.92)" stroke-width="3" vector-effect="non-scaling-stroke">
+     <path d="M-520 465 H1520" vector-effect="non-scaling-stroke"/>
+     <path d="M130 465 Q500 405 870 465" vector-effect="non-scaling-stroke"/>
+     <path d="M-255 582 H1255 M-255 582 L-50 720 M1255 582 L1050 720" vector-effect="non-scaling-stroke"/>
+     <path d="M0 720 H1000" vector-effect="non-scaling-stroke"/>
+    </g>
+    <ellipse cx="500" cy="510" rx="9" ry="4" fill="rgba(255,255,255,.95)"/>
+   </svg>
+   <img class="actor" id="gkShooter" alt="">
+   <div id="gkGoal"></div>
+   <img class="actor" id="gkBall" src="assets/ball.webp" alt="">
+   <img class="actor" id="myGk" src="assets/gkb_ready_back.webp" alt="">
+   <div id="gkNet"></div>
+   <div id="gkFrame"></div>
+   <div id="gkCount">5</div>
+   <img id="cheer" src="assets/cheer_crowd.webp" alt="">
+   <div class="sceneHint" id="gkHint">點方向撲救！</div>
+  </div>
+  <div id="count">5</div>
+  <div id="pop"><div class="zh"></div><div class="en"></div></div>
+  <div id="turnOverlay"><div id="turnFlag"></div><div class="big" id="turnText"></div>
+   <button class="bigBtn" id="turnBtn">好了，開始</button></div>
+  <div id="turnBanner"><div class="bar"><div class="who"></div></div></div>
+ </div>
+ <aside id="qpanel">
+  <div id="timerBar"><div id="timerFill"></div></div>
+  <div id="qcard"><div id="qprompt"></div><div id="qhint"></div><button id="speakBtn" type="button">🔊 再聽一次</button><div class="opts" id="opts"></div></div>
+  <div id="panelMsg"></div>
+  <div id="dodgeBtns"><button id="dodgeL" aria-label="左閃">⬅</button><button id="dodgeR" aria-label="右閃">➡</button></div>
+  <div id="tiltStatus"></div>
+ </aside></div>
+</section>
+
+
+<section id="finalIntro" class="screen">
+ <div class="fiStage">
+  <div class="fiNight"></div>
+  <div class="fiPhoto"></div><div class="fiPhotoOpp" id="fiPhotoOpp"></div>
+  <div class="fiCard tpe"><div class="fiCardHead"><span id="fiFlagL"></span><div class="fiCardNames"><div class="fiCardName" id="fiNameL">台灣</div><div class="fiCardEn" id="fiNameEnL">TAIWAN</div></div></div><div class="fiCardInfo" id="fiInfoL"></div></div>
+  <div class="fiFinalTag"><div class="en">FINAL</div><div class="zh">決 賽</div></div>
+  <div class="fiCard oppCard"><div class="fiCardHead"><span id="fiFlagR"></span><div class="fiCardNames"><div class="fiCardName" id="fiNameR"></div><div class="fiCardEn" id="fiNameEnR"></div></div></div><div class="fiCardInfo" id="fiInfoR"></div></div>
+  <div class="fiVig"></div>
+  <div class="fiLower"><span class="bar" id="fiLowerBar">決賽隊伍</span><div class="nm" id="fiLowerName">台灣</div></div>
+  <div class="fiCheer" id="fiCheer">全場歡呼！</div>
+  <div class="fiVS"><div class="side"><span id="fiVsFlagL"></span><div class="nm">台灣</div></div><div class="vs">VS</div><div class="side"><span id="fiVsFlagR"></span><div class="nm" id="fiVsNameR"></div></div></div>
+<button class="fiSkip" id="fiSkip" aria-label="跳過" title="跳過"></button>
+ </div>
+</section>
+
+<section id="champion" class="screen"><div class="chStage">
+ <div class="chPhoto"></div>
+ <div class="chWord">CHAMPION</div>
+ <div class="chBar" id="chBar"></div>
+ <div class="chBtns"><button class="chAgain" id="chAgainBtn">再來一場</button><button id="chHomeBtn">回大廳</button></div>
+</div></section>
+
+<section id="defeat" class="screen"><div class="chStage">
+ <div class="dfPhoto"></div>
+ <div class="dfTitle"><div class="dfZh" id="dfZh"></div><div class="dfEn" id="dfEn"></div></div>
+ <div class="chBar" id="dfBar"></div>
+ <div class="chBtns"><button class="chAgain" id="dfAgainBtn">再來一場</button><button id="dfHomeBtn">回大廳</button></div>
+</div></section>
+
+
+<div id="diceOverlay" role="dialog" aria-label="擲骰抽道具">
+ <div id="diceTitle">台灣獲勝！</div>
+ <div id="diceSub"></div>
+ <div id="diceItem"></div>
+ <div id="diceStage"><div id="diceShadow"></div><div id="diceMove"><div id="diceScene"><div id="dice" title="點骰子"></div></div></div></div>
+ <div id="diceBottom"><div id="diceResult"></div>
+ <button id="diceBtn" type="button">收下道具</button>
+ <div id="diceHint">點一下骰子，滾出下一場的防守道具</div></div>
+</div>
+<section id="result" class="screen"><div class="card">
+ <h2 id="rTitle">比賽結束</h2><p id="rBody"></p>
+ <button class="bigBtn" id="againBtn">再來一場</button>
+ <button class="ghostBtn" id="homeBtn">回大廳</button>
+</div></section>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const QS=new URLSearchParams(location.search);
+const FAST=QS.has("fast"), DELAY=FAST?0.12:1;
+const delay=ms=>new Promise(r=>setTimeout(r,ms*DELAY));
+let seed=QS.has("seed")?+QS.get("seed"):null;
+function rng(){ if(seed===null)return Math.random();
+  seed=(seed+0x6D2B79F5)>>>0; let t=seed; t=Math.imul(t^t>>>15,t|1); t^=t+Math.imul(t^t>>>7,t|61);
+  return ((t^t>>>14)>>>0)/4294967296; }
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const pick=a=>a[Math.floor(rng()*a.length)];
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+/* ---------- 國家資料（16 國輪替＋台灣；rank 為 2026-11-25 FIFA 男子排名寫死，Mark 定案） ---------- */
+const COUNTRIES={
+ TPE:{zh:"台灣",en:"Taiwan",rank:177},ARG:{zh:"阿根廷",en:"Argentina",rank:2},FRA:{zh:"法國",en:"France",rank:3},
+ ESP:{zh:"西班牙",en:"Spain",rank:1},ENG:{zh:"英格蘭",en:"England",rank:4},BRA:{zh:"巴西",en:"Brazil",rank:6},
+ POR:{zh:"葡萄牙",en:"Portugal",rank:5},NED:{zh:"荷蘭",en:"Netherlands",rank:9},BEL:{zh:"比利時",en:"Belgium",rank:8},
+ GER:{zh:"德國",en:"Germany",rank:11},ITA:{zh:"義大利",en:"Italy",rank:14},URU:{zh:"烏拉圭",en:"Uruguay",rank:20},
+ JPN:{zh:"日本",en:"Japan",rank:17},DEN:{zh:"丹麥",en:"Denmark",rank:21},SUI:{zh:"瑞士",en:"Switzerland",rank:12},
+ NOR:{zh:"挪威",en:"Norway",rank:19},SWE:{zh:"瑞典",en:"Sweden",rank:34}};
+/* 決賽列隊圖最終8張含台灣（Mark 2026-12-25）：優先七國西阿法英巴德義，
+   其他9國沒有決賽圖，封殺在決賽前（recordSim），只出現在八強/四強 */
+const PRIORITY7=["ESP","ARG","FRA","ENG","BRA","GER","ITA"];
+const CANDIDATE9=["POR","NED","BEL","URU","JPN","DEN","SUI","NOR","SWE"];
+/* 國旗程式畫（不用 emoji，全裝置一致） */
+function flagSVG(c){ const v='viewBox="0 0 60 40" preserveAspectRatio="none"';
+ const H=(...cs)=>`<svg ${v}>`+cs.map((col,i)=>`<rect y="${i*40/cs.length}" width="60" height="${40/cs.length+0.5}" fill="${col}"/>`).join("")+"</svg>";
+ const V=(...cs)=>`<svg ${v}>`+cs.map((col,i)=>`<rect x="${i*60/cs.length}" width="${60/cs.length+0.5}" height="40" fill="${col}"/>`).join("")+"</svg>";
+ const cross=(bg,fg,fg2)=>`<svg ${v}><rect width="60" height="40" fill="${bg}"/>`+
+   (fg2?`<rect x="15" width="12" height="40" fill="${fg2}"/><rect y="14" width="60" height="12" fill="${fg2}"/>`:"")+
+   `<rect x="${fg2?18:16}" width="${fg2?6:8}" height="40" fill="${fg}"/><rect y="${fg2?17:16}" width="60" height="${fg2?6:8}" fill="${fg}"/></svg>`;
+ switch(c){
+  case "TPE":{ /* 青天白日滿地紅標準制式：旗3:2、青天佔1/4、白日半徑=青天橫長1/8、光芒頂距圓心=2倍半徑、青圈寬=白日直徑1/15、每道光芒頂角30度正對四方。白日是中央白色圓盤，12道光芒是12個獨立三角形，三角形底角落在青圈外緣圓上，圓盤與光芒間留完整青圈間隔，光芒彼此間也留青色間隔，不可連成一整片星芒盤 */
+    const cx=15,cy=10,r=30/8,tip=r*2,ring=r+2*r/15,t=Math.tan(Math.PI/12);
+    /* 三角形底角=光芒側邊（與軸夾15度）與青圈外緣圓的交點：沿軸座標bx、垂直by，by=t*(tip-bx)且bx²+by²=ring² */
+    const bx=(t*t*tip+Math.sqrt((1+t*t)*ring*ring-t*t*tip*tip))/(1+t*t),by=t*(tip-bx);
+    const P=(x,y)=>x.toFixed(2)+","+y.toFixed(2);let rays="";
+    for(let i=0;i<12;i++){const a=-Math.PI/2+i*Math.PI/6,ux=Math.cos(a),uy=Math.sin(a),px=-uy,py=ux;
+      rays+=`<polygon points="${P(cx+ux*tip,cy+uy*tip)} ${P(cx+ux*bx+px*by,cy+uy*bx+py*by)} ${P(cx+ux*bx-px*by,cy+uy*bx-py*by)}" fill="#fff"/>`;}
+    return `<svg ${v}><rect width="60" height="40" fill="#fe0000"/><rect width="30" height="20" fill="#000095"/>${rays}<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff"/></svg>`;}
+  case "ARG":return `<svg ${v}><rect width="60" height="40" fill="#fff"/><rect width="60" height="13.3" fill="#74acdf"/><rect y="26.7" width="60" height="13.3" fill="#74acdf"/><line x1="35.0" y1="20.0" x2="38.0" y2="20.0" stroke="#f6b40e" stroke-width="1.6"/><line x1="34.6" y1="21.9" x2="37.4" y2="23.1" stroke="#f6b40e" stroke-width="1.6"/><line x1="33.5" y1="23.5" x2="35.7" y2="25.7" stroke="#f6b40e" stroke-width="1.6"/><line x1="31.9" y1="24.6" x2="33.1" y2="27.4" stroke="#f6b40e" stroke-width="1.6"/><line x1="30.0" y1="25.0" x2="30.0" y2="28.0" stroke="#f6b40e" stroke-width="1.6"/><line x1="28.1" y1="24.6" x2="26.9" y2="27.4" stroke="#f6b40e" stroke-width="1.6"/><line x1="26.5" y1="23.5" x2="24.3" y2="25.7" stroke="#f6b40e" stroke-width="1.6"/><line x1="25.4" y1="21.9" x2="22.6" y2="23.1" stroke="#f6b40e" stroke-width="1.6"/><line x1="25.0" y1="20.0" x2="22.0" y2="20.0" stroke="#f6b40e" stroke-width="1.6"/><line x1="25.4" y1="18.1" x2="22.6" y2="16.9" stroke="#f6b40e" stroke-width="1.6"/><line x1="26.5" y1="16.5" x2="24.3" y2="14.3" stroke="#f6b40e" stroke-width="1.6"/><line x1="28.1" y1="15.4" x2="26.9" y2="12.6" stroke="#f6b40e" stroke-width="1.6"/><line x1="30.0" y1="15.0" x2="30.0" y2="12.0" stroke="#f6b40e" stroke-width="1.6"/><line x1="31.9" y1="15.4" x2="33.1" y2="12.6" stroke="#f6b40e" stroke-width="1.6"/><line x1="33.5" y1="16.5" x2="35.7" y2="14.3" stroke="#f6b40e" stroke-width="1.6"/><line x1="34.6" y1="18.1" x2="37.4" y2="16.9" stroke="#f6b40e" stroke-width="1.6"/><circle cx="30" cy="20" r="4.5" fill="#f6b40e" stroke="#b97d0a"/></svg>`;
+  case "FRA":return V("#0055a4","#fff","#ef4135");
+  case "ESP":return `<svg ${v}><rect width="60" height="40" fill="#aa151b"/><rect y="10" width="60" height="20" fill="#f1bf00"/><rect x="14" y="16" width="7" height="9" fill="#aa151b"/></svg>`;
+  case "ENG":return cross("#fff","#ce1124");
+  case "BRA":return `<svg ${v}><rect width="60" height="40" fill="#009739"/><polygon points="30,4 54,20 30,36 6,20" fill="#fedD00"/><circle cx="30" cy="20" r="8" fill="#012169"/><path d="M22 17 Q30 22 38 16" stroke="#fff" stroke-width="2" fill="none"/></svg>`;
+  case "POR":return `<svg ${v}><rect width="24" height="40" fill="#046a38"/><rect x="24" width="36" height="40" fill="#da291c"/><circle cx="24" cy="20" r="7" fill="#ffe900"/><circle cx="24" cy="20" r="4" fill="#da291c"/></svg>`;
+  case "NED":return H("#ae1c28","#fff","#21468b");
+  case "BEL":return V("#000","#fdda24","#ef3340");
+  case "GER":return H("#000","#dd0000","#ffce00");
+  case "ITA":return V("#009246","#fff","#ce2b37");
+  case "URU":return `<svg ${v}><rect width="60" height="40" fill="#fff"/>`+[1,3,5,7].map(i=>`<rect y="${i*40/9}" width="60" height="${40/9}" fill="#0038a8"/>`).join("")+
+    `<rect width="27" height="${40*5/9}" fill="#fff"/><circle cx="13" cy="11" r="5" fill="#fcd116"/></svg>`;
+  case "JPN":return `<svg ${v}><rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="8" fill="#bc002d"/></svg>`;
+  case "DEN":return cross("#c8102e","#fff");
+  case "SUI":return `<svg ${v}><rect width="60" height="40" fill="#da291c"/><rect x="26" y="9" width="8" height="22" fill="#fff"/><rect x="19" y="16" width="22" height="8" fill="#fff"/></svg>`;
+  case "NOR":return cross("#ba0c2f","#00205b","#fff");
+  case "SWE":return cross("#006aa7","#fecc00");
+  default:return H("#888","#fff","#888"); } }
+const flagHTML=c=>`<span class="flag">${flagSVG(c)}</span>`;
+/* ---------- 音效自合成 / BGM（四首定案見 BGM-LINKS.md，檔案放 assets/） ---------- */
+const BGM={lobby:"assets/bgm-lobby.mp3",attack:"assets/bgm-attack.mp3",cpu:"assets/bgm-cpu.mp3",final:"assets/bgm-final.mp3",finalCpu:"assets/bgm-final-cpu.mp3"};
+const BGM_VOL={lobby:.30,attack:.26,cpu:.26,final:.28,finalCpu:.28};
+let bgmAudio=null,bgmKey=null,desiredBgmKey=null,muted=false,duckTimer=null,audioUnlocked=false,bgmPlayPending=false;
+function ensureBGM(restart){ const key=desiredBgmKey; if(!key||!BGM[key]||muted)return;
+  if(!bgmAudio){bgmAudio=new Audio();bgmAudio.loop=true;bgmAudio.preload="auto";}
+  if(bgmKey!==key){bgmAudio.pause();bgmKey=key;bgmAudio.src=BGM[key];bgmAudio.load();}
+  if(restart){try{bgmAudio.currentTime=0;}catch(e){}}
+  bgmAudio.volume=BGM_VOL[key]||.28;
+  if(bgmAudio.paused&&!bgmPlayPending){bgmPlayPending=true;
+    const p=bgmAudio.play();
+    /* 切歌時前一首 play() 還 pending：settle 後若想要的歌已換，再播一次，
+       避免大廳 BGM pending 卡住決賽 BGM 沒聲音 */
+    if(p&&p.then)p.then(()=>{audioUnlocked=true;bgmPlayPending=false;
+      if(desiredBgmKey!==key)ensureBGM();})
+      .catch(()=>{bgmPlayPending=false;if(desiredBgmKey!==key)ensureBGM();});
+    else bgmPlayPending=false;} }
+function playBGM(key,restart){ desiredBgmKey=key; ensureBGM(restart); }
+/* 桌面 Chrome autoplay 政策：載入時 play() 會被擋，首次點擊/觸控/按鍵任一互動就解鎖並播當前情境 BGM；
+   之後每次互動若 BGM 還沒播起來（被擋/暫停）就再試一次，不用等切換情境。 */
+function unlockAudio(){ audioUnlocked=true; try{ac();}catch(e){} ensureBGM(); }
+["pointerdown","touchstart","click","keydown"].forEach(ev=>
+  window.addEventListener(ev,()=>{ if(muted)return;
+    if(!bgmAudio||bgmAudio.paused)unlockAudio(); },{capture:true,passive:true}));
+/* 聽音發音時壓低 BGM（ducking），結束後恢復；發音功能接上時呼叫 duckBGM(毫秒) */
+function duckBGM(ms){ if(!bgmAudio)return; bgmAudio.volume=.07;
+  clearTimeout(duckTimer); duckTimer=setTimeout(()=>{if(bgmAudio)bgmAudio.volume=BGM_VOL[bgmKey]||.28;},ms||1600); }
+let AC=null;
+function ac(){ if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==="suspended")AC.resume(); return AC; }
+function tone(f0,f1,dur,type,vol){ if(muted)return; try{const c=ac(),o=c.createOscillator(),g=c.createGain();
+  o.type=type||"sine";o.frequency.setValueAtTime(f0,c.currentTime);
+  o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),c.currentTime+dur);
+  g.gain.setValueAtTime(vol||.18,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+dur);
+  o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+dur);}catch(e){} }
+function noiseS(dur,vol,fc){ if(muted)return; try{const c=ac(),b=c.createBuffer(1,c.sampleRate*dur,c.sampleRate),
+  d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);
+  const s=c.createBufferSource();s.buffer=b;const f=c.createBiquadFilter();f.type="bandpass";f.frequency.value=fc||900;
+  const g=c.createGain();g.gain.value=vol||.2;s.connect(f).connect(g).connect(c.destination);s.start();}catch(e){} }
+const SFX={kick:()=>{tone(150,45,.16,"sine",.5);noiseS(.08,.25,500)},
+ pass:()=>noiseS(.28,.14,1400),good:()=>{tone(660,660,.12,"triangle",.22);setTimeout(()=>tone(880,880,.18,"triangle",.22),110)},
+ bad:()=>tone(220,140,.35,"sawtooth",.12),whistle:()=>{tone(2350,2350,.16,"square",.07);setTimeout(()=>tone(2350,2350,.3,"square",.07),200)},
+ goal:()=>{noiseS(1.4,.4,1100);[523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,f,.3,"triangle",.2),i*130))},
+ save:()=>{tone(300,90,.2,"sine",.4);noiseS(.15,.3,700)},
+ cheer:()=>{const now=Date.now();if(now-(SFX._cheerAt||0)<2500)return;SFX._cheerAt=now;noiseS(1.8,.45,1000)}, /* 只人群聲一層＋2.5秒內不連發，避免疊兩個音效 */
+ pop:()=>tone(520,780,.12,"triangle",.18),
+ diceTick:(v)=>diceSound(v||.16,false),   /* 翻面/滾動喀噠 */
+ diceHit:(v)=>diceSound(v||.3,true)};     /* 撞螢幕邊/落地悶響 */
+/* 骰子碰撞滾動音效合成（Mark 定案）：三層疊出塑膠骰子感——
+   1) 高頻短噪喀噠（bandpass 2.6kHz、Q 高、35ms 指數衰減）
+   2) 骰身敲擊共鳴（三角波 340→150Hz，音高每次微隨機，不機械重複）
+   3) 30ms 後一聲更小的回彈 rattling（骰子在桌面跳一下的第二聲）
+   碰撞版再加低頻悶響（正弦 150→55Hz）＋中頻噪，撞牆/落地有份量 */
+function diceSound(vol,hit){ if(muted)return; try{ const c=ac(),t0=c.currentTime;
+  const click=(at,v,fc)=>{ const dur=.045,b=c.createBuffer(1,c.sampleRate*dur,c.sampleRate),
+      d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2.2);
+    const src=c.createBufferSource();src.buffer=b;
+    const f=c.createBiquadFilter();f.type="bandpass";f.frequency.value=fc;f.Q.value=1.1;
+    const g=c.createGain();g.gain.setValueAtTime(v,at);
+    g.gain.exponentialRampToValueAtTime(.001,at+dur);
+    src.connect(f).connect(g).connect(c.destination);src.start(at); };
+  const knock=(at,f0,f1,dur,type,v)=>{ const o=c.createOscillator(),g=c.createGain();
+    o.type=type;o.frequency.setValueAtTime(f0,at);
+    o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),at+dur);
+    g.gain.setValueAtTime(v,at);g.gain.exponentialRampToValueAtTime(.001,at+dur);
+    o.connect(g).connect(c.destination);o.start(at);o.stop(at+dur); };
+  const jitter=0.9+Math.random()*0.25; /* 每聲音高微差，滾動不像電子節拍 */
+  click(t0,vol,2600*jitter);
+  knock(t0,340*jitter,150*jitter,.07,"triangle",vol*.55);
+  click(t0+.032,vol*.38,2100*jitter);          /* 回彈第二聲 */
+  if(hit){ knock(t0,150,55,.16,"sine",vol*1.15); /* 撞擊悶響 */
+    click(t0,vol*.7,900); } }catch(e){} }
+/* ---------- 題庫 / Bridge v1.0 ---------- */
+/* 年級 1-6 對應題型（照射箭對齊）：1-2 低年級聽音選意思、3-4 中年級看中文選拼字、5-6 高年級句型填空 */
+const GRADE_BAND={low:"lower",mid:"middle",high:"upper"};
+const GRADE_TYPE={low:"聽音選意思",mid:"看中文選拼字",high:"句型填空"};
+const bandOfYear=y=>y<=2?"low":y<=4?"mid":"high";
+const BANK={
+ low:[["apple","蘋果"],["dog","狗"],["cat","貓"],["bird","鳥"],["fish","魚"],["sun","太陽"],
+  ["book","書"],["ball","球"],["tree","樹"],["milk","牛奶"],["egg","蛋"],["pig","豬"],
+  ["duck","鴨子"],["bear","熊"],["rain","雨"],["star","星星"],["water","水"],["friend","朋友"],
+  ["school","學校"],["teacher","老師"],["flower","花"],["moon","月亮"],["red","紅色"],["blue","藍色"]],
+ mid:[["mountain","山"],["river","河流"],["bridge","橋"],["village","村莊"],["hunter","獵人"],
+  ["arrow","箭"],["target","靶"],["wind","風"],["cloud","雲"],["forest","森林"],
+  ["stone","石頭"],["lily","百合花"],["eagle","老鷹"],["deer","鹿"],["bow","弓"],["lake","湖"],
+  ["soccer","足球"],["goalkeeper","守門員"],["stadium","體育場"],["champion","冠軍"]],
+ high:[["brave","勇敢的","The ___ hunter walks into the forest."],
+  ["steady","穩定的","Keep your hand ___ and breathe slowly."],
+  ["aim","瞄準","___ at the center of the target."],
+  ["breeze","微風","A soft ___ moves the grass."],
+  ["valley","山谷","The village is in a green ___."],
+  ["protect","保護","We ___ the forest and the animals."],
+  ["whisper","低語","The wind seems to ___ in the trees."],
+  ["ancient","古老的","The ___ stone house is still strong."],
+  ["journey","旅程","Our ___ to the mountain begins today."],
+  ["harvest","收穫","Farmers celebrate the ___ in autumn."],
+  ["victory","勝利","Practice every day and ___ will come."],
+  ["release","放開","___ the arrow when you are ready."],
+  ["shadow","影子","The cloud's ___ moves across the field."],
+  ["spirit","精神","The ___ of the mountain watches over us."],
+  ["pass","傳球","Please ___ the ball to your teammate."],
+  ["shoot","射門","He can ___ the ball into the goal."],
+  ["defend","防守","We must ___ our goal together."],
+  ["practice","練習","We ___ soccer every morning."]]
+};
+function misspell(word){ const out=[];let tries=0;
+  while(out.length<3&&tries++<60){ const w=word.split(""),mode=Math.floor(rng()*3);
+    if(mode===0&&w.length>3){ const i=1+Math.floor(rng()*(w.length-2));const t=w[i];w[i]=w[i+1];w[i+1]=t; }
+    else if(mode===1){ const vowels="aeiou",idxs=[];w.forEach((ch,i)=>{if(vowels.includes(ch))idxs.push(i);});
+      if(idxs.length){ const j=idxs[Math.floor(rng()*idxs.length)];w[j]=vowels[Math.floor(rng()*5)]; } }
+    else { const k=Math.floor(rng()*w.length);w.splice(k,0,w[k]); }
+    const cand=w.join("");
+    if(cand!==word&&!out.includes(cand))out.push(cand); }
+  while(out.length<3)out.push(word+"e");
+  return out; }
+function fakeQuestions(n,band){ band=band||grade; const pool=shuffle(BANK[band]),out=[];
+  for(let i=0;i<n;i++){ const item=pool[i%pool.length],word=item[0],zh=item[1];
+    const others=shuffle(BANK[band].filter(x=>x[0]!==word)).slice(0,3);
+    let q;
+    if(band==="low"){ const options=shuffle([zh,...others.map(x=>x[1])]);
+      q={qType:"listening",promptZh:"聽聽看，是哪一個意思？",promptEn:"",options,answerIndex:options.indexOf(zh)}; }
+    else if(band==="mid"){ const options=shuffle([word,...misspell(word)]);
+      q={qType:"spelling",promptZh:"「"+zh+"」的英文怎麼拼？",promptEn:"",options,answerIndex:options.indexOf(word)}; }
+    else { const options=shuffle([word,...others.map(x=>x[0])]);
+      q={qType:"sentence",promptZh:item[2],promptEn:item[2],options,answerIndex:options.indexOf(word)}; }
+    out.push(Object.assign({id:"fake-"+band+"-"+i,hintText:"",ttsText:word,
+      autoSpeak:band==="low",gradeBand:GRADE_BAND[band],vocabWord:word},q)); }
+  return out; }
+function speakWord(text){ if(!text||muted)return; duckBGM(1800);
+  try{ const u=new SpeechSynthesisUtterance(text);u.lang="en-US";u.rate=.72;
+    speechSynthesis.cancel();speechSynthesis.speak(u); }catch(e){} }
+function qTtsText(q){
+  if(!q)return "";
+  if(q.ttsText)return String(q.ttsText);
+  if(q.vocabWord&&typeof q.vocabWord==="object")return String(q.vocabWord.en||"");
+  return String(q.vocabWord||"");
+}
+function normWrongItem(q){
+  const v=q&&q.vocabWord;
+  if(v&&typeof v==="object"&&(v.en||v.zh))return {en:String(v.en||""),zh:String(v.zh||"")};
+  return {en:String(v||qTtsText(q)||q?.promptEn||q?.promptZh||""),zh:String(q?.options?.[q.answerIndex]||q?.promptZh||"")};
+}
+function isListeningQ(q){
+  if(!q)return false;
+  return Boolean(q.autoSpeak||q.qType==="listening"||q.badgeZh==="選字母"||q.badgeZh==="聽音選意思"||q.badgeZh==="聽音選字"||grade==="low");
+}
+const Bridge={init:null,questions:[],qi:0,qBand:null,active:false,
+ send(type,data){ try{
+   const targetOrigin=(window.location.origin&&window.location.origin!=="null")?window.location.origin:"*";
+   parent.postMessage(Object.assign({type,gameId:"soccer"},data||{}),targetOrigin);
+ }catch(e){} },
+ requestQuestions(){ const gradeBand=GRADE_BAND[grade];
+   this.send("WUTAI_REQUEST_QUESTIONS",{count:30,gradeBand,gradeYear,
+     payload:{count:30,gradeBand,gradeYear}}); },
+ nextQuestion(){ if(this.qBand!==grade){ this.questions=[];this.qi=0;this.qBand=grade; }
+   if(this.qi>=this.questions.length){ this.requestQuestions();
+    this.questions=this.questions.concat(fakeQuestions(30)); }
+   return this.questions[this.qi++]; }};
+window.addEventListener("message",e=>{
+  if(window.location.origin&&window.location.origin!=="null"&&e.origin!==window.location.origin)return;
+  if(window.parent&&window.parent!==window&&e.source!==window.parent)return;
+  const d=e.data||{};
+  const p=(d.payload&&typeof d.payload==="object")?d.payload:d;
+  if(d.type==="WUTAI_INIT"){ Bridge.init=p;
+    const y=+p.gradeYear||+p.grade;
+    if(y>=1&&y<=6)setGradeYear(y,false);
+    else if(p.gradeBand){ const band={lower:"low",low:"low",middle:"mid",mid:"mid",upper:"high",high:"high"}[p.gradeBand];
+      if(band)setGradeYear({low:1,mid:3,high:5}[band],false); }
+    if(Array.isArray(p.questions)&&p.questions.length){Bridge.questions=p.questions;Bridge.qi=0;Bridge.qBand=grade;Bridge.active=true;}
+    if(p.nickname)$("nick").textContent="球員："+p.nickname;
+    if(p.scopeLabel){const sp=$("scopePill");if(sp)sp.textContent=p.scopeLabel;}
+    if(p.book)selectBook(+p.book); }
+  if(d.type==="WUTAI_NICKNAME_CHANGE"&&p.nickname){
+    $("nick").textContent="球員："+p.nickname; }
+  if(d.type==="WUTAI_QUESTIONS"&&Array.isArray(p.questions)){
+    const band=p.gradeBand?{lower:"low",low:"low",middle:"mid",mid:"mid",upper:"high",high:"high"}[p.gradeBand]:grade;
+    if(band===grade){
+      if(p.replace||Bridge.qBand!==grade){Bridge.questions=[];Bridge.qi=0;Bridge.qBand=grade;}
+      Bridge.questions=Bridge.questions.concat(p.questions);
+      Bridge.active=Bridge.questions.length>0; } }
+});
+/* ---------- 全域狀態 ---------- */
+const STAGE_PTS=[10,15,25],STAGE_NAME=["一階","二階","三階"],WAVES=3,P1_QUESTIONS=9,P1_WAVE_Q=3;
+const WAVE_NAME=["第一次進攻","第二次進攻","第三次進攻"]; /* 1P 三次進攻（Mark 定案：射完進下一次進攻） */
+const p1WaveOf=q=>Math.min(WAVES,Math.floor((Math.max(q,1)-1)/P1_WAVE_Q)+1);
+const QTIME=FAST?4000:20000;
+const SHOT_TABLE={1:{center:[.28,.62,.10],side:[.36,.34,.30],corner:[.40,.20,.40]},
+                  2:{center:[.48,.47,.05],side:[.60,.25,.15],corner:[.65,.12,.23]}};
+/* 1P 專用校準（Mark 期望值約束）：答題上限9、進攻上限三次、答錯原地、射完進下一次進攻。
+   一階最佳 25%、二階最佳 50%、三階必進。DP 精確模擬（最佳落點）：
+   答對率100% 一直一階射 67.5分/0.75球、二階射 150分/1.5球、推進三階 300分/3球；
+   答對率40/60/80% 推進三階期望 103/166/228 分皆高於提早射，任何打法不超過300。
+   世界盃機率不變，仍用 SHOT_TABLE（40%/65%）。 */
+const P1_SHOT_TABLE={1:{center:[.17,.68,.15],side:[.22,.40,.38],corner:[.25,.35,.40]},
+                     2:{center:[.36,.56,.08],side:[.45,.35,.20],corner:[.50,.22,.28]}};
+/* 三階各自專用背景實測門柱/橫樑/門線：一階遠景球門看台小、二階中、三階十二碼近（不鏡像平鋪） */
+const GOAL_RECTS={1:{x0:.380,x1:.624,y0:.570,y1:.711},
+                  2:{x0:.287,x1:.712,y0:.441,y1:.688},
+                  3:{x0:.12,x1:.885,y0:.30,y1:.71}};
+/* 夜場國際規格運動場廣告牌在約59%高，一二階球門往後移貼近看台，判定框同步（白天背景球門位置不變） */
+const NIGHT_GOAL_RECTS={1:{x0:.380,x1:.624,y0:.464,y1:.605},
+                        2:{x0:.287,x1:.712,y0:.368,y1:.615},
+                        3:{x0:.12,x1:.885,y0:.205,y1:.615}}; /* 三階門線皆貼看台邊廣告牌，球門在草地遠端 */
+function shotSceneAspect(){ const st=$("stage"),W=st.clientWidth||600,H=st.clientHeight||400;
+  return clamp(W/H,1.5,1408/750); } /* 直式舞台不硬拉橫圖：場景最窄1.5，背景cover裁兩側 */
+function shotRect(stage){ const t=document.body.classList.contains("night")?NIGHT_GOAL_RECTS:GOAL_RECTS;
+  const r=t[stage]||t[3],scale=(1408/750)/shotSceneAspect(),off=(scale-1)/2;
+  return{x0:r.x0*scale-off,x1:r.x1*scale-off,y0:r.y0,y1:r.y1}; } /* 判定框跟cover裁切同步 */
+const GK_STAND={1:25,2:27,3:24},GK_STAND_NIGHT={1:37.5,2:36.5,3:36.5},GK_H={1:11,2:19,3:32}; /* 門將高約球門76%，腳踩門線前靠玩家 */
+const gkStand=stage=>(document.body.classList.contains("night")?GK_STAND_NIGHT:GK_STAND)[stage];
+/* 球大小校準（Mark 定案）：以舞台高度為基準，同距離球與人物比例一致，不隨寬度忽大忽小。
+   起腳三階差不多大（球在玩家端）；終點依距離變小：一階最遠最小、三階近最大，
+   終點球約門將高 17–21%（真實 22cm/185cm≈12%，遊戲放大保可見）。
+   飛行時間一階最久、三階最短；門將反應延遲+移動時間配合飛行，撲到時球剛到。 */
+const BALL={startH:.068,endH:{1:.023,2:.036,3:.054},dur:{1:1050,2:850,3:650},
+  gkDelay:{1:260,2:200,3:120},gkMove:{1:580,2:470,3:360}};
+const ballBase=()=>{const sc=$("shotScene"),st=$("stage");
+  if($("shot").classList.contains("on")&&sc.clientHeight)return sc.clientHeight;
+  const h=st.clientHeight||700,w=st.clientWidth||600;
+  return Math.max(h,Math.min(w,h*1.35));}; /* 射門球大小跟固定比例場景高，不跟舞台拉伸 */
+const ballPx=(h,base)=>Math.round(clamp((base||ballBase())*h,14,64));
+/* 以臉大小判斷距離：各格臉寬/圖高量測後對齊 gk_ready 基準，同距離臉一樣大；三階再依 GK_H 同比例縮放 */
+const GK_FACE={"gk_ready.webp":1,"gk_low_save.webp":.55,"gk_beaten.webp":.84,"gk_jump_catch.webp":.94,
+ "gk_dive_left.webp":.95,"gk_dive_right.webp":.77,
+ "gkb_ready_back.webp":1,"gkb_jump_catch_back.webp":1.43,"gkb_dive_left_back.webp":1,"gkb_dive_right_back.webp":.77};
+const gkFaceScale=src=>GK_FACE[src.split("/").pop().replace(/^[a-z]{3}_/,"").replace("_alt.webp",".webp")]||1;
+/* 守門員同國綁定（Mark 定案）：照防守方國家用該國變體，眼髮膚衣褲與鎖定球員一致。
+   門將球衣規則：須與自家外野、對方外野、對方門將、裁判可區分，不規定固定顏色。
+   每國主色+備色，主色與任一外野球衣撞色時自動切備色（如葡萄牙亮黃撞巴西/瑞典黃衣切粉紅）。 */
+const KIT_COLOR={TPE:"red",ARG:"sky",FRA:"navy",ESP:"yellow",ENG:"white",BRA:"yellow",POR:"white",
+ NED:"orange",BEL:"black",GER:"white",ITA:"blue",URU:"sky",JPN:"blue",DEN:"white",SUI:"white",NOR:"navy",SWE:"yellow"};
+const GK_COLOR={POR:["yellow","pink"],ESP:["green","pink"],ITA:["purple","green"],ARG:["purple","yellow"],
+ BRA:["black","pink"],DEN:["black","yellow"],NED:["purple","green"],SWE:["pink","green"],
+ BEL:["green","pink"],ENG:["green","pink"],FRA:["green","yellow"],GER:["black","pink"],
+ JPN:["green","yellow"],NOR:["green","pink"],SUI:["green","yellow"],TPE:["green","pink"],URU:["green","pink"]};
+function gkFrame(name){ let def="TPE",atk="TPE";
+  try{def=defenderPlayer().code||"TPE";atk=attacker().code||"TPE";}catch(e){}
+  const cols=GK_COLOR[def]||["green","pink"];
+  const clash=c=>c===KIT_COLOR[def]||c===KIT_COLOR[atk];
+  const useAlt=clash(cols[0])&&!clash(cols[1]);
+  return "assets/"+def.toLowerCase()+"_"+name.replace(".webp",(useAlt?"_alt":"")+".webp"); }
+function layoutShotScene(stage){ const st=$("stage"),sc=$("shotScene");if(!st||!sc)return;
+  const W=st.clientWidth||600,H=st.clientHeight||400,asp=shotSceneAspect();
+  const w=Math.min(W,H*asp),h=w/asp;
+  sc.style.width=w+"px";sc.style.height=h+"px";
+  const cur=stage||(match&&match.stage)||3,r=shotRect(cur),g=$("shotGoal");
+  g.style.left=(r.x0*100)+"%";g.style.top=(r.y0*100)+"%";
+  g.style.width=((r.x1-r.x0)*100)+"%";g.style.height=((r.y1-r.y0)*100)+"%"; }
+function shotPoint(e){ layoutShotScene();const r=$("shotScene").getBoundingClientRect();
+  return{x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}; }
+function resetShotScene(stage){ const shot=$("shot");layoutShotScene(stage);
+  shot.classList.remove("s1","s2","s3");shot.classList.add("s"+stage);
+  const ball=$("shotBall"),gk=$("gk");
+  ball.getAnimations().forEach(a=>a.cancel());gk.getAnimations().forEach(a=>a.cancel());
+  ball.removeAttribute("style");ball.style.opacity=1; /* 清前次球殘圖/動畫狀態 */
+  ball.style.width=ballPx(BALL.startH)+"px"; /* 起腳三階同大 */
+  gk.src=gkFrame("gk_ready.webp");gk.style.left="50%";
+  gk.style.bottom=gkStand(stage)+"%";gk.style.height=GK_H[stage]+"%";
+  const r=shotRect(stage);crossPos={x:.5025,y:(r.y0+r.y1)/2}; }
+function shotTarget(x,y,outcome,rect){ /* 判定與動畫一致：破門/被擋在門內，射偏一定在門框外 */
+  if(outcome!=="miss")return{x:clamp(x,rect.x0+.03,rect.x1-.03),y:clamp(y,rect.y0+.04,rect.y1-.04)};
+  const gy=(y-rect.y0)/(rect.y1-rect.y0);
+  if(y<=rect.y0||gy<.24)return{x:clamp(x+(x<.5?-.03:.03),.04,.96),y:Math.max(.05,rect.y0-.07)}; /* 飛越橫樑 */
+  return{x:x<.5?Math.max(.03,rect.x0-.07):Math.min(.97,rect.x1+.07),
+         y:clamp(y,rect.y0+.05,rect.y1-.06)}; } /* 偏出門柱外停住 */
+function reactGk(tx,ty,outcome,stage){ const gk=$("gk"),rect=shotRect(stage),leftSide=tx<.5;
+  gk.style.transitionDuration=(BALL.gkMove[stage]*DELAY)+"ms"; /* 移動速度配合飛行時間，不瞬移 */
+  const stand=gkStand(stage),dive=stand+7;
+  setTimeout(()=>{ if(outcome==="saved"){
+      gk.src=ty>rect.y0+(rect.y1-rect.y0)*.55?gkFrame("gk_low_save.webp"):
+        (Math.abs(tx-.5)<.08?gkFrame("gk_jump_catch.webp"):
+        leftSide?gkFrame("gk_dive_left.webp"):gkFrame("gk_dive_right.webp"));
+      gk.style.bottom=(ty>rect.y0+(rect.y1-rect.y0)*.55?stand:dive)+"%";
+      gk.style.left=(tx*100)+"%";
+    }else if(outcome==="goal"){ /* 往球的方向撲，但撲不到 */
+      gk.src=Math.abs(tx-.5)<.08?gkFrame("gk_jump_catch.webp"):
+        leftSide?gkFrame("gk_dive_left.webp"):gkFrame("gk_dive_right.webp");
+      gk.style.bottom=dive+"%";
+      gk.style.left=(clamp(.5+(leftSide?-.11:.11),rect.x0+.06,rect.x1-.06)*100)+"%";
+    }else{ /* 射偏也往球的方向動：撲向門柱邊目送 */
+      gk.src=Math.abs(tx-.5)<.1?gkFrame("gk_jump_catch.webp"):
+        leftSide?gkFrame("gk_dive_left.webp"):gkFrame("gk_dive_right.webp");
+      gk.style.bottom=(ty<rect.y0+.1?dive:stand+2)+"%";
+      gk.style.left=(clamp(tx,rect.x0+.02,rect.x1-.02)*100)+"%"; }
+    gk.style.height=(GK_H[stage]*gkFaceScale(gk.src))+"%"; },BALL.gkDelay[stage]*DELAY); }
+function animateShotBall(tx,ty,outcome,stage){ const ball=$("shotBall");
+  ball.getAnimations().forEach(a=>a.cancel());
+  const startSize=ballPx(BALL.startH); /* 起腳差不多大 */
+  const endSize=ballPx(BALL.endH[stage]); /* 終點依距離：一階小、三階大 */
+  const dur=BALL.dur[stage]*DELAY; /* 一階飛久、三階飛短 */
+  const mid={left:((.5+tx)/2*100)+"%",bottom:((1-(ty+.1))*100)+"%",
+    width:((startSize+endSize)/2)+"px",offset:.55};
+  const hit={left:(tx*100)+"%",bottom:((1-ty)*100)+"%",width:endSize+"px",offset:.82};
+  let end;
+  if(outcome==="saved") /* 碰到門將彈開落下 */
+    end={left:(clamp(tx+(tx<.5?-.09:.09),.04,.96)*100)+"%",
+      bottom:((1-Math.min(ty+.24,.88))*100)+"%",width:Math.round(endSize*1.3)+"px"};
+  else if(outcome==="miss"){ /* 停在門框外：飛越橫樑停橫樑上方，偏出門柱才落地 */
+    const rect=shotRect(stage),overBar=ty<rect.y0;
+    end={left:(clamp(tx+(tx<.5?-.015:.015),.03,.97)*100)+"%",
+      bottom:((1-(overBar?Math.min(ty+.04,rect.y0-.045):Math.min(ty+.15,.84)))*100)+"%",
+      width:endSize+"px"}; }
+  else end={left:(tx*100)+"%",bottom:((1-(ty+.03))*100)+"%",width:Math.round(endSize*.92)+"px"};
+  ball.animate([{left:"50%",bottom:"5%",width:startSize+"px"},mid,hit,end],
+    {duration:dur,easing:"cubic-bezier(.2,.7,.4,1)",fill:"forwards"});
+  return dur; }
+let mode="1p",book=1,gradeYear=3,grade="mid",phase="lobby";
+let match=null,cup=null,vsSetup=[{name:"玩家 1",code:"TPE"},{name:"玩家 2",code:"BRA"}];
+let correct=0,total=0,wrongItems=[],startAt=0;
+let curQ=null,qDeadline=0,timerId=null,frameId=null,crossPos=null;
+let dodgeDir=0,dodgeOpen=false,answeredOk=null,breakthroughDir=1,breakthroughExit="86%",breakthroughVariant="晃開";
+const dodgeEnabled=()=>mode!=="1p"&&grade!=="low"; /* 1P 純進攻無閃躲（Mark：干擾作答，先移除）；世界盃/1vs1 保留 */
+const frames=(code,kind)=>Array.from({length:6},(_,i)=>`assets/${code.toLowerCase()}_${kind}${i+1}.webp`);
+function show(id){ document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id===id)); }
+function msg(t,ms){ const m=$("msg");m.textContent=t; if(ms)setTimeout(()=>{if(m.textContent===t)m.textContent="";},ms*DELAY); }
+let popTimer=null;
+function pop(zh,en,ms){ const p=$("pop");p.querySelector(".zh").textContent=zh;
+  p.querySelector(".en").textContent=en||"";p.classList.add("on");SFX.pop();
+  clearTimeout(popTimer);popTimer=setTimeout(()=>p.classList.remove("on"),(ms||1500)*DELAY); }
+function hud(){ if(!match)return;
+  $("hWaveLabel").textContent=mode==="1p"?"進攻":"進攻回合";
+  $("hWave").textContent=Math.min(match.waveNo,WAVES)+"/"+WAVES;
+  $("hQPill").style.display=mode==="1p"?"":"none";
+  $("hQ").textContent=Math.min(Math.max(match.qDisplay||total,1),P1_QUESTIONS)+"/"+P1_QUESTIONS;
+  $("hStage").textContent=STAGE_NAME[match.stage-1];
+  $("hGoals").textContent=mode==="1p"?match.goals[0]:match.goals[0]+" : "+match.goals[1];
+  $("hScore").textContent=mode==="vs"?match.points[0]+" / "+match.points[1]:match.points[0];
+  const p0=match.players[0],p1=match.players[1];
+  $("hMatch").innerHTML=mode==="1p"?"⚽ 1P 進攻挑戰":
+    flagHTML(p0.code)+" "+p0.name+" vs "+p1.name+" "+flagHTML(p1.code)+
+    (mode==="cup"?"・"+["八強","四強","決賽"][cup.round]:"");
+  const items=mode==="cup"?cupItems():[];
+  $("items").innerHTML=items.map(i=>`<span class="item">${ITEM_ICON[i]}${ITEM_NAME[i]}</span>`).join(""); }
+const ITEM_ICON={shoes:'<svg viewBox="0 0 28 11"><path d="M1.7 8.4 C1.2 6.4 1.5 4.1 2.6 2.5 C3 1.8 4.1 1.5 5.2 1.8 C6.2 2.1 6.8 2.8 8 2.9 L8.9 1.75 C9.2 1.25 10.6 1.15 11.2 1.65 C11.7 2 11.6 2.7 12 3.2 C13.9 4.3 16.2 5.2 18.8 5.9 C21.2 6.5 23.4 6.9 24.9 7.3 C26 7.6 26.9 8 26.8 8.45 C26.8 8.6 26.4 8.6 25.9 8.6 L2.7 8.6 Q1.7 8.6 1.7 8.4 Z" fill="#e8261e" stroke="#6e0d14" stroke-width=".28" stroke-linejoin="round"/><path d="M1.7 8.4 C1.2 6.4 1.5 4.1 2.6 2.5 C2.9 2 3.6 1.7 4.4 1.7 C3.9 3.9 4.1 6.2 4.9 8.6 L2.7 8.6 Q1.7 8.6 1.7 8.4 Z" fill="#9e1420"/><path d="M3.8 2.7 Q5.5 2.2 7.6 2.9 Q5.7 3.4 4.2 3.3 Z" fill="#4a0a10"/><path d="M8.7 3.1 L9.4 1.75 C9.7 1.25 10.9 1.15 11.4 1.65 C11.8 2 11.7 2.7 12.2 3.3 L10.4 4 Z" fill="#ff7a3c" stroke="#6e0d14" stroke-width=".18" stroke-linejoin="round"/><path d="M10.3 3.8 L12.1 3.1 L19.4 6.2 L18.1 7.3 L11.1 5 Z" fill="#8f1220"/><path d="M11.9 3.7 L13 4.6 M13 3.7 L11.9 4.6 M13.8 4.5 L14.9 5.4 M14.9 4.5 L13.8 5.4 M15.7 5.3 L16.8 6.2 M16.8 5.3 L15.7 6.2 M17.6 6 L18.7 6.9 M18.7 6 L17.6 6.9" stroke="#fff" stroke-width=".42" fill="none" stroke-linecap="round"/><path d="M5.8 7.9 L12.4 5.9 L13.3 6.6 L8 8.3 Z" fill="#fff" opacity=".92"/><path d="M21.2 6.6 Q22 7.5 21.8 8.6" stroke="#8f1220" stroke-width=".3" fill="none"/><path d="M1.5 8.6 L26.2 8.6 Q27.1 8.6 27 9.1 Q26.9 9.5 26.1 9.5 L2.5 9.5 Q1.4 9.5 1.5 8.6 Z" fill="#fff" stroke="#333" stroke-width=".16"/><path d="M2.2 9.5 L3.3 9.5 L3.1 10.7 L2.4 10.7 Z M4.8 9.5 L5.9 9.5 L5.7 10.7 L5 10.7 Z M8 9.5 L9.1 9.5 L8.9 10.7 L8.2 10.7 Z M11.4 9.5 L12.5 9.5 L12.3 10.7 L11.6 10.7 Z M15 9.5 L16.1 9.5 L15.9 10.7 L15.2 10.7 Z M18.6 9.5 L19.7 9.5 L19.5 10.7 L18.8 10.7 Z M21.9 9.5 L23 9.5 L22.8 10.7 L22.1 10.7 Z M24.8 9.5 L25.9 9.5 L25.7 10.7 L25 10.7 Z" fill="#14181c" stroke="#fff" stroke-width=".14"/></svg>', /* 真足球釘鞋側面（Mark：包鞋非拖鞋）：後跟杯＋踝口＋鞋舌＋交叉鞋帶＋貼合鞋面＋薄白底＋8顆短釘，長高比約2.7:1 */
+ glove:'<svg viewBox="0 0 24 24"><g stroke="#6e4300" stroke-width=".45" stroke-linejoin="round" stroke-linecap="round"><path d="M15.7 12.2 L19.2 9.2 Q20.7 8 21.6 9.2 Q22.4 10.3 21.2 11.8 L17.8 15.6 Q16.6 16.9 15.2 16 Q14 15.1 14.5 13.5 Z" fill="#e9a90c"/><path d="M5.2 10.2 L5.5 5.6 Q5.6 4.1 7.1 4.1 Q8.5 4.1 8.6 5.6 L8.7 10.4 Z" fill="#f6bd24"/><path d="M8.5 10.3 L8.7 3.9 Q8.8 2.3 10.3 2.3 Q11.8 2.3 11.9 3.9 L12 10.3 Z" fill="#ffc82e"/><path d="M11.8 10.3 L12 2.8 Q12.1 1.2 13.6 1.2 Q15.1 1.2 15.2 2.9 L15.3 10.3 Z" fill="#f6bd24"/><path d="M15.1 10.4 L15.4 4.5 Q15.5 3 16.9 3.1 Q18.2 3.2 18.2 4.8 L18 11.2 Z" fill="#e9a90c"/><path d="M5.1 9.8 L18.1 10.2 L18 17.2 Q18 19 16.3 19 L6.8 19 Q5.1 19 5.1 17.2 Z" fill="#ffc82e"/><path d="M5.1 9.8 L8.7 10 L8.6 19 L6.8 19 Q5.1 19 5.1 17.2 Z" fill="#d98e06" stroke="none"/><path d="M15.4 10.1 L18.1 10.2 L18 17.2 Q18 19 16.3 19 L15.2 19 Z" fill="#e9a90c" stroke="none"/><path d="M7 12.2 Q11.5 10.9 16.2 12.3 L15.8 16.4 Q11.5 17.7 7.4 16.4 Z" fill="#ffe27a"/><path d="M7.7 13 Q11.5 12 15.5 13" fill="none" stroke="#c47f08" stroke-width=".38"/><path d="M5.6 6.2 L8.5 6.2 M8.8 5.4 L11.9 5.4 M12.1 5 L15.2 5 M15.5 6.4 L18.1 6.4 M5.6 8.2 L8.6 8.2 M8.8 7.8 L12 7.8 M12.1 7.6 L15.3 7.6 M17.2 11.2 L19.7 9.3" fill="none" stroke="#b97e14" stroke-width=".34"/><path d="M6.2 4.2 Q6.3 7 6.2 9.6 M9.6 3.2 Q9.7 6.4 9.6 9.8 M12.9 2.8 Q13 6.2 12.9 9.8 M16.1 4.4 Q16.1 7.2 16 10" fill="none" stroke="#fff3b0" stroke-width=".5" opacity=".8"/><path d="M5.4 18.7 L17.7 18.7 L17.9 21.5 Q17.9 22.4 17 22.4 L6.1 22.4 Q5.2 22.4 5.2 21.5 Z" fill="#20242a"/><path d="M5.3 19.7 L17.8 19.7 L17.8 20.9 L5.3 20.9 Z" fill="#c8102e" stroke="none"/><rect x="10.1" y="19.45" width="3" height="1.9" rx=".35" fill="#f6bd24"/><path d="M10.8 20.4 L12.4 20.4" stroke="#6e4300" stroke-width=".35"/></g></svg>', /* 黃金門將手套仿真版：分指厚墊＋拇指＋掌心墊＋腕帶，與釘鞋同描邊/明暗/縫線風格 */
+ cheer:'<svg viewBox="0 0 24 24"><g stroke="#5c0d12" stroke-width=".45" stroke-linejoin="round" stroke-linecap="round"><path d="M6.2 13.4 L8.6 13.9 L8.2 19.6 Q8.1 20.8 7 20.8 Q5.9 20.8 5.8 19.6 L5.5 14.6 Z" fill="#20242a"/><path d="M6.4 14.2 L8.3 14.6 L8.2 16.2 L6.2 15.8 Z" fill="#c8102e" stroke="none"/><path d="M3.4 10.1 L16.4 4.6 L16.4 19.4 L3.4 13.9 Q2.6 12 3.4 10.1 Z" fill="#d9232e"/><path d="M3.4 10.1 L16.4 4.6 L16.4 8.2 L3.1 11.4 Q2.9 10.7 3.4 10.1 Z" fill="#f0564f" stroke="none"/><path d="M3.2 12.9 L16.4 15.8 L16.4 19.4 L3.4 13.9 Q3.1 13.4 3.2 12.9 Z" fill="#9e1420" stroke="none"/><path d="M8.6 8.4 L11.6 7.2 L11.6 16.8 L8.6 15.6 Z" fill="#fff6e8"/><path d="M9.4 10.6 L10.1 9.9 L10.8 10.6 L10.1 11.3 Z M9.4 13.4 L10.1 12.7 L10.8 13.4 L10.1 14.1 Z" fill="#c8102e" stroke="none"/><path d="M13.2 6.5 L14.6 6 L14.6 18 L13.2 17.5 Z" fill="#20242a" stroke="none"/><ellipse cx="16.6" cy="12" rx="2.3" ry="7.6" fill="#f2f5f7"/><ellipse cx="16.7" cy="12" rx="1.65" ry="6.7" fill="#7a0f18"/><ellipse cx="16.9" cy="12" rx="1.05" ry="5.2" fill="#3d060b" stroke="none"/><path d="M15.6 6.2 Q16.2 12 15.6 17.8" fill="none" stroke="#fff" stroke-width=".55" opacity=".85"/><rect x="1.6" y="10.4" width="2.2" height="3.2" rx=".7" fill="#20242a"/><path d="M2.1 10.9 L2.1 13.1" stroke="#8b95a1" stroke-width=".45"/><path d="M20.6 8.6 Q22.3 12 20.6 15.4 M22 6.8 Q24 12 22 17.2" fill="none" stroke="#e8b93c" stroke-width="1.15"/></g></svg>', /* 部落加油團大聲公仿真版：紅錐體明暗＋白織紋帶菱形＋喇叭口橢圓深口＋黑握把＋金聲波，與釘鞋/手套同描邊風格 */
+ star:'<svg viewBox="0 0 24 24"><g stroke="#8a5a08" stroke-width=".5" stroke-linejoin="round"><path d="M12 2.4 L14.9 8.5 L12 12.3 L9.1 8.5 Z" fill="#ffe27a"/><path d="M14.9 8.5 L21.6 9.4 L16.7 14 L12 12.3 Z" fill="#ffc82e"/><path d="M16.7 14 L18.1 20.6 L12 17.5 L12 12.3 Z" fill="#e9a90c"/><path d="M12 17.5 L5.9 20.6 L7.3 14 L12 12.3 Z" fill="#f6bd24"/><path d="M7.3 14 L2.4 9.4 L9.1 8.5 L12 12.3 Z" fill="#ffd94d"/><path d="M12 2.4 L12 12.3 L9.1 8.5 Z" fill="#fff3b0" stroke="none"/><path d="M12 12.3 L16.7 14 L18.1 20.6 L12 17.5 Z" fill="#c47f08" stroke="none" opacity=".55"/><path d="M10.6 5.2 L11.7 8.2 L10.2 8.6 L9.7 6 Z" fill="#fff" stroke="none" opacity=".9"/><circle cx="12" cy="12.3" r="1.15" fill="#fff3b0"/><path d="M20.8 3.2 L21.3 4.7 L22.8 5.2 L21.3 5.7 L20.8 7.2 L20.3 5.7 L18.8 5.2 L20.3 4.7 Z M3.4 16.8 L3.8 17.9 L4.9 18.3 L3.8 18.7 L3.4 19.8 L3 18.7 L1.9 18.3 L3 17.9 Z" fill="#ffe27a" stroke="none"/></g></svg>'}; /* 星星立體仿真版：五切面金色明暗＋高光＋中心亮點＋閃光，與釘鞋/手套同描邊風格 */
+const ITEM_NAME={shoes:"加速跑鞋",glove:"黃金手套",cheer:"部落加油團",star:"星星"};
+const ITEM_DESC={shoes:"防守橫移變快",glove:"門將撲救範圍變大",cheer:"加油團讓電腦更容易踢飛",star:"再丟一次"};
+/* 道具改擲骰取得（Mark 定案）：八強/四強獲勝各擲一次，決賽前最多兩件；
+   不再照輪次自動給。舊存檔無 items 時在 loadCup 補舊制道具，不讓進行中的盃賽變弱 */
+function cupItems(){ return cup&&Array.isArray(cup.items)?[...cup.items]:[]; }
+/* 國家代表色（球衣主色/副色）：換邊橫幅底色與邊框 */
+const TEAM_COLORS={TPE:["#b02a30","#1f3a93"],/* 台灣：滿地紅中間、青天藍上下邊、白字粗體 */
+ ARG:["#6fa8d8","#2f6da3"],/* 阿根廷：天藍白條紋專屬底（CSS override），深天藍織紋帶、深藍粗字 */
+ FRA:["#1e3a6e","#d64550"],
+ ESP:["#b02a30","#e8b93c"],ENG:["#5a6b7a","#c0392b"],BRA:["#d9a91f","#1e7a46"],POR:["#8e2434","#1e7a46"],
+ NED:["#b85c0d","#1e3a6e"],BEL:["#c0392b","#e8b93c"],GER:["#4a5560","#c0392b"],ITA:["#1f6fb2","#f2f5f7"],
+ URU:["#2273ad","#1f3a93"],JPN:["#1e3a6e","#f2f5f7"],DEN:["#c0392b","#f2f5f7"],SUI:["#c0392b","#f2f5f7"],
+ NOR:["#b02a30","#1e3a6e"],SWE:["#d9a91f","#1f6fb2"]};/* 國色為主但注重顯示：文字對比全數 >=4.5:1（WCAG AA），黃底深字、橘/天藍壓深保白字 */
+/* 當前進攻方音樂：我方 attack、電腦 cpu；決賽我方 final、決賽電腦 finalCpu（專屬混音），不再共用 */
+function attackBgmKey(){ const cpuTurn=mode==="cup"&&match&&match.turn===1;
+  if(mode==="cup"&&cup&&cup.round===2)return cpuTurn?"finalCpu":"final";
+  return cpuTurn?"cpu":"attack"; }
+function playAttackBGM(){ playBGM(attackBgmKey()); }
+/* 換邊全螢幕橫幅：全屏虛化＋中間全寬國家色塊，文字飛入飛出。我方進攻自左飛入急煞停中間再往右飛出；
+   敵方進攻（我方防守）自右飛入往左飛出，方向相反。橫幅出現同時奏該方音樂。 */
+let bannerSeq=0;
+function showTurnBanner(){ return new Promise(res=>{
+  if(mode==="1p"||!match){playAttackBGM();res();return;}
+  const atk=attacker(),cpuTurn=mode==="cup"&&match.turn===1;
+  const fromLeft=!cpuTurn; /* 1vs1 兩邊都是進攻，左飛入；世界盃電腦進攻右飛入 */
+  playAttackBGM();SFX.whistle();
+  const el=$("turnBanner"),bar=el.querySelector(".bar"),cols=TEAM_COLORS[atk.code]||["#b3312c","#ffd94d"];
+  bar.style.setProperty("--tc1",cols[0]);bar.style.setProperty("--tc2",cols[1]);bar.dataset.code=atk.code;
+  el.querySelector(".who").innerHTML=flagHTML(atk.code)+atk.name+" 進攻！";
+  el.classList.remove("on","fromL","fromR");void el.offsetWidth;
+  el.classList.add("on",fromLeft?"fromL":"fromR");
+  const seq=++bannerSeq,dur=(FAST?450:1900)*DELAY;
+  setTimeout(()=>{ if(seq===bannerSeq)el.classList.remove("on","fromL","fromR");res(); },dur);
+}); }
+/* 大廳 */
+const MODE_START_LABEL={"1p":"▶ 開始 1P 進攻","cup":"▶ 開始世界盃","vs":"▶ 開始 1 vs 1"};
+function selectMode(m){ if(!MODE_START_LABEL[m])return; mode=m;
+  document.querySelectorAll(".mode").forEach(x=>{ const on=x.dataset.mode===m;
+    x.classList.toggle("sel",on);x.setAttribute("aria-pressed",on?"true":"false"); });
+  const sb=$("startBtn"); if(sb)sb.textContent=MODE_START_LABEL[m];
+  try{ if(typeof refreshTiltStatus==="function")refreshTiltStatus(); }catch(e){} }
+function syncModeFromCard(){ const sel=document.querySelector(".mode.sel");
+  if(sel&&sel.dataset.mode)mode=sel.dataset.mode; return mode; }
+/* 手機大廳可捲動，輕微滑動會取消 click；pointerdown 先選取，click 再確認一次 */
+document.querySelectorAll(".mode").forEach(b=>{
+  b.addEventListener("pointerdown",()=>selectMode(b.dataset.mode));
+  b.addEventListener("click",()=>selectMode(b.dataset.mode)); });
+function setGradeYear(y,request){ if(y<1||y>6)return; gradeYear=y;grade=bandOfYear(y);
+  if(typeof refreshTiltStatus==="function")refreshTiltStatus();
+  if($("gradeRow"))document.querySelectorAll("#gradeRow .chip").forEach(x=>x.classList.toggle("sel",+x.dataset.year===y));
+  if(request!==false&&Bridge.init)Bridge.requestQuestions(); }
+if($("gradeRow")){for(let y=1;y<=6;y++){ const b=document.createElement("button");
+  b.className="chip"+(y===gradeYear?" sel":"");b.dataset.year=y;
+  b.innerHTML=y+"年級<small>"+GRADE_TYPE[bandOfYear(y)]+"</small>";
+  b.onclick=()=>setGradeYear(y);$("gradeRow").appendChild(b); }}
+if($("bookRow")){for(let i=1;i<=8;i++){ const b=document.createElement("button");b.className="chip"+(i===1?" sel":"");
+  b.textContent="第"+i+"冊";b.dataset.book=i;b.onclick=()=>selectBook(i);$("bookRow").appendChild(b); }}
+function selectBook(i){ if(i<1||i>8)return;book=i;
+  if($("bookRow"))$("bookRow").querySelectorAll(".chip").forEach(b=>b.classList.toggle("sel",+b.dataset.book===i)); }
+$("muteBtn").onclick=()=>{ muted=!muted;$("muteBtn").textContent=muted?"🔇 靜音":"🔊 音效";
+  if(muted&&bgmAudio)bgmAudio.pause(); else unlockAudio(); };
+function goLobby(){ stopLoops();phase="lobby";show("lobby");playBGM("lobby");Bridge.send("WUTAI_EXIT_GAME"); }
+$("exitBtn").onclick=goLobby; $("homeBtn").onclick=goLobby;
+$("bracketHome").onclick=goLobby; $("setupHome").onclick=goLobby;
+if($("lobbyHomeBtn"))$("lobbyHomeBtn").onclick=goLobby;
+function stopLoops(){ clearInterval(timerId);clearInterval(frameId);cancelAnimationFrame(gkRaf); }
+/* ---------- 進攻回合（答題推進） ---------- */
+function attacker(){ return match.players[match.turn]; }
+function defenderPlayer(){ return match.players[1-match.turn]; }
+/* 16 國鎖定防守球員（Mark 定案）：每國固定一位，臉/髮型/球衣/褲子不變，
+   不隨機抽外貌；整次進攻接近、鏟球、被突破都同一人。列隊 11 人隨機組合不變。 */
+const DEFENDER_LOCK={TPE:"defender",ARG:"arg_d",FRA:"fra_d",ESP:"esp_d",ENG:"eng_d",BRA:"bra_d",
+ POR:"por_d",NED:"ned_d",BEL:"bel_d",GER:"ger_d",ITA:"ita_d",URU:"uru_d",JPN:"jpn_d",
+ DEN:"den_d",SUI:"sui_d",NOR:"nor_d",SWE:"swe_d"};
+function defFramesFor(code){ const base=DEFENDER_LOCK[code]||"defender";
+  return Array.from({length:6},(_,i)=>"assets/"+base+(code==="TPE"?"_":"")+(i+1)+".webp"); }
+/* 當次進攻人物固定（Mark 定案）：一次進攻開始抽定進攻/防守人物，整次進攻接近、鏟球、被突破、搶斷
+   都同一人同一球衣，不用 event_/tm_ 通用圖換人。防守影格照該國國家隊影格（外觀組成
+   已照 16 國分配表烘進各國影格：日本亞洲人、德國白人金髮等，不會出現不該有的人）。 */
+let waveCast=null;
+function pickWaveCast(){
+  const atk=attacker(),def=defenderPlayer();
+  waveCast={atkCode:atk.code,defCode:def.code,
+    atkFrames:Array.from({length:6},(_,i)=>"assets/player_"+(match.waveNo%2===0?"m":"")+(i+1)+".webp"),
+    defFrames:defFramesFor(def.code),
+    cpuAtkFrames:def.code==="TPE"?null:frames(def.code,"a")};
+  return waveCast; }
+function cast(){ if(!waveCast||waveCast.atkCode!==attacker().code||waveCast.defCode!==defenderPlayer().code)pickWaveCast(); return waveCast; }
+async function startAttackWave(){
+  match.stage=1;hud();
+  if(mode==="vs")return vsAskQuestion();
+  askQuestion();
+}
+/* 1P 結構（Mark 定案）：答題上限 9 題、進攻上限三次、答錯原地停留。
+   答對選 SHOT 射門，射完進到下一次進攻；選 ADVANCE 推進一階繼續本次進攻；
+   答錯顯示答案、原地原階不退，題數照算。九題用完或三次進攻射完先到者結束。
+   HUD 同時顯示進攻次數與答題數，學生看剩餘題數選擇提早射或推進。 */
+function next1pQuestion(after){ stopLoops();
+  $("shot").classList.remove("on");$("frost").classList.remove("on");
+  restoreAttackUI();
+  if(after==="shot")match.wavesDone[0]++;
+  if(total>=P1_QUESTIONS||match.wavesDone[0]>=WAVES)return finishMatch();
+  let waveChanged=false;
+  if(after==="shot"){ match.waveNo=match.wavesDone[0]+1;match.stage=1;waveChanged=true;
+    pickWaveCast();pop(WAVE_NAME[match.waveNo-1],"ATTACK "+match.waveNo,1400); }
+  /* 答錯原地：waveNo 與 stage 都不變 */
+  match.qDisplay=total+1;
+  hud();
+  setTimeout(askQuestion,(waveChanged?1100:500)*DELAY); }
+function askQuestion(){ phase="question";curQ=Bridge.nextQuestion();total++;match.qDisplay=total;
+  dodgeDir=0;dodgeOpen=false;answeredOk=null;
+  $("frost").classList.remove("on");$("shot").classList.remove("on");
+  $("defense").classList.remove("on");$("gkScene").classList.remove("on");
+  $("count").classList.remove("on");$("dodgeBtns").classList.remove("on");
+  $("dodgeL").classList.remove("sel");$("dodgeR").classList.remove("sel");
+  $("goal").className="s"+match.stage;$("grass").classList.remove("paused");
+  msg("");$("defender").getAnimations().forEach(a=>a.cancel());$("defender").style.opacity=1;$("player").style.transform="translateX(-50%)";$("defender").style.transform="translateX(-50%)";$("player").style.left="44%";
+  $("qprompt").textContent=curQ.promptZh||curQ.promptEn||"";
+  const _rawHint=String(curQ.hintText||"");
+  const _hideSpoiler=_rawHint.startsWith("🔊")&&(curQ.badgeZh==="聽音選意思"||curQ.qType==="listening");
+  $("qhint").textContent=(!_hideSpoiler&&_rawHint)?_rawHint:(curQ.badgeZh||(GRADE_TYPE[grade]+"・"+gradeYear+"年級"));
+  const _speakOn=isListeningQ(curQ)&&Boolean(qTtsText(curQ));
+  $("speakBtn").classList.toggle("on",_speakOn);
+  if(_speakOn)setTimeout(()=>{if(phase==="question")speakWord(qTtsText(curQ));},350);
+  const box=$("opts");box.innerHTML="";
+  curQ.options.forEach((op,i)=>{ const b=document.createElement("button");b.className="opt";
+    b.textContent=(i+1)+". "+op;b.onclick=()=>answer(i,b);box.appendChild(b); });
+  const pf=cast().atkFrames,df=cast().defFrames;
+  let f=0;$("player").src=pf[0];$("defender").src=df[0];
+  clearInterval(frameId);
+  frameId=setInterval(()=>{ f=(f+1)%6;$("player").src=pf[f];$("defender").src=df[f]; },150);
+  qDeadline=Date.now()+QTIME;
+  clearInterval(timerId);
+  timerId=setInterval(()=>{ const left=qDeadline-Date.now(),p=clamp(left/QTIME,0,1);
+    $("timerFill").style.width=(p*100)+"%";
+    const d=$("defender"),grow=1-p;
+    d.style.height=(16+grow*30)+"%";d.style.bottom=(40-grow*22)+"%";d.style.left=(66-grow*12)+"%";
+    /* 傾斜閃躲：世界盃中高年級，防守者足夠接近時倒數 5-1（1P 無） */
+    if(dodgeEnabled()&&left<=6000*DELAY+ (FAST?0:0)&&left>0&&answeredOk===null){
+      if(!dodgeOpen){dodgeOpen=true;$("count").classList.add("on");$("dodgeBtns").classList.add("on");}
+      $("count").textContent=Math.max(1,Math.ceil(left/(1200*DELAY||1)/(FAST?1:1))>5?5:Math.ceil(left/(FAST?800:1200)));
+    }
+    if(left<=0){ clearInterval(timerId);answer(-1,null); } },60);
+  hud(); }
+function setDodge(dir){ if(!dodgeEnabled())return; if(!dodgeOpen&&phase!=="question")return;
+  dodgeDir=dir;
+  $("dodgeL").classList.toggle("sel",dir<0);$("dodgeR").classList.toggle("sel",dir>0);
+  if(answeredOk===true)resolveBreakthrough(); }
+$("dodgeL").onclick=()=>setDodge(-1);$("dodgeR").onclick=()=>setDodge(1);
+$("speakBtn").onclick=()=>{ if(curQ)speakWord(qTtsText(curQ)); };
+/* 傾斜感測：開始按鈕觸發授權（系統視窗仍須學生按允許），沒授權用箭頭/按鈕/滑動。
+   軸向：直向左右傾看 gamma，橫向左右傾看 beta（依螢幕方向選軸並修正正負號）。
+   門檻約 10 度，校正基準＋平滑＋防抖；傾斜時左右按鈕亮起回饋。 */
+let tiltBase=null,tiltSmooth=0,tiltSeen=false,tiltGranted=null,tiltLastDir=0,tiltLastAt=0,tiltIgnoreUntil=0;
+function tiltAxis(e){ const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  if(ang===90)return e.beta===null?null:-e.beta;   /* 橫向（左轉）：beta 反向 */
+  if(ang===-90||ang===270)return e.beta;            /* 橫向（右轉） */
+  if(ang===180)return e.gamma===null?null:-e.gamma;
+  return e.gamma; }                                  /* 直向 */
+function tiltStatusText(){
+  if(grade==="low")return "📱 傾斜：<b>低年級停用</b>";
+  if(tiltGranted===false)return "📱 傾斜：<b>未授權</b>，用按鈕";
+  if(tiltSeen)return "📱 傾斜：<b>已啟用</b>";
+  return "📱 傾斜：按開始授權"; }
+function refreshTiltStatus(){ const t=tiltStatusText(),show=mode!=="1p";
+  if($("tiltStatus")){$("tiltStatus").innerHTML=t;$("tiltStatus").style.display=show?"":"none";}
+  if($("lobbyTilt")){$("lobbyTilt").innerHTML=t;$("lobbyTilt").style.display=show?"":"none";} }
+async function enableTilt(){ tiltBase=null;tiltSmooth=0;
+  if(mode==="1p"||grade==="low"){refreshTiltStatus();return;}
+  try{ if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission){
+      const r=await DeviceOrientationEvent.requestPermission();
+      tiltGranted=(r==="granted"); }
+    else tiltGranted=true; }catch(e){ tiltGranted=false; }
+  refreshTiltStatus(); }
+window.addEventListener("deviceorientation",e=>{
+  if(Date.now()<tiltIgnoreUntil){tiltBase=null;return;} /* 轉向瞬間不判定 */
+  const v=tiltAxis(e); if(v===null||v===undefined||isNaN(v))return;
+  if(!tiltSeen){tiltSeen=true;if(tiltGranted===null)tiltGranted=true;refreshTiltStatus();}
+  if(tiltBase===null){tiltBase=v;tiltSmooth=0;return;}
+  /* 基準緩慢跟隨校正，避免手持角度漂移；只在未傾斜時微調 */
+  const raw=v-tiltBase;
+  if(Math.abs(raw)<4)tiltBase+=(v-tiltBase)*0.02;
+  tiltSmooth=tiltSmooth*0.55+raw*0.45;
+  const dir=tiltSmooth<-10?-1:tiltSmooth>10?1:0;
+  $("dodgeL").classList.toggle("tilt",dir<0);
+  $("dodgeR").classList.toggle("tilt",dir>0);
+  if(phase!=="question"||!dodgeEnabled()||!dir)return;
+  const now=Date.now();
+  if(dir===tiltLastDir&&now-tiltLastAt<350)return; /* 防抖 */
+  tiltLastDir=dir;tiltLastAt=now;
+  setDodge(dir); });
+/* 轉向重新校正：傾斜小角度（約10度）閃躲、轉近90度系統才換直橫版面，兩者分開；
+   方向改變瞬間重置基準並忽略 600ms，轉向動作不誤判閃躲 */
+function recalibrateTilt(){ tiltBase=null;tiltSmooth=0;tiltLastDir=0;tiltIgnoreUntil=Date.now()+600;
+  $("dodgeL").classList.remove("tilt");$("dodgeR").classList.remove("tilt"); }
+if(screen.orientation&&screen.orientation.addEventListener)
+  screen.orientation.addEventListener("change",recalibrateTilt);
+window.addEventListener("orientationchange",recalibrateTilt);
+let lastAspect=innerWidth>=innerHeight;
+window.addEventListener("resize",()=>{ const a=innerWidth>=innerHeight;
+  if(a!==lastAspect){lastAspect=a;recalibrateTilt();} });
+let touchX=null;
+$("stage").addEventListener("pointerdown",e=>{ touchX=e.clientX; });
+$("stage").addEventListener("pointerup",e=>{ if(touchX===null||phase!=="question"||!dodgeEnabled())return;
+  const dx=e.clientX-touchX;touchX=null;
+  if(Math.abs(dx)>46)setDodge(dx<0?-1:1); });
+function answer(i,btn){ if(phase!=="question"||answeredOk!==null)return;
+  const ok=i===curQ.answerIndex;
+  const opts=$("opts").children;
+  if(opts[curQ.answerIndex])opts[curQ.answerIndex].classList.add("good");
+  if(!ok){ answeredOk=false;phase="answered";stopLoops();$("grass").classList.add("paused");
+    $("count").classList.remove("on");$("dodgeBtns").classList.remove("on");
+    if(btn)btn.classList.add("bad");SFX.bad();
+    wrongItems.push(normWrongItem(curQ));
+    const d=$("defender");d.src=cast().defFrames[3];d.style.height="52%";d.style.bottom="14%";d.style.left="50%";
+    pop("被搶斷了！","TACKLED",1900);
+    msg(i<0?"太慢了！":"答案："+curQ.options[curQ.answerIndex],1900);
+    setTimeout(()=>mode==="1p"?next1pQuestion("wrong"):endAttackWave(false),2000*DELAY);return; }
+  answeredOk=true;correct++;match.points[match.turn]+=STAGE_PTS[match.stage-1];SFX.good();hud();
+  if(dodgeEnabled()&&dodgeOpen&&!dodgeDir){
+    msg("選左閃或右閃！",3000);
+    /* 等閃避選擇或倒數結束 */
+    const wait=setInterval(()=>{ if(dodgeDir||Date.now()>=qDeadline){clearInterval(wait);
+      if(!dodgeDir&&phase==="question"){ phase="answered";stopLoops();
+        $("count").classList.remove("on");$("dodgeBtns").classList.remove("on");
+        $("defender").src=cast().defFrames[3];$("defender").style.left="50%";
+        pop("被搶斷了！","TACKLED",1900);msg("沒閃開！",1900);
+        setTimeout(()=>endAttackWave(false),2000*DELAY); } } },80);
+    return; }
+  resolveBreakthrough(); }
+
+/* 過人簡單呈現（Mark 定案）：左閃右閃最容易呈現，pop 照實際方向
+   「左閃過人／右閃過人」；路線有閃躲選擇照選擇、無閃躲左右隨機，
+   防守者被晃向反邊，ADVANCE 沿同方向自然淡出 */
+function playBreakthrough(dirHint){
+  const dir=dirHint||(rng()<.5?-1:1); /* -1 玩家往左、1 往右 */
+  breakthroughDir=dir;breakthroughVariant=dir<0?"左閃":"右閃";
+  breakthroughExit=dir<0?"86%":"14%";
+  const d=$("defender"),pl=$("player");
+  d.getAnimations().forEach(a=>a.cancel());d.style.opacity=1;
+  d.src=cast().defFrames[4];d.style.height="46%";d.style.bottom="16%";
+  const endLeft=dir<0?"70%":"26%",away=dir<0?1:-1;
+  d.style.left=endLeft;
+  d.style.transform=`translateX(-50%) rotate(${away*9}deg)`;
+  pl.style.left=dir<0?"34%":"56%";
+  d.animate([{left:"54%",bottom:"18%",transform:"translateX(-50%) rotate(0deg)"},
+    {left:endLeft,bottom:"16%",transform:`translateX(-50%) rotate(${away*9}deg)`}],
+    {duration:850*DELAY,easing:"ease-out"});
+  return dir;
+}
+function resolveBreakthrough(){ if(phase!=="question")return;phase="answered";stopLoops();
+  $("grass").classList.add("paused");$("count").classList.remove("on");$("dodgeBtns").classList.remove("on");
+  msg("答對！+"+STAGE_PTS[match.stage-1],1400);
+  /* 錯位突破：同一防守者被晃向反邊，帶球者往閃避邊錯身而過，球一直在腳邊（一顆球）；
+     pop 照 playBreakthrough 實際方向（1P 無閃躲隨機方向也一致） */
+  const bdir=playBreakthrough(dodgeDir);
+  pop(bdir<0?"左閃過人！":"右閃過人！","",1500);
+  setTimeout(showChoice,900*DELAY); }
+function showChoice(){ phase="choice";$("frost").classList.add("on");
+  /* 1P 第 9 題答對只剩 SHOT：推進沒有下一題了 */
+  const lastQ=mode==="1p"&&total>=P1_QUESTIONS;
+  $("passBtn").style.display=(match.stage>=3||lastQ)?"none":"";
+  $("passSub").textContent="下一題";
+  $("shotSub").textContent=match.stage>=3?"+50":
+    (match.stage===1?"遠射 +50":"拚破門 +50");
+  ((match.stage>=3||lastQ)?$("shotBtn"):$("passBtn")).focus(); }
+$("passBtn").onclick=doPass;$("shotBtn").onclick=doShot;
+async function doPass(){ if(phase!=="choice"||match.stage>=3)return;
+  if(mode==="1p"&&total>=P1_QUESTIONS)return;phase="passing";
+  /* 突破推進：不傳球，帶球者與防守者錯位往前，球一直在腳邊，全場一顆球 */
+  $("frost").classList.remove("on");SFX.pass();pop("突破推進！","ADVANCE",900);
+  const pl=$("player"),d=$("defender");
+  pl.animate([{bottom:"2%"},{bottom:"10%"},{bottom:"2%"}],{duration:750*DELAY,easing:"ease-out"});
+  d.animate([{opacity:1},{opacity:.15,left:breakthroughExit,bottom:"6%"}],{duration:750*DELAY,easing:"ease-out",fill:"forwards"}); /* 沿過人反應方向自然離場淡出 */
+  await delay(950);d.getAnimations().forEach(a=>a.cancel());d.style.opacity=1;match.stage++;match.vsFails=0;hud();
+  if(mode==="vs")vsAskQuestion();else askQuestion(); }
+function doShot(){ if(phase!=="choice")return;
+  $("frost").classList.remove("on");
+  if(mode==="vs"){ /* 進攻方選落點、防守方看預測圈撲救 */
+    return vsShotByChoice(); }
+  phase="shot";$("shot").classList.add("on");
+  $("qcard").style.display="none";panelMsg("⚽ 射門");
+  resetShotScene(match.stage);drawCross();
+  $("shotHint").style.display="none"; }
+function drawCross(){ const c=$("cross");if(phase!=="shot"){c.style.display="none";return;}
+  layoutShotScene();const r=$("shotScene").getBoundingClientRect();
+  c.style.display="block";c.style.left=(crossPos.x*r.width)+"px";c.style.top=(crossPos.y*r.height)+"px"; }
+$("shot").addEventListener("pointerdown",e=>{ if(phase!=="shot")return;
+  const pt=shotPoint(e);shoot(pt.x,pt.y); });
+function shoot(x,y){ if(phase!=="shot")return;phase="shooting";$("cross").style.display="none";
+  pop("射門！","SHOT",800);SFX.kick();
+  const stage=match.stage,rect=shotRect(stage);let outcome;
+  const inGoal=x>rect.x0&&x<rect.x1&&y>rect.y0&&y<rect.y1;
+  if(stage>=3)outcome="goal"; /* 三階吸附門內必進 */
+  else if(!inGoal)outcome="miss";
+  else{ const gx=(x-rect.x0)/(rect.x1-rect.x0),gy=(y-rect.y0)/(rect.y1-rect.y0);
+    const zone=(gx<.16||gx>.84)&&gy<.4?"corner":(gx>.36&&gx<.64)?"center":"side";
+    const [pg,ps]=(mode==="1p"?P1_SHOT_TABLE:SHOT_TABLE)[stage][zone],roll=rng();
+    outcome=roll<pg?"goal":roll<pg+ps?"saved":"miss"; }
+  const t=shotTarget(x,y,outcome,rect);
+  reactGk(t.x,t.y,outcome,stage); /* 一二階門將也往射的方向動 */
+  const dur=animateShotBall(t.x,t.y,outcome,stage);
+  setTimeout(async()=>{ if(outcome==="goal"){ await goalScored(match.turn); }
+    else if(outcome==="saved"){ SFX.save();pop("被擋下了！","SAVED",1800);await delay(2000);
+      mode==="1p"?next1pQuestion("shot"):endAttackWave(false); }
+    else{ pop("射偏了！","MISS",1800);await delay(2000);
+      mode==="1p"?next1pQuestion("shot"):endAttackWave(false); } },
+    dur+60*DELAY); }
+async function goalScored(idx){ match.goals[idx]++;match.points[idx]+=50;
+  if(mode==="1p")match.waveGoals[match.waveNo-1]++;SFX.goal();hud();
+  const gk=$("gk");if(gk){gk.src=gkFrame("gk_beaten.webp");
+    gk.style.height=(GK_H[match.stage||3]*gkFaceScale(gk.src))+"%";
+    gk.style.bottom=gkStand(match.stage||3)+"%";gk.style.left="50%";}
+  pop("破門！","GOAL!",2200);
+  await delay(2300);
+  if(mode==="1p")next1pQuestion("shot");else endAttackWave(true); }
+/* ---------- 守門預測圈模型（60 點難度分級） ---------- */
+const GK_POINTS=[];for(let r=0;r<5;r++)for(let c=0;c<12;c++){
+  const x=(c+.5)/12,y=(r+.5)/5;
+  const diff=clamp(1-(Math.min(x,1-x)*2.1+Math.min(y,1-y)*1.5),0,1);
+  GK_POINTS.push({x,y,diff}); }
+const GK_PARAMS=[ /* 八強 / 四強 / 決賽 */
+ {n:3,main:80,amp:5, diffMin:.2,diffMax:.75,missBase:.13,missDiff:.3, corner85:0,  intercept:.30},
+ {n:4,main:55,amp:8, diffMin:.32,diffMax:.9,missBase:.06,missDiff:.15,corner85:0,  intercept:.18},
+ {n:4,main:30,amp:10,diffMin:.42,diffMax:1, missBase:.01,missDiff:.03,corner85:.25,intercept:0}];
+function gkCircles(round,forcedSpot){
+  const P=GK_PARAMS[round];
+  let n=P.n,main=P.main+(rng()*2-1)*P.amp,cornerType=false;
+  if(P.corner85&&!forcedSpot&&rng()<P.corner85){cornerType=true;n=3;main=85;}
+  const pool=GK_POINTS.filter(p=>p.diff>=P.diffMin&&p.diff<=P.diffMax);
+  let spots=[];
+  if(cornerType){ const cx=rng()<.5?.015:.985;
+    spots=[{x:cx,y:.04,diff:1}];
+    while(spots.length<n){const s=pick(pool);
+      if(spots.every(o=>Math.hypot(o.x-s.x,o.y-s.y)>.32))spots.push({...s});}
+  }else if(forcedSpot){ spots=[{...forcedSpot}];
+    while(spots.length<n){const s=pick(pool);
+      if(spots.every(o=>Math.hypot(o.x-s.x,o.y-s.y)>.32))spots.push({...s});}
+  }else{ while(spots.length<n){const s=pick(pool);
+      if(spots.every(o=>Math.hypot(o.x-s.x,o.y-s.y)>.32))spots.push({...s});} }
+  const rest=100-main,weights=spots.slice(1).map(()=>0.5+rng());
+  const wsum=weights.reduce((a,b)=>a+b,0);
+  const probs=[main,...weights.map(w=>rest*w/wsum)];
+  return spots.map((s,i)=>({...s,prob:probs[i],target:probs[i],shown:probs[i],cornerType:cornerType&&i===0}));
+}
+function gkOutcome(round,circles,dive,items){
+  const P=GK_PARAMS[round];
+  let roll=rng()*100,actual=circles[circles.length-1];
+  for(const c of circles){ if(roll<c.prob){actual=c;break;} roll-=c.prob; }
+  const cheerBoost=items.includes("cheer")?[.03,.05,.07][round]:0;
+  const missP=clamp(P.missBase+actual.diff*P.missDiff+cheerBoost,0,.85);
+  if(rng()<missP)return{result:rng()<.45?"post":"miss",actual,missP};
+  const glove=items.includes("glove");
+  const dx=clamp(dive.x,glove?.08:.09,glove?.92:.91);
+  const dy=clamp(dive.y,glove?.13:.16,glove?.95:.94);
+  const dist=Math.hypot(actual.x-dx,(actual.y-dy)*1.25);
+  const reach=glove?.11:.085;
+  return{result:dist<=reach?"saved":"goal",actual,missP,dist};
+}
+/* 模擬：玩家永遠撲最大圈；回傳守門階段電腦進球率與整次進攻進球率 */
+function simulateGK(round,items,n){
+  n=n||20000;let goals=0;
+  for(let i=0;i<n;i++){ const cs=gkCircles(round);
+    const main=cs.reduce((a,b)=>b.prob>a.prob?b:a);
+    if(gkOutcome(round,cs,{x:main.x,y:main.y},items).result==="goal")goals++; }
+  const gkGoal=goals/n;
+  const intercept=items.includes("shoes")?DEF_PARAMS[round].catchShoes:DEF_PARAMS[round].catchBase;
+  return{gkGoal,waveGoal:Math.pow(1-intercept,2)*gkGoal,intercept};
+}
+/* ---------- 玩家防守：一對一跟防攔截（Mark 定案） ----------
+   場上只留電腦帶球一人（該國鎖定球員、球在腳邊）＋玩家無帶球背影一人。
+   玩家點哪，防守者以最高速度緩移過去（跑鞋加快），不能跟手指一樣快。
+   電腦左右找縫：八強慢、四強中、決賽快加假動作，傳進玩家沒守住的那一邊。
+   全場一顆球：帶球影格自帶球；傳球時帶球者換無球影格只剩飛行球；
+   抄截成功原飛行球就停在攔截點、留在玩家人物後被遮蔽，不換帶球圖（帶球圖自帶球會變兩顆）；
+   沒攔到球繼續往螢幕下方飛出畫面消失，表示傳過到下一個，才進下一次傳球或守門。 */
+const DEF_PARAMS=[ /* 八強 / 四強 / 決賽；catch* 為模擬攔截率（平均學生反應.45s） */
+ {cpuSpeed:.30,seekMs:2600,passMs:950,feint:0,  catchBase:.28,catchShoes:.44},
+ {cpuSpeed:.50,seekMs:2100,passMs:780,feint:.35,catchBase:.18,catchShoes:.30},
+ {cpuSpeed:.72,seekMs:1600,passMs:620,feint:.65,catchBase:.18,catchShoes:.21}];
+const DEF_SPEED=.40,DEF_SPEED_SHOES=.54; /* 玩家橫移上限（畫面寬/秒） */
+let defX=.5,defTarget=.5,defKeys={};
+function moveDefender(x){ defTarget=clamp(x,.08,.92); } /* 點哪去哪，但慢慢移 */
+function setDefX(x){ defX=clamp(x,.08,.92);$("myDef").style.left=(defX*100)+"%"; }
+$("defense").addEventListener("pointermove",e=>{ if(phase!=="intercept")return;
+  const r=$("stage").getBoundingClientRect();moveDefender((e.clientX-r.left)/r.width); });
+$("defense").addEventListener("pointerdown",e=>{ if(phase!=="intercept")return;
+  const r=$("stage").getBoundingClientRect();moveDefender((e.clientX-r.left)/r.width); });
+async function interceptPass(cpuCode,round,items,attackerChooses){
+  /* 回傳 true=抄截成功 */
+  phase="intercept";
+  $("defense").classList.add("on");$("gkScene").classList.remove("on");
+  $("qcard").style.display="none";$("timerBar").style.display="none";
+  panelMsg("🛡 防守");
+  const P=DEF_PARAMS[round]||DEF_PARAMS[0];
+  const atk=cpuCode==="TPE"?null:frames(cpuCode,"a");
+  const cpuEl=$("cpuAtk"),myEl=$("myDef"),ball=$("defBall");
+  cpuEl.style.transform="translateX(-50%)";cpuEl.style.left="50%";
+  cpuEl.src=atk?atk[0]:"assets/cpu_windup.webp";
+  myEl.src="assets/pdef_ready.webp";myEl.style.transform="translateX(-50%)";
+  setDefX(.5);defTarget=.5;ball.style.opacity=0;
+  $("defHint").textContent=attackerChooses?"選傳球方向":"跟住他，攔截傳球！";
+  let chosenDir=0;
+  if(attackerChooses){ chosenDir=await new Promise(res=>{ const pd=$("passDir");pd.classList.add("on");
+      pd.querySelectorAll("button").forEach(b=>b.onclick=()=>{pd.classList.remove("on");res(+b.dataset.dir);});
+      if(FAST)setTimeout(()=>{if(pd.classList.contains("on")){pd.classList.remove("on");res(rng()<.5?-1:1);}},900); }); }
+  const vDef=(items.includes("shoes")?DEF_SPEED_SHOES:DEF_SPEED)/DELAY;
+  const vCpu=P.cpuSpeed/DELAY,seekMs=P.seekMs*DELAY,passMs=P.passMs*DELAY;
+  const caught=await new Promise(res=>{
+    let cpuX=.5,cpuT=rng()<.5?.2:.8,feinted=false,lane=null,passStart=0,frame=0,last=performance.now(),missed=false;
+    const t0=last;
+    (function step(now){
+      if(phase!=="intercept"){res(false);return;}
+      const dt=Math.min(.05,(now-last)/1000);last=now;
+      /* 玩家防守者：朝手指點的位置緩移，速度有上限；沒攔到定格撲空姿勢，球飛出畫面 */
+      /* 鍵盤左右按住連續移動（Mark 定案）：目標以玩家速度上限平順移動，人物照舊緩移跟上 */
+      const kDir=(defKeys.ArrowRight?1:0)-(defKeys.ArrowLeft?1:0);
+      if(kDir&&!missed)defTarget=clamp(defTarget+kDir*vDef*dt,.08,.92);
+      const dd=defTarget-defX,stepMax=vDef*dt;
+      const moved=missed?0:clamp(dd,-stepMax,stepMax);setDefX(defX+moved);
+      if(missed){ /* 保持撲空姿勢，不被橫移影格蓋掉 */ }
+      else if(Math.abs(moved)>0.0004){ myEl.src="assets/pdef_shuffle_left.webp";
+        myEl.style.transform="translateX(-50%)"+(moved>0?" scaleX(-1)":""); }
+      else if(!lane){ myEl.src="assets/pdef_ready.webp";myEl.style.transform="translateX(-50%)"; }
+      const elapsed=now-t0;
+      if(!lane){ /* 電腦帶球左右找縫 */
+        if(!feinted&&P.feint&&elapsed>seekMs*.72&&rng()<P.feint){
+          feinted=true;cpuT=cpuX<.5?.85:.15; } /* 假動作：突然變向騙玩家 */
+        const cd=cpuT-cpuX,cs=vCpu*dt;
+        cpuX=clamp(cpuX+clamp(cd,-cs,cs),.1,.9);
+        if(Math.abs(cpuT-cpuX)<.03)cpuT=pick([.15,.3,.7,.85]);
+        cpuEl.style.left=(cpuX*100)+"%";
+        cpuEl.style.transform="translateX(-50%)"+(cd<0?" scaleX(-1)":"");
+        if(atk&&Math.floor(elapsed/150)!==frame){frame=Math.floor(elapsed/150);cpuEl.src=atk[frame%6];}
+        if(elapsed>=seekMs){ /* 傳進玩家沒守住的縫 */
+          lane=chosenDir? (chosenDir<0?.1+rng()*.2:.7+rng()*.2)
+                         : (defX<=.5?.7+rng()*.2:.1+rng()*.2);
+          passStart=now;SFX.pass();
+          cpuEl.src=cpuCode==="TPE"?"assets/cpu_follow_through.webp":defFramesFor(cpuCode)[2];
+          cpuEl.style.transform="translateX(-50%)";
+          ball.style.opacity=1; }
+      }else{ /* 傳球飛行：全場只剩這一顆 */
+        const p=(now-passStart)/passMs;
+        const bx=cpuX+(lane-cpuX)*p;
+        const by=36+52*p; /* 球從電腦腳邊出發，過玩家線在腳邊高度，飛出下方 */
+        ball.style.left=(bx*100)+"%";ball.style.top=by+"%";
+        ball.style.transform="translateX(-50%)";
+        /* 球依深度：電腦腳邊小（約其身高17%）、到玩家線約玩家身高18%、飛出下方再放大 */
+        ball.style.width=ballPx(.056+.034*p)+"px";
+        ball.style.zIndex=p<.82?4:6; /* 遮蔽時機：球在玩家後被擋，傳過玩家才露到前景 */
+        if(!missed&&p>=.82){ /* 過玩家線判定 */
+          if(Math.abs(defX-bx)<=.135){ /* 抄截成功：原球停在攔截點，z4 在玩家(z5)後被遮蔽，不再往前飛 */
+            ball.style.opacity=1;ball.style.zIndex=4;
+            ball.style.left=(bx*100)+"%";ball.style.top=by+"%";
+            res(true);return; }
+          missed=true; /* 沒攔到：不消失，繼續往螢幕下方飛出，表示傳過到下一個 */
+          myEl.src="assets/pdef_miss_noball.webp"; /* 抄截失敗無球姿勢，不帶球 */
+          myEl.style.transform="translateX(-50%)"+(defX<.5?" scaleX(-1)":"");
+          pop("沒攔到！","",1100);
+        }
+        if(missed&&by>=112){ ball.style.opacity=0;res(false);return; } /* 球完全飛出下方才進下一次傳球或守門 */
+      }
+      requestAnimationFrame(step);
+    })(t0);
+  });
+  if(caught){ /* 不換帶球圖：玩家維持無球防守姿勢，原球停在攔截點被玩家遮蔽，全場只一顆 */
+    myEl.src="assets/pdef_ready.webp";myEl.style.transform="translateX(-50%)";
+    ball.style.opacity=1;ball.style.zIndex=4; /* 停在原攔截位置/大小，不重定位 */
+    SFX.save();pop("抄截成功！","INTERCEPTED",1500); }
+  else ball.style.opacity=0;
+  /* 沒攔到：撲空姿勢與 pop 已在球往下方飛出時顯示，球出畫面後短停頓就接下一次傳球或守門 */
+  await delay(caught?1300:450);
+  ball.style.opacity=0;myEl.style.transform="translateX(-50%)";
+  return caught;
+}
+async function cpuAttackWave(){
+  const cpu=match.players[1],round=cup?cup.round:0,items=cupItems();
+  playAttackBGM(); /* 決賽電腦 finalCpu 專屬、一般 cpu；橫幅已在 startWave 顯示 */
+  await delay(250);
+  for(let pass=0;pass<2;pass++){
+    const caught=await interceptPass(cpu.code,round,items,false);
+    if(caught){ match.points[0]+=30;hud();$("defense").classList.remove("on");
+      restoreAttackUI();return endAttackWave(false); }
+  }
+  $("defense").classList.remove("on");
+  const scored=await gkPhase(cpu,round,items,null,0);
+  restoreAttackUI();
+  if(scored){ match.goals[1]++;hud();await delay(400); }
+  endAttackWave(scored);
+}
+function panelMsg(t){ const m=$("panelMsg");if(t){m.textContent=t;m.classList.add("on");}
+  else{m.textContent="";m.classList.remove("on");} }
+function restoreAttackUI(){ $("qcard").style.display="";$("timerBar").style.display="";panelMsg(""); }
+/* ---------- 守門階段 ---------- */
+let gkRaf=null,gkDive=null,gkResolve=null;
+/* 守門真實比例佈局：球門寬高比鎖 3:1（7.32x2.44m），門線在舞台 72% 高；
+   門將高=球門高76%，射手（罰球點11m、鏡頭門後約12m）高=門將51%、腳底51%高。
+   全部以舞台像素計算，iPad/手機直橫/桌面都不拉成方框。 */
+function gkLayout(){ const st=$("stage"),w=st.clientWidth||722,h=st.clientHeight||776;
+  const goalW=Math.min(w*.88,h*1.95),goalH=goalW/3,left=(w-goalW)/2,lineY=h*.72,top=lineY-goalH;
+  return{w,h,goalW,goalH,left,lineY,top,gkH:goalH*.76,shooterH:goalH*.76*.51,
+    leftPct:left/w*100,rightPct:(left+goalW)/w*100,topPct:top/h*100,linePct:72}; }
+function layoutGkScene(){ const L=gkLayout();
+  for(const id of["gkGoal","gkNet","gkFrame"]){ const el=$(id);
+    el.style.left=L.left+"px";el.style.top=L.top+"px";
+    el.style.width=L.goalW+"px";el.style.height=L.goalH+"px"; }
+  const sh=$("gkShooter");sh.style.left="60%";
+  sh.style.top=(L.h*.51-L.shooterH)+"px";sh.style.height=L.shooterH+"px";
+  const gk=$("myGk");
+  if(!gk.dataset.diving){ gk.style.left="50%";gk.style.height=L.gkH+"px";
+    gk.style.bottom=(L.h-L.lineY+L.h*.01)+"px"; }
+  return L; }
+function gkDiveLeft(x){ const L=gkLayout();
+  return clamp(L.left+x*L.goalW,L.left+L.goalW*.08,L.left+L.goalW*.92)+"px"; }
+window.addEventListener("resize",()=>{ if($("gkScene").classList.contains("on"))layoutGkScene(); });
+function gkPhase(shooter,round,items,forcedSpot,keeperIdx){
+  return new Promise(async resolve=>{
+    phase="gk";gkDive=null;
+    $("gkScene").classList.add("on");$("defense").classList.remove("on");
+    $("qcard").style.display="none";$("timerBar").style.display="none";
+    panelMsg("🧤 守門");
+    $("gkShooter").src=shooter.code==="TPE"?"assets/cpu_windup.webp":frames(shooter.code,"a")[2];
+    const gk=$("myGk");gk.src="assets/gkb_ready_back.webp";delete gk.dataset.diving;
+    gk.style.transform="translateX(-50%)";
+    layoutGkScene(); /* 球門3:1、門將76%、射手罰球點51%高，見 gkLayout */
+    gk.style.filter=items.includes("glove")?"drop-shadow(0 0 18px gold)":"";
+    $("gkBall").getAnimations().forEach(a=>a.cancel());
+    $("gkBall").style.opacity=0;$("gkBall").style.zIndex=5;
+    $("gkHint").textContent="點方向撲救！";
+    const circles=gkCircles(round,forcedSpot);
+    const goalEl=$("gkGoal");goalEl.querySelectorAll(".pred").forEach(e=>e.remove());
+    const els=circles.map(c=>{ const d=document.createElement("div");d.className="pred";
+      d.style.left=(c.x*100)+"%";d.style.top=(c.y*100)+"%";goalEl.appendChild(d);return d; });
+    if(items.includes("cheer")){ $("cheer").classList.add("on");SFX.cheer();
+      pop("部落加油團！","",1500); }
+    const dur=(FAST?1600:5000),t0=performance.now();
+    let lastRetarget=0,lastTick=t0,lastText=0;
+    $("gkCount").classList.add("on");
+    const tick=t=>{ if(phase!=="gk")return;
+      const left=dur-(t-t0);
+      $("gkCount").textContent=Math.max(1,Math.ceil(left/(dur/5)));
+      /* 機率車速表式平滑爬升（Mark：數字跳太快一直閃看不清楚）：
+         目標每 1.4 秒才微調（主圈一次最多挪 4、其他圈最多 3，不大跳），
+         顯示值以時間常數約 0.52 秒連續追趕（與幀率無關），合計恆 100；
+         數字文字最多每 140ms 更新一次且只在整數變了才寫，字級固定不跟著抖。 */
+      if(t-lastRetarget>1400){ lastRetarget=t;
+        const P=GK_PARAMS[round];
+        const want=circles[0].cornerType?85:P.main+(rng()*2-1)*P.amp;
+        const mainT=clamp(circles[0].target+clamp(want-circles[0].target,-4,4),8,92);
+        const rest=100-mainT,others=circles.slice(1);
+        const w=others.map(()=>0.5+rng()),ws=w.reduce((a,b)=>a+b,0);
+        circles[0].target=mainT;
+        others.forEach((c,i)=>{ const wt=rest*w[i]/ws;
+          c.target+=clamp(wt-c.target,-3,3); }); }
+      const dt=Math.min(50,Math.max(0,t-lastTick));lastTick=t;
+      const k=1-Math.exp(-dt/520);
+      let sum=0;
+      circles.forEach(c=>{ c.shown+=(c.target-c.shown)*k;sum+=c.shown; });
+      const showText=t-lastText>140;if(showText)lastText=t;
+      circles.forEach((c,i)=>{ c.prob=c.shown/sum*100;
+        const size=clamp(goalEl.clientHeight*(.24+c.prob*.0032),34,118);
+        els[i].style.width=size+"px";els[i].style.height=size+"px";
+        els[i].style.fontSize=Math.max(14,goalEl.clientHeight*.11)+"px";
+        if(showText){ const txt=Math.round(c.prob)+"%";
+          if(els[i].textContent!==txt)els[i].textContent=txt; } });
+      if(left<=0){ finishGK();return; }
+      gkRaf=requestAnimationFrame(tick); };
+    gkRaf=requestAnimationFrame(tick);
+    let done=false;
+    async function finishGK(){ if(done)return;done=true;cancelAnimationFrame(gkRaf);
+      $("gkCount").classList.remove("on");
+      const dive=gkDive||{x:.5,y:.5};
+      const out=gkOutcome(round,circles,dive,items);
+      SFX.kick();pop("射門！","SHOT",700);
+      $("gkShooter").src=shooter.code==="TPE"?"assets/cpu_follow_through.webp":defFramesFor(shooter.code)[3]; /* 球離腳換無球影格，只剩飛行球一顆 */
+      const gr=goalEl.getBoundingClientRect(),sr=$("stage").getBoundingClientRect();
+      const tx=(gr.left-sr.left+out.actual.x*gr.width)/sr.width*100;
+      const ty=(gr.top-sr.top+out.actual.y*gr.height)/sr.height*100;
+      const ball=$("gkBall");ball.style.opacity=1;ball.style.zIndex=5;
+      /* 球從射手腳邊朝鏡頭來、越近越大；到門線前都在門將與門柱後（z5），會被兩者遮蔽 */
+      const L=gkLayout();
+      const planeX=out.result==="post"?(out.actual.x<.5?L.leftPct:L.rightPct)
+        :out.result==="miss"?(out.actual.y<.22?tx:(out.actual.x<.5?L.leftPct-4.5:L.rightPct+4.5)):tx;
+      const planeY=out.result==="miss"&&out.actual.y<.22?L.topPct-4.5:ty;
+      let endX=planeX,endY=planeY,endW=L.goalH*.10; /* 球徑22cm/球門高244cm≈9%，略放大 */
+      if(out.result==="goal"){ /* 破門：穿過門線進網，往鏡頭下方前景落，留在畫面上 */
+        endX=clamp(50+(tx-50)*1.10,8,92);endY=Math.min(89,ty+24);endW=L.goalH*.14;
+        setTimeout(()=>{ball.style.zIndex=7;},560*DELAY); } /* 進網後在門將前、球網後，被網遮住 */
+      else if(out.result==="saved"){ /* 被擋下：停在門將身後被遮蔽，只微微落下 */
+        endX=tx;endY=Math.min(L.linePct-2,ty+7);endW=L.goalH*.095; }
+      else if(out.result==="post"){ /* 中柱：球心對門柱、被門柱遮蔽，往下彈落門外 */
+        endX=planeX+(out.actual.x<.5?-2.5:2.5);endY=Math.min(L.linePct+6,ty+15); }
+      else{ /* 踢飛：從門柱/橫樑後穿出到門外，被門框遮蔽的那一刻就是出界 */
+        endX=planeX;endY=planeY<L.topPct?L.topPct-7:Math.min(L.linePct+8,ty+10); }
+      ball.animate([{left:"50%",top:"51%",width:(L.goalH*.045)+"px"},
+        {left:planeX+"%",top:planeY+"%",width:(L.goalH*.10)+"px",offset:.78},
+        {left:endX+"%",top:endY+"%",width:endW+"px"}],
+        {duration:820*DELAY,easing:"cubic-bezier(.2,.7,.4,1)",fill:"forwards"});
+      gk.src=dive.x<.42?"assets/gkb_dive_left_back.webp":dive.x>.58?"assets/gkb_dive_right_back.webp":"assets/gkb_jump_catch_back.webp";
+      gk.dataset.diving="1";
+      gk.style.height=(L.gkH*gkFaceScale(gk.src))+"px"; /* 背影以頭寬對齊同距離等大 */
+      gk.style.left=gkDiveLeft(dive.x);
+      gk.style.bottom=(L.h-L.lineY+L.h*.01+(1-dive.y)*L.goalH*.18)+"px"; /* 腳在門線前，撲高球才離地 */
+      await delay(880);
+      els.forEach(e=>e.remove());$("cheer").classList.remove("on");
+      if(out.result==="goal"){ SFX.goal();pop("被破門了！","GOAL",1900); }
+      else if(out.result==="saved"){ SFX.save();pop("撲救成功！","SAVED",1800);
+        if(keeperIdx!==null&&keeperIdx!==undefined)match.points[keeperIdx]+=50; }
+      else if(out.result==="post"){ pop("中柱彈出！","OFF THE POST",1800); }
+      else pop("踢飛了！","MISS",1800);
+      hud();await delay(1950);
+      $("gkScene").classList.remove("on");restoreAttackUI();
+      resolve(out.result==="goal"); }
+    gkResolve=finishGK;
+  });
+}
+$("gkGoal").addEventListener("pointerdown",e=>{ if(phase!=="gk")return;
+  const r=$("gkGoal").getBoundingClientRect();
+  gkDive={x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)};
+  const gk=$("myGk");gk.style.left=gkDiveLeft(gkDive.x);
+  SFX.pop(); });
+/* ---------- 換人提示（1 vs 1） ---------- */
+function turnPrompt(player,text){ return new Promise(res=>{
+  $("turnFlag").innerHTML=flagHTML(player.code);
+  $("turnText").textContent=player.name+" "+text;
+  $("turnOverlay").classList.add("on");phase="turn";
+  $("turnBtn").onclick=()=>{$("turnOverlay").classList.remove("on");res();};
+  if(FAST)setTimeout(()=>{if($("turnOverlay").classList.contains("on"))
+    {$("turnOverlay").classList.remove("on");res();}},700); }); }
+/* ---------- 1 vs 1 雙人同時答題＋左中右閃避對位 ---------- */
+let vsState=null;
+function vsPanels(){ let el=$("vsPanels");
+  if(!el){ el=document.createElement("div");el.id="vsPanels";
+    $("qpanel").insertBefore(el,$("panelMsg")); }
+  return el; }
+function vsAskQuestion(timeScale){ phase="vsquestion";curQ=Bridge.nextQuestion();total++;
+  $("frost").classList.remove("on");$("shot").classList.remove("on");
+  $("defense").classList.remove("on");$("gkScene").classList.remove("on");
+  $("goal").className="s"+match.stage;$("grass").classList.remove("paused");
+  $("qcard").style.display="";$("timerBar").style.display="";
+  $("qprompt").textContent=curQ.promptZh||curQ.promptEn||"";
+  $("qhint").textContent="兩邊同時答題！";
+  $("speakBtn").classList.toggle("on",grade==="low");
+  if(grade==="low")setTimeout(()=>{if(phase==="vsquestion")speakWord(curQ.ttsText||curQ.vocabWord);},350);
+  $("opts").innerHTML="";
+  const pf=cast().atkFrames,df=cast().defFrames;
+  $("defender").getAnimations().forEach(a=>a.cancel());$("defender").style.opacity=1;$("defender").style.transform="translateX(-50%)";$("player").style.left="44%";
+  let f=0;$("player").src=pf[0];$("defender").src=df[0];
+  clearInterval(frameId);
+  frameId=setInterval(()=>{f=(f+1)%6;$("player").src=pf[f];$("defender").src=df[f];},150);
+  vsState={ans:[null,null],duel:[null,null]};
+  const wrap=vsPanels();wrap.style.display="flex";wrap.innerHTML="";
+  match.players.forEach((p,idx)=>{ const panel=document.createElement("div");
+    panel.style.cssText="flex:1;background:rgba(255,252,244,.97);color:#17301f;border-radius:16px;padding:10px 12px;box-shadow:0 10px 26px rgba(0,0,0,.4)";
+    panel.innerHTML=`<div style="font-weight:900;font-size:18px;margin-bottom:8px">${flagHTML(p.code)} ${p.name} ${idx===match.turn?"⚽進攻":"🛡防守"}</div>`;
+    const grid=document.createElement("div");grid.className="opts";
+    curQ.options.forEach((op,i)=>{ const b=document.createElement("button");b.className="opt";
+      b.textContent=op;b.onclick=()=>vsAnswer(idx,i,panel);grid.appendChild(b); });
+    panel.appendChild(grid);wrap.appendChild(panel); });
+  const qTotal=QTIME*(timeScale||1);qDeadline=Date.now()+qTotal;clearInterval(timerId);
+  timerId=setInterval(()=>{ const left=qDeadline-Date.now(),p=clamp(left/qTotal,0,1);
+    $("timerFill").style.width=(p*100)+"%";
+    const d=$("defender"),grow=1-p;
+    d.style.height=(16+grow*30)+"%";d.style.bottom=(40-grow*22)+"%";d.style.left=(66-grow*12)+"%";
+    if(left<=0){clearInterval(timerId);vsResolveAnswers();} },60);
+  hud(); }
+function vsAnswer(idx,i,panel){ if(phase!=="vsquestion"||vsState.ans[idx]!==null)return;
+  vsState.ans[idx]=i;
+  panel.querySelectorAll(".opt").forEach((b,j)=>{b.disabled=true;
+    if(j===i)b.style.outline="4px solid #e8b93c";});
+  SFX.pop();
+  if(vsState.ans.every(a=>a!==null)){clearInterval(timerId);vsResolveAnswers();} }
+async function vsResolveAnswers(){ if(phase!=="vsquestion")return;phase="vsresolve";stopLoops();
+  $("grass").classList.add("paused");
+  const atk=match.turn,def=1-atk;
+  const atkOk=vsState.ans[atk]===curQ.answerIndex;
+  const defOk=vsState.ans[def]===curQ.answerIndex;
+  if(atkOk){correct++;match.points[atk]+=STAGE_PTS[match.stage-1];}
+  if(defOk)match.points[def]+=15;
+  if(!atkOk)wrongItems.push(normWrongItem(curQ));
+  hud();
+  msg("答案："+curQ.options[curQ.answerIndex],1600);
+  await delay(1200);
+  if(atkOk&&defOk)return vsDuel();          /* 兩邊都答對：左中右對位 */
+  if(atkOk&&!defOk)return vsBreakthrough(1); /* 防守沒讀到，直接突破 */
+  if(!atkOk&&!defOk){ /* 兩邊都沒答成功：第一次換題時間縮短，第二次防守搶斷 */
+    match.vsFails=(match.vsFails||0)+1;
+    if(match.vsFails<2){ pop("換一題！","",1500);
+      msg("時間縮短！",1800);await delay(1500);
+      return vsAskQuestion(0.6); }
+    pop("防守方搶斷！","TACKLED",1800);match.points[def]+=30;hud();
+    await delay(1500);return vsTackled(true); }
+  /* 進攻答錯、防守答對：被搶斷 */
+  return vsTackled(defOk); }
+function vsDuel(){ phase="vsduel";vsState.duel=[null,null];
+  pop("左中右對位！","",1400);
+  msg("選方向！",4000);
+  const wrap=vsPanels();wrap.innerHTML="";
+  match.players.forEach((p,idx)=>{ const panel=document.createElement("div");
+    panel.style.cssText="flex:1;background:rgba(255,252,244,.97);color:#17301f;border-radius:16px;padding:10px 12px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,.4)";
+    panel.innerHTML=`<div style="font-weight:900;font-size:18px;margin-bottom:8px">${flagHTML(p.code)} ${p.name} ${idx===match.turn?"⚽往哪閃？":"🛡往哪攔？"}</div>`;
+    ["⬅ 左","⬆ 中","右 ➡"].forEach((label,dir)=>{ const b=document.createElement("button");
+      b.className="opt";b.style.cssText="margin:4px;padding:16px 20px;font-size:22px";b.textContent=label;
+      b.onclick=()=>vsDuelPick(idx,dir,panel);panel.appendChild(b); });
+    wrap.appendChild(panel); });
+  setTimeout(()=>{ if(phase!=="vsduel")return;
+    /* 10 秒沒選方向，電腦隨機自選 */
+    if(vsState.duel[0]===null)vsState.duel[0]=Math.floor(rng()*3);
+    if(vsState.duel[1]===null)vsState.duel[1]=Math.floor(rng()*3);
+    msg("電腦隨機選！",1500);
+    vsDuelResolve(); },10000*DELAY); }
+function vsDuelPick(idx,dir,panel){ if(phase!=="vsduel"||vsState.duel[idx]!==null)return;
+  vsState.duel[idx]=dir;
+  panel.querySelectorAll(".opt").forEach((b,j)=>{b.disabled=true;
+    if(j===dir)b.style.outline="4px solid #e8b93c";});
+  SFX.pop();
+  if(vsState.duel.every(d=>d!==null))vsDuelResolve(); }
+async function vsDuelResolve(){ if(phase!=="vsduel")return;phase="vsresolve";
+  vsPanels().style.display="none";
+  const atkDir=vsState.duel[match.turn],defDir=vsState.duel[1-match.turn];
+  /* 鏡像對位：進攻左(0)=防守右(2)、中=中、進攻右=防守左 → 兩者相加=2 同邊 */
+  const sameSide=(atkDir+defDir)===2;
+  const dirName=["左邊","中間","右邊"];
+  msg(attacker().name+"閃"+dirName[atkDir]+"・"+defenderPlayer().name+"攔"+dirName[defDir],2200);
+  await delay(1100);
+  if(sameSide){ match.points[1-match.turn]+=30;hud();return vsTackled(true); }
+  return vsBreakthrough(atkDir); }
+async function vsBreakthrough(dir){ /* 程式判斷播過人動畫＋pop */
+  SFX.good();
+  const bdir=playBreakthrough(dir===0?-1:dir===2?1:0); /* 同一防守者依路線反應，球在帶球者腳邊；中路隨機閃一邊 */
+  pop(bdir<0?"左閃過人！":"右閃過人！","",1600);
+  await delay(1200);
+  $("player").style.left="44%";
+  showChoice(); }
+async function vsTackled(defRead){ /* 程式判斷播搶斷動畫＋pop */
+  pop("被搶斷了！","TACKLED",1900);SFX.bad();
+  const d=$("defender");d.src=cast().defFrames[3];d.style.height="54%";d.style.bottom="12%";d.style.left="50%";
+  d.style.transform="translateX(-50%)";
+  $("player").style.transform="translateX(-50%) rotate(-7deg)";
+  await delay(1900);
+  $("player").style.transform="translateX(-50%)";
+  endAttackWave(false); }
+async function vsShotByChoice(){ /* 進攻方選落點 → 防守方看預測圈撲救 */
+  const atk=attacker(),def=defenderPlayer();
+  await turnPrompt(atk,"選落點");
+  const spot=await chooseSpot(atk);
+  await turnPrompt(def,"猜方向撲救");
+  const round=match.stage-1; /* 一階好讀80、二階55、三階30 */
+  const scored=await gkPhase(atk,round,[],spot,1-match.turn);
+  if(scored){ match.goals[match.turn]++;match.points[match.turn]+=50;hud(); }
+  endAttackWave(scored); }
+function chooseSpot(player){ return new Promise(resolve=>{
+  phase="choosespot";$("shot").classList.add("on");
+  resetShotScene(match.stage||3);
+  $("shotHint").style.display="";$("shotHint").textContent=player.name+" 選落點";
+  const handler=e=>{ const pt=shotPoint(e),x=pt.x,y=pt.y;
+    const rect=shotRect(match.stage||3);
+    const gx=clamp((x-rect.x0)/(rect.x1-rect.x0),.02,.98);
+    const gy=clamp((y-rect.y0)/(rect.y1-rect.y0),.04,.96);
+    $("shot").removeEventListener("pointerdown",handler);
+    $("shot").classList.remove("on");
+    const diff=clamp(1-(Math.min(gx,1-gx)*2.1+Math.min(gy,1-gy)*1.5),0,1);
+    resolve({x:gx,y:gy,diff}); };
+  $("shot").addEventListener("pointerdown",handler);
+  if(FAST)setTimeout(()=>{ if(phase==="choosespot")
+    handler({clientX:innerWidth*(0.2+rng()*0.6),clientY:innerHeight*0.4}); },1200); }); }
+/* ---------- 比賽流程 ---------- */
+function newMatch(players){ return{players,goals:[0,0],points:[0,0],turn:0,stage:1,
+  waveNo:1,wavesDone:[0,0],waveGoals:[0,0,0],qDisplay:1}; }
+async function startWave(){ match.waveNo=match.wavesDone[match.turn]+1;match.stage=1;match.vsFails=0;pickWaveCast();hud();
+  if(mode==="1p"){playAttackBGM();pop(WAVE_NAME[0],"ATTACK 1",1400);return startAttackWave();}
+  await showTurnBanner(); /* 換邊橫幅＋奏進攻方音樂（我方 attack/final、電腦 cpu/finalCpu） */
+  if(mode==="cup"&&match.turn===1)return cpuAttackWave();
+  return startAttackWave(); }
+function endAttackWave(scored){ stopLoops();
+  $("shot").classList.remove("on");$("frost").classList.remove("on");
+  $("defense").classList.remove("on");$("gkScene").classList.remove("on");
+  vsPanels().style.display="none";restoreAttackUI();
+  match.wavesDone[match.turn]++;
+  const done=mode==="1p"?match.wavesDone[0]>=WAVES:
+    match.wavesDone[0]>=WAVES&&match.wavesDone[1]>=WAVES;
+  if(done)return finishMatch();
+  if(mode!=="1p")match.turn=1-match.turn;
+  setTimeout(startWave,350*DELAY); /* 換邊改由橫幅顯示，不再小字 msg */ }
+async function finishMatch(){ phase="pkcheck";
+  if(mode!=="1p"&&match.goals[0]===match.goals[1]){
+    pop("平手！踢 PK！","PENALTY SHOOTOUT",2200);SFX.whistle();
+    await delay(2300);
+    const winner=await pkShootout();
+    return showResult(winner); }
+  showResult(mode==="1p"?null:(match.goals[0]>match.goals[1]?0:1)); }
+async function pkShootout(){ const pk=[0,0];let round=0;
+  while(true){ round++;
+    for(let idx=0;idx<2;idx++){
+      msg("PK 第 "+round+" 輪・"+match.players[idx].name,1500);
+      let scored;
+      if(mode==="vs"){ await turnPrompt(match.players[idx],"主罰 PK，選落點！");
+        const spot=await chooseSpot(match.players[idx]);
+        await turnPrompt(match.players[1-idx],"守 PK，看預測圈撲救！");
+        scored=await gkPhase(match.players[idx],1,[],spot,1-idx); }
+      else if(idx===0){ scored=await playerPkKick(); }
+      else{ scored=await gkPhase(match.players[1],cup?cup.round:1,
+        cup?cupItems():[],null,0); }
+      if(scored)pk[idx]++;
+      hud();await delay(500);
+      /* 提前分勝負（前三輪） */
+      if(round<=3){ const left0=3-round+(idx===0?0:0),left1=3-round+(idx===0?1:0);
+        if(pk[0]>pk[1]+left1){match.pk=pk;return 0;}
+        if(pk[1]>pk[0]+left0){match.pk=pk;return 1;} }
+    }
+    if(round>=3&&pk[0]!==pk[1]){match.pk=pk;return pk[0]>pk[1]?0:1;}
+  } }
+function playerPkKick(){ return new Promise(resolve=>{
+  phase="shot";match.stage=2;$("shot").classList.add("on");
+  resetShotScene(2);
+  $("shotHint").style.display="";$("shotHint").textContent="PK 射門";
+  drawCross();
+  const handler=e=>{ const pt=shotPoint(e),x=pt.x,y=pt.y;
+    $("shot").removeEventListener("pointerdown",handler);
+    SFX.kick();pop("射門！","SHOT",800);
+    const rect=shotRect(2);
+    const inGoal=x>rect.x0&&x<rect.x1&&y>rect.y0&&y<rect.y1;
+    let outcome="miss";
+    if(inGoal){ const gx=(x-rect.x0)/(rect.x1-rect.x0),
+        gy=(y-rect.y0)/(rect.y1-rect.y0);
+      const zone=(gx<.16||gx>.84)&&gy<.4?"corner":(gx>.36&&gx<.64)?"center":"side";
+      const base={center:.62,side:.72,corner:.78}[zone];
+      outcome=rng()<base?"goal":(rng()<.7?"saved":"miss"); }
+    const t=shotTarget(x,y,outcome,rect);
+    reactGk(t.x,t.y,outcome,2);
+    const dur=animateShotBall(t.x,t.y,outcome,2);
+    setTimeout(async()=>{ $("shot").classList.remove("on");
+      if(outcome==="goal"){SFX.goal();pop("PK 破門！","GOAL!",1700);}
+      else if(outcome==="saved"){SFX.save();pop("被擋下了！","SAVED",1700);}
+      else pop("踢飛了！","MISS",1700);
+      await delay(1800);resolve(outcome==="goal"); },dur+60*DELAY); };
+  $("shot").addEventListener("pointerdown",handler);
+  if(FAST)setTimeout(()=>{if(phase==="shot")
+    handler({clientX:innerWidth*(0.25+rng()*0.5),clientY:innerHeight*0.42});},1000); }); }
+function showResult(winner){ phase="result";SFX.whistle();playBGM("lobby");
+  const dur=Math.round((Date.now()-startAt)/1000);
+  if(mode==="1p"){ const g=match.goals[0];
+    $("rTitle").textContent=g>=2?"🏆 進攻大成功！":g===1?"⚽ 破門得分！":"比賽結束，再接再厲！";
+    $("rBody").innerHTML="三次進攻破門 第一次 <b>"+match.waveGoals[0]+"</b>・第二次 <b>"+
+      match.waveGoals[1]+"</b>・第三次 <b>"+match.waveGoals[2]+"</b><br>破門共 <b>"+g+
+      "</b> 次<br>答對 "+correct+" / "+P1_QUESTIONS+" 題<br>總積分 <b>"+match.points[0]+"</b> 分";
+    Bridge.send("WUTAI_GAME_COMPLETE",{payload:{mode:"1p",won:g>=2,score:match.points[0],correctCount:correct,
+      totalCount:total,durationSec:dur,elapsedSeconds:dur,wrongItems}});
+  }else if(mode==="vs"){ const w=match.players[winner];
+    $("rTitle").innerHTML="🏆 "+w.name+" 獲勝！";
+    $("rBody").innerHTML=flagHTML(match.players[0].code)+" "+match.players[0].name+" <b>"+
+      match.goals[0]+" : "+match.goals[1]+"</b> "+match.players[1].name+" "+flagHTML(match.players[1].code)+
+      "<br>積分 "+match.points[0]+" / "+match.points[1]+"<br>答對 "+correct+" 題";
+    Bridge.send("WUTAI_GAME_COMPLETE",{payload:{mode:"vs",won:winner===0,score:match.points[0],
+      correctCount:correct,totalCount:total,durationSec:dur,elapsedSeconds:dur,wrongItems}});
+  }else{ return cupMatchDone(winner===0); }
+  show("result"); }
+$("againBtn").onclick=()=>{ if(mode==="cup")showBracket();else startGame(); };
+/* ---------- 世界盃籤表 ---------- */
+function drawBracket(){
+  const elite=shuffle(PRIORITY7).slice(0,5);  /* 優先區取 5 */
+  const others=shuffle(CANDIDATE9).slice(0,2);/* 候選區取 2，共 7 隊＋台灣 */
+  /* 種子分區（Mark 定案）：本屆 7 隊依世排為種子 1–7、台灣不標。
+     1 號頭籤（第 1 場上列）、2 號尾籤（第 4 場下列），上下半區決賽才遇；
+     3、4 號放最中間兩列（第 2 場下列／第 3 場上列，隨機互換），
+     台灣永遠先打 3/4 號種子（隨機），高機率四強再打 1/2 號、決賽 1/2 號；
+     其餘種子 5–7 抽剩下三列 */
+  const seeds=[...elite,...others].sort((a,b)=>COUNTRIES[a].rank-COUNTRIES[b].rank);
+  const slots=new Array(8);
+  slots[0]=seeds[0];slots[7]=seeds[1];
+  const mid=shuffle([seeds[2],seeds[3]]);slots[3]=mid[0];slots[4]=mid[1];
+  const taiwanPos=rng()<.5?2:5;slots[taiwanPos]="TPE";
+  const rest=shuffle([seeds[4],seeds[5],seeds[6]]);
+  [1,2,5,6].filter(pos=>pos!==taiwanPos).forEach((pos,i)=>slots[pos]=rest[i]);
+  /* 決賽圖最終8張含台灣（Mark 2026-12-25）：決賽對手只會是優先七國之一；
+     其他9國可打八強四強，封殺在決賽前（recordSim）。
+     先保證台灣對面半區至少有一支優先七國：沒有就把台灣半區種子5-7列的優先國
+     與對面半區種子5-7列互換，不動1/2號與台灣對手3/4號位置 */
+  const otherHalf=taiwanPos<4?[4,5,6,7]:[0,1,2,3];
+  if(!otherHalf.some(pos=>PRIORITY7.includes(slots[pos]))){
+    const myRest=(taiwanPos<4?[1,2]:[5,6]).find(pos=>pos!==taiwanPos&&PRIORITY7.includes(slots[pos]));
+    const otherRest=otherHalf.find(pos=>[1,2,5,6].includes(pos));
+    if(myRest!==undefined&&otherRest!==undefined)
+      [slots[myRest],slots[otherRest]]=[slots[otherRest],slots[myRest]];
+  }
+  const pairs=[[slots[0],slots[1]],[slots[2],slots[3]],[slots[4],slots[5]],[slots[6],slots[7]]];
+  return{slots,pairs,qf:[null,null,null,null],sf:[null,null],final:null,
+    champion:null,round:0,totalPoints:0,eliminated:false,history:[],items:[]};
+}
+function taiwanOpponent(){ const c=cup;
+  if(c.round===0){ const pr=c.pairs.find(p=>p.includes("TPE"));return pr.find(x=>x!=="TPE"); }
+  if(c.round===1){ const myPair=c.pairs.findIndex(p=>p.includes("TPE"));
+    return c.qf[myPair%2===0?myPair+1:myPair-1]; }
+  return c.sf[0]==="TPE"?c.sf[1]:c.sf[0]; }
+/* 模擬勝率按世排差距（Mark 定案）：排名越前勝率越高、差距越大機率越大。
+   logistic 用排名比 0.31*ln(rankB/rankA)；1/2 號種子對其他隊再加 logit 0.6 強版調升，
+   讓台灣高機率四強打 1/2 號、決賽打 1/2 號，封頂85%保底15%爆冷 */
+function seedIndex(code){ if(!cup||code==="TPE")return 8;
+  const teams=[...new Set((cup.slots&&cup.slots.length?cup.slots:(cup.pairs||[]).flat()))]
+    .filter(c=>COUNTRIES[c]&&c!=="TPE").sort((x,y)=>COUNTRIES[x].rank-COUNTRIES[y].rank);
+  const i=teams.indexOf(code);return i>=0?i+1:8; }
+function simWinProb(a,b){ const ra=COUNTRIES[a].rank,rb=COUNTRIES[b].rank;
+  let logit=0.31*Math.log(rb/ra);
+  const sa=seedIndex(a),sb=seedIndex(b);
+  if(sa<=2&&sb>2)logit+=0.6; if(sb<=2&&sa>2)logit-=0.6;
+  const p=1/(1+Math.exp(-logit));
+  return Math.min(.85,Math.max(.15,p)); }
+function simWinner(a,b){ return rng()<simWinProb(a,b)?a:b; }
+/* 種子序：本屆 8 隊依世排排序標 [1]–[7]（Mark 修正），台灣 177 不標；
+   trowHTML 每列都呼叫 seedOf，種子序隨隊跟到四強/決賽/冠軍列 */
+function seedOf(code){ if(!cup||code==="TPE")return "";
+  const teams=[...new Set((cup.slots&&cup.slots.length?cup.slots:(cup.pairs||[]).flat()))]
+    .filter(c=>COUNTRIES[c]&&c!=="TPE").sort((x,y)=>COUNTRIES[x].rank-COUNTRIES[y].rank);
+  const i=teams.indexOf(code); return i>=0&&i<7?"["+(i+1)+"]":""; }
+/* 本屆戰績：模擬場次也記比分，決賽 intro 顯示排名與戰績 */
+function recordSim(round,a,b){
+  /* 沒有決賽列隊圖的9國封殺在決賽前——模擬場次只要一方是優先七國、
+     另一方不是，優先國直接晉級；兩邊都優先或都不是才照勝率模擬。
+     其他9國仍可出現在八強與四強（同半區兩支非優先國勝者相遇時） */
+  const aFinal=PRIORITY7.includes(a),bFinal=PRIORITY7.includes(b);
+  const w=aFinal!==bFinal?(aFinal?a:b):simWinner(a,b),l=w===a?b:a;
+  const gw=2+Math.floor(rng()*2),gl=Math.floor(rng()*gw);
+  if(!cup.history)cup.history=[];
+  cup.history.push({r:round,a:w,b:l,ga:gw,gb:gl});return w; }
+function teamRecord(code){ const h=(cup&&cup.history)||[];
+  let w=0,gf=0,ga=0;
+  h.forEach(m=>{ if(m.a===code){gf+=m.ga;ga+=m.gb;if(m.ga>m.gb)w++;}
+    else if(m.b===code){gf+=m.gb;ga+=m.ga;if(m.gb>m.ga)w++;} });
+  if(!w&&!gf){ w=2;gf=5;ga=2; } /* 舊存檔無紀錄保底 */
+  return {w,gf,ga}; }
+const BEST_HISTORY={TPE:"八強",ESP:"冠軍",ARG:"冠軍",FRA:"冠軍",ENG:"冠軍",BRA:"冠軍",POR:"季軍",NED:"亞軍",BEL:"季軍",GER:"冠軍",ITA:"冠軍",URU:"冠軍",JPN:"十六強",DEN:"八強",SUI:"八強",NOR:"十六強",SWE:"亞軍"};
+function fiMatchLine(code,r){ const label=["八強","四強"][r];
+  const m=((cup&&cup.history)||[]).find(x=>x.r===r&&(x.a===code||x.b===code));
+  if(m){ const mine=m.a===code?m.ga:m.gb, theirs=m.a===code?m.gb:m.ga;
+    const oppCode=m.a===code?m.b:m.a;
+    let result=mine>theirs?"勝":mine<theirs?"敗":"平";
+    if(m.pk){ const myPk=m.a===code?m.pk[0]:m.pk[1], theirPk=m.a===code?m.pk[1]:m.pk[0];
+      result=myPk>theirPk?"勝":"敗"; }
+    return '<span class="fiM-round">'+label+'</span><span class="fiM-score"><b>'+mine+":"+theirs+'</b></span><span class="fiM-res">'+result+'</span><span class="fiM-flag">'+flagHTML(oppCode)+'</span><span class="fiM-name">'+COUNTRIES[oppCode].zh+'</span>'; }
+  return '<span class="fiM-round">'+label+'</span><span class="fiM-none">晉級</span>'; } /* 無紀錄不瞎掰比分（Mark：戰績就好，不要瞎掰太多） */
+function fiInfoText(code){ return '<span class="fiLine">世界排名 <b>#'+COUNTRIES[code].rank+'</b></span><span class="fiLine">歷屆最佳 <b>'+
+  (BEST_HISTORY[code]||"八強")+'</b></span><span class="fiLine fiMatch"><span class="fiM-tag">本屆</span>'+fiMatchLine(code,0)+'</span><span class="fiLine fiMatch"><span class="fiM-tag"></span>'+fiMatchLine(code,1)+'</span>'; }
+function saveCup(){ try{localStorage.setItem("wutaiSoccerCup",JSON.stringify(cup));}catch(e){} }
+function loadCup(){ try{const s=localStorage.getItem("wutaiSoccerCup");
+  if(s){cup=JSON.parse(s);
+    /* 舊存檔若已進決賽但對手不在優先七國名單，換成本屆優先國中排名最前者 */
+    if(!Array.isArray(cup.items))cup.items=cup.round===0?[]:cup.round===1?["shoes"]:["shoes","glove","cheer"]; /* 舊存檔補舊制道具 */
+    if(cup.round===2&&cup.sf){ const oi=cup.sf[0]==="TPE"?1:0;
+      if(cup.sf[oi]&&!PRIORITY7.includes(cup.sf[oi])){
+        const cand=(cup.slots||[]).filter(c=>PRIORITY7.includes(c))
+          .sort((x,y)=>COUNTRIES[x].rank-COUNTRIES[y].rank)[0];
+        if(cand)cup.sf[oi]=cand; } }
+    return true;}}catch(e){} return false; }
+/* 網球式籤表：每場兩列 種子序(1–7，台灣不標)/國旗/國家/比分，比分照 history，PK 括號註記 */
+function matchRecord(r,a,b){ if(!a||!b)return null;
+  return ((cup&&cup.history)||[]).find(m=>m.r===r&&
+    ((m.a===a&&m.b===b)||(m.a===b&&m.b===a)))||null; }
+function trowHTML(code,rec,isWin,isLose,champ){
+  if(!code)return `<div class="trow empty"><span class="rk"></span>？<span class="sc"></span></div>`;
+  let sc="";
+  if(rec){ const mine=rec.a===code?rec.ga:rec.gb;
+    const pk=rec.pk?(rec.a===code?rec.pk[0]:rec.pk[1]):null;
+    sc=mine+(pk!==null?`<small>(PK${pk})</small>`:""); }
+  return `<div data-code="${code}" class="trow ${code==="TPE"?"me":""} ${isWin?"winrow":""} ${isLose?"lose":""} ${champ?"champ":""}">`+
+    `<span class="rk">${seedOf(code)}</span>${flagHTML(code)}`+
+    `<span class="nm">${COUNTRIES[code].zh}</span><span class="sc">${sc}</span></div>`; }
+function matchHTML(r,a,b,index){
+  const rec=matchRecord(r,a,b);let winner=null;
+  if(rec){ if(rec.ga!==rec.gb)winner=rec.ga>rec.gb?rec.a:rec.b;
+    else if(rec.pk)winner=rec.pk[0]>rec.pk[1]?rec.a:rec.b; }
+  const cls="match"+(winner?" won":"")+(winner==="TPE"?" me":"")+
+    (winner===a&&winner?" winTop":winner===b&&winner?" winBot":"");
+  return `<div data-round="${r}" data-index="${index||0}" class="${cls}">`+
+    trowHTML(a,rec,winner===a,!!winner&&winner!==a)+
+    trowHTML(b,rec,winner===b,!!winner&&winner!==b)+`</div>`; }
+function showBracket(){ document.body.classList.remove("night");phase="bracket";show("bracket");playBGM("lobby");
+  const c=cup;
+  $("tree").innerHTML=
+   `<svg id="bracketLines" aria-hidden="true"></svg><div class="col" data-round="0"><h3>八強</h3>${c.pairs.map((pr,i)=>matchHTML(0,pr[0],pr[1],i)).join("")}</div>
+    <div class="col" data-round="1"><h3>四強</h3>${matchHTML(1,c.qf[0],c.qf[1],0)}${matchHTML(1,c.qf[2],c.qf[3],1)}</div>
+    <div class="col" data-round="2"><h3>決賽</h3>${matchHTML(2,c.sf[0],c.sf[1],0)}</div>
+    <div class="col" data-round="3"><h3>冠軍</h3><div data-round="3" data-index="0" class="match last">${trowHTML(c.champion,null,false,false,true)}</div></div>`;
+  const itemName={shoes:"加速跑鞋",glove:"黃金手套",cheer:"部落加油團"};
+  $("bracketInfo").innerHTML=c.champion?("🏆 冠軍："+COUNTRIES[c.champion].zh):
+    c.eliminated?"台灣止步"+["八強","四強","決賽"][c.round]:
+    ["八強","四強","決賽"][c.round]+"對手："+flagHTML(taiwanOpponent())+" <b>"+
+    COUNTRIES[taiwanOpponent()].zh+"</b>・積分 "+c.totalPoints+
+    (cupItems().length?"・道具 "+cupItems().map(i=>ITEM_NAME[i]).join("＋"):"");
+  $("bracketPlay").style.display=(c.champion||c.eliminated)?"none":"";
+  requestAnimationFrame(drawBracketLines); }
+/* 晉級線畫到下一階段自己那列：贏家列右緣→中間垂線→下一輪同隊列左緣；
+   落敗列只畫細灰短線到中間，未打兩列細灰短線＋垂直接合 */
+function drawBracketLines(){ const tree=$("tree"),svg=$("bracketLines");if(!tree||!svg)return;
+  const tr=tree.getBoundingClientRect();if(!tr.width)return;
+  svg.setAttribute("viewBox",`0 0 ${tr.width} ${tr.height}`);
+  const cols=[...tree.querySelectorAll(".col")];let paths="";
+  const pt=el=>{const r=el.getBoundingClientRect();
+    return{x1:r.right-tr.left,x0:r.left-tr.left,y:r.top-tr.top+r.height/2};};
+  tree.querySelectorAll(".match:not(.last)").forEach(m=>{
+    const r=+m.dataset.round,rows=[...m.querySelectorAll(".trow")];
+    if(rows.length<2)return;
+    const a=pt(rows[0]),b=pt(rows[1]),midx=a.x1+(cols[r+1].getBoundingClientRect().left-tr.left-a.x1)/2;
+    const win=m.querySelector(".trow.winrow");
+    rows.forEach(row=>{ const q=pt(row),isWin=row===win;
+      const col=isWin?(row.dataset.code==="TPE"?"#e23b3b":"#ffe9a8"):"rgba(255,255,255,.35)";
+      paths+=`<path d="M${q.x1} ${q.y} H${midx}" fill="none" stroke="${col}" stroke-width="${isWin?3.5:1.5}" stroke-linecap="round"/>`; });
+    if(win){ const target=cols[r+1]&&cols[r+1].querySelector(`.trow[data-code="${win.dataset.code}"]`);
+      if(target){ const q=pt(win),t=pt(target);
+        const col=win.dataset.code==="TPE"?"#e23b3b":"#ffe9a8";
+        paths+=`<path d="M${midx} ${q.y} V${t.y} H${t.x0}" fill="none" stroke="${col}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`; } }
+    else{ paths+=`<path d="M${midx} ${a.y} V${b.y}" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.5" stroke-linecap="round"/>`;
+      if(r===2){ const champ=cols[3]&&cols[3].querySelector(".trow");
+        if(champ){ const t=pt(champ);
+          paths+=`<path d="M${midx} ${(a.y+b.y)/2} H${t.x0}" fill="none" stroke="rgba(255,233,168,.75)" stroke-width="2" stroke-linecap="round"/>`; } } }
+  });
+  svg.innerHTML=paths; }
+window.addEventListener("resize",()=>{ if(phase==="bracket")drawBracketLines(); });
+$("bracketReset").onclick=()=>{ cup=drawBracket();saveCup();showBracket(); };
+$("bracketPlay").onclick=()=>startCupMatch();
+
+/* ---------- 決賽 intro（夜場、兩隊各 11 人列隊、獎盃、決賽 BGM，可跳過） ---------- */
+function trophySVG(){ return `<svg class="fiTrophy" viewBox="0 0 120 140" role="img" aria-label="獎盃">
+ <defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+ <stop offset="0" stop-color="#ffe98a"/><stop offset=".5" stop-color="#e8b93c"/><stop offset="1" stop-color="#b97e14"/></linearGradient></defs>
+ <path d="M28 18 h64 v34 q0 30 -32 30 q-32 0 -32 -30 z" fill="url(#gold)" stroke="#8a5d0d" stroke-width="3"/>
+ <path d="M28 26 q-24 2 -18 22 q5 16 24 14" fill="none" stroke="#e8b93c" stroke-width="8"/>
+ <path d="M92 26 q24 2 18 22 q-5 16 -24 14" fill="none" stroke="#e8b93c" stroke-width="8"/>
+ <circle cx="60" cy="48" r="13" fill="#fff8dc" stroke="#b97e14" stroke-width="3"/>
+ <path d="M60 39 l3.2 6.4 7 .8 -5.2 4.8 1.4 6.9 -6.4 -3.5 -6.4 3.5 1.4 -6.9 -5.2 -4.8 7 -.8z" fill="#b3312c"/>
+ <rect x="54" y="82" width="12" height="18" fill="url(#gold)" stroke="#8a5d0d" stroke-width="2.5"/>
+ <rect x="38" y="100" width="44" height="10" rx="3" fill="url(#gold)" stroke="#8a5d0d" stroke-width="2.5"/>
+ <rect x="30" y="112" width="60" height="14" rx="4" fill="#5b3a17"/>
+ <rect x="30" y="112" width="60" height="5" fill="#b3312c"/></svg>`; }
+let introTimer=null,introDone=null,introRunning=false;
+/* 列隊臉髮型變化池（四外觀各4種全身站姿，prep_assets.py 改色調成各國球衣） */
+const LINEUP_POOL={TPE:["asian"],ARG:["latino","white"],FRA:["black","white"],ESP:["white","latino"],
+ ENG:["white","black"],BRA:["latino","black"],POR:["latino","white"],NED:["white","black"],
+ BEL:["white","black"],GER:["white"],ITA:["white"],URU:["latino","white"],JPN:["asian"],
+ DEN:["white"],SUI:["white"],NOR:["white"],SWE:["white"]};
+function lineupFiles(code){ const apps=LINEUP_POOL[code]||["white"],out=[];
+  apps.forEach(a=>{for(let i=1;i<=4;i++)out.push("assets/lineup_"+code.toLowerCase()+"_"+a+i+".webp");});
+  return out; }
+/* 11 人隨機抽臉髮型：洗牌袋抽取、相鄰不重複臉。身高只用 scaleY 微調(0.97-1.03)，
+   頭寬不隨身高放大縮小(頭等大)，腳底同地平線；整張等比縮放會頭忽大忽小，不用。 */
+function lineupSquad(code){ const pool=lineupFiles(code),out=[];let bag=[];
+  while(out.length<11){ if(!bag.length)bag=shuffle(pool);
+    let f=bag.pop();
+    if(out.length&&f===out[out.length-1].src&&bag.length){ bag.unshift(f);f=bag.pop(); }
+    out.push({src:f,h:(0.97+rng()*0.06).toFixed(3)}); }
+  return out; }
+function squadHTML(list){ return list.map(p=>
+  `<img src="${p.src}" alt="" style="transform:scaleY(${p.h})">`).join(""); }
+function showFinalIntro(opp){ if(introRunning)return Promise.resolve();introRunning=true;
+  return new Promise(resolve=>{
+  phase="finalIntro";document.body.classList.add("night");show("finalIntro");playBGM("final",true); /* 決賽 BGM Sport Dubstep 從頭跟畫面一起播 */
+  $("fiFlagL").innerHTML=flagHTML("TPE");$("fiFlagR").innerHTML=flagHTML(opp);$("fiVsFlagL").innerHTML=flagHTML("TPE");$("fiVsFlagR").innerHTML=flagHTML(opp);$("fiVsFlagR").classList.toggle("gerFrame",opp==="GER"); /* 只有德國細淺框，其他國旗不動 */$("fiVsNameR").textContent=COUNTRIES[opp].zh;$("fiLowerName").textContent="台灣 TAIWAN";$("fiCheer").textContent="台灣加油！全場歡呼！";
+  $("fiNameL").textContent=COUNTRIES.TPE.zh;$("fiNameEnL").textContent=COUNTRIES.TPE.en.toUpperCase();
+  $("fiNameR").textContent=COUNTRIES[opp].zh;$("fiNameEnR").textContent=COUNTRIES[opp].en.toUpperCase();
+  $("fiInfoL").innerHTML=fiInfoText("TPE");$("fiInfoR").innerHTML=fiInfoText(opp);
+  /* 運鏡：台灣列隊膝上 pan 一次3-4人帶過11人 -> 拉遠全景上方夜空壓台灣介紹 -> 對手只上國旗字卡 */
+  const intro=$("finalIntro"),timers=[];
+  const OPP_LINEUP={ESP:"esp",FRA:"fra",ENG:"eng",BRA:"bra",ARG:"arg",GER:"ger",ITA:"ita"};
+  const oppPhoto=OPP_LINEUP[opp]?("assets/"+OPP_LINEUP[opp]+"_final_lineup.webp"):null;
+  const photoOpp=$("fiPhotoOpp");photoOpp.style.backgroundImage=oppPhoto?("url("+oppPhoto+")"):"none";
+  const setStage=st=>{ intro.classList.remove("pan","wide","tilt","opp","opppan","oppwide","opptilt","vs");if(st)intro.classList.add(st); };
+  setStage("");void intro.offsetWidth;setStage("pan");SFX.cheer();
+  /* 節奏（Mark 定案）：pan -> 拉回全隊照定格 -> 往上 tilt 一點 -> 毛玻璃逐條（國旗/國名/英文/世排/歷屆最佳/本屆戰績，無進球榜） */
+  timers.push(setTimeout(()=>setStage("wide"),4700*DELAY));
+  timers.push(setTimeout(()=>setStage("tilt"),6500*DELAY));
+  if(oppPhoto){ timers.push(setTimeout(()=>{setStage("opppan");$("fiLowerName").textContent=COUNTRIES[opp].zh+" "+COUNTRIES[opp].en.toUpperCase();$("fiCheer").textContent=COUNTRIES[opp].zh+"隊進場！";SFX.cheer();},10100*DELAY));
+    timers.push(setTimeout(()=>setStage("oppwide"),14800*DELAY));
+    timers.push(setTimeout(()=>setStage("opptilt"),16100*DELAY));
+    timers.push(setTimeout(()=>{setStage("vs");SFX.cheer();},19700*DELAY)); }
+  else timers.push(setTimeout(()=>setStage("opp"),10100*DELAY));
+  let finished=false;
+  const finish=()=>{ if(finished)return;finished=true;introRunning=false;clearTimeout(introTimer);
+    timers.forEach(clearTimeout);setStage("");$("fiSkip").onclick=null;resolve(); };
+  introDone=finish;
+  $("fiSkip").onclick=finish;
+  introTimer=setTimeout(finish,(FAST?900:(oppPhoto?22700:12400))*DELAY); /* VS 國旗對決停 3 秒自動進比賽，點任意處提前進（pointerdown） */
+}); }
+$("finalIntro").addEventListener("pointerdown",e=>{ if(e.target.id!=="fiSkip"&&introDone)introDone(); });
+
+async function startCupMatch(){ const opp=taiwanOpponent();
+  match=newMatch([{name:"台灣",code:"TPE"},{name:COUNTRIES[opp].zh,code:opp}]);
+  correct=0;total=0;wrongItems=[];startAt=Date.now();
+  if(!Bridge.questions.length)Bridge.questions=fakeQuestions(60);
+  if(cup.round===2)await showFinalIntro(opp);
+  phase="game";document.body.classList.toggle("night",cup.round===2);show("game");playAttackBGM();
+  const itemName={shoes:"加速跑鞋",glove:"黃金手套",cheer:"部落加油團"};
+  pop(["八強","四強","決賽"][cup.round]+"開打！","",1800);
+  const owned=cupItems();msg(owned.length?"防守道具："+owned.map(i=>itemName[i]).join("＋"):"獲勝擲骰抽防守道具",2200);
+  hud();setTimeout(startWave,1000*DELAY); }
+/* 賽後頒獎：捧盃照＋CHAMPION 金色霓虹（上方夜空，不壓臉） */
+function showChampionAward(oppName,scoreText,totalPoints){
+  phase="champion";document.body.classList.add("night");show("champion");playBGM("final",true);
+  $("chBar").innerHTML=flagHTML("TPE")+" 台灣奪冠！決賽 <b>"+scoreText+"</b> "+oppName+"・累積總積分 <b>"+totalPoints+"</b>";
+  const ph=document.querySelector(".chPhoto");ph.style.animation="none";void ph.offsetWidth;ph.style.animation="";
+  const w=document.querySelector(".chWord");w.style.animation="none";void w.offsetWidth;w.style.animation="";
+}
+/* 落敗結算（Mark 定案）：不用慶祝圖，用台灣開賽列隊圖；中文一行、英文一行。
+   八強一場未勝不寫恭喜：八強止步・再接再厲；四強止步已贏一場，恭喜進入四強；決賽落敗恭喜獲得第2名 */
+const DEFEAT_TEXT=[["八強止步・再接再厲","QUARTER-FINAL"],
+  ["恭喜進入四強","SEMI-FINAL"],["恭喜獲得第2名","RUNNER-UP"]];
+let defeatRound=0;
+function showDefeat(round,oppName,scoreText,totalPoints){
+  defeatRound=clamp(round|0,0,2);
+  phase="defeat";document.body.classList.remove("night");show("defeat");playBGM("lobby");
+  const [zh,en]=DEFEAT_TEXT[defeatRound];
+  $("dfZh").textContent=zh;$("dfEn").textContent=en;
+  $("dfBar").innerHTML=flagHTML("TPE")+" 台灣 <b>"+scoreText+"</b> "+oppName+"・累積總積分 <b>"+totalPoints+"</b>";
+  document.querySelectorAll("#defeat .dfPhoto,#defeat .dfTitle").forEach(el=>{
+    el.style.animation="none";void el.offsetWidth;el.style.animation="";});
+}
+
+/* ---------- 12面足球骰抽道具（Mark 定案） ----------
+   八強/四強獲勝宣布時背景虛化，骰子自畫面一側滾入中央停下；
+   點一下開始真實滾動：拋起、彈跳、翻面喀噠聲、角速度逐漸衰減、落地小幅搖晃後停穩。
+   結果在點擊當下預抽（12 面等機率：跑鞋4/手套4/加油團3/星星1），
+   滾動終點角度由預抽面反推，停下時中獎面正面朝玩家、圖案轉正。
+   星星＝再丟一次；抽到已有的道具也再丟一次，不讓獲勝獎勵變空包。 */
+const DICE_FACES=["shoes","glove","cheer","shoes","glove","star",
+                  "shoes","cheer","glove","shoes","cheer","glove"]; /* 4/4/3/1 */
+/* 每面完整朝向（Mark：接縫不完整平整）：光給法線 rotateY/rotateX 不夠，
+   面繞法線的轉角沒對齊，60個頂點全不重合、接縫有縫有疊。
+   改算正交基底 u(面右)/v(面下)/n(法線)：v 對準相鄰面方向＝五邊形底邊朝鄰面，
+   12面頂點恰好收斂成20個共用頂點（每頂點3面共用），接縫乾淨平整。
+   tx/ty/tz 為骰子轉到該面正面朝玩家、圖案轉正的歐拉角（M 的轉置分解）。 */
+const DICE_NORMALS=(()=>{ const phi=(1+Math.sqrt(5))/2;
+  const norm=v=>{const L=Math.hypot(...v);return v.map(x=>x/L);};
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const ns=[[0,1,phi],[0,1,-phi],[0,-1,phi],[0,-1,-phi],
+   [1,phi,0],[1,-phi,0],[-1,phi,0],[-1,-phi,0],
+   [phi,0,1],[phi,0,-1],[-phi,0,1],[-phi,0,-1]].map(norm);
+  const D=180/Math.PI;
+  return ns.map((n,i)=>{ let best=null;
+    ns.forEach((m,j)=>{ if(j===i||dot(n,m)<.4)return; /* 5個相鄰面 */
+      const d=dot(n,m),v=norm(m.map((x,k)=>x-d*n[k])),u=cross(v,n);
+      if(!best||Math.abs(u[2])<Math.abs(best.u[2]))best={u,v}; });
+    const {u,v}=best;
+    return {n,u,v,tx:Math.atan2(-v[2],n[2])*D,ty:Math.asin(u[2])*D,tz:Math.atan2(-u[1],u[0])*D}; }); })();
+let diceBuilt=false,diceRot={x:-18,y:24,z:0},diceBusy=false,diceResolve=null,diceOwned=[];
+function buildDice(){ if(diceBuilt)return;diceBuilt=true;
+  const el=$("dice");el.innerHTML="";
+  DICE_FACES.forEach((item,i)=>{ const f=document.createElement("div");
+    f.className="dface"+(item==="star"?" star":"");f.dataset.item=item;
+    f.innerHTML=`<span class="dic">${ITEM_ICON[item]}</span><span class="dnm">${ITEM_NAME[item]}</span>`;
+    el.appendChild(f); });
+  layoutDiceFaces();applyDiceRot(); }
+/* 面寬=舞台寬46%，正十二面體內切半徑=.6545085×面寬≈舞台寬30.107%（精確值，頂點才重合）；
+   用 px 計算（不用 cqw，舊 Safari 也能顯示），resize 時重排。
+   matrix3d 欄序：u/v/n 三軸（column-major），再沿法線推出內切半徑。 */
+function layoutDiceFaces(){ const w=$("diceStage").clientWidth||Math.min(340,innerWidth*.72);
+  document.querySelectorAll(".dface").forEach((f,i)=>{ const {n,u,v}=DICE_NORMALS[i];
+    f.style.transform=`matrix3d(${u[0]},${u[1]},${u[2]},0,${v[0]},${v[1]},${v[2]},0,${n[0]},${n[1]},${n[2]},0,0,0,0,1) translateZ(${w*.30107}px)`; }); }
+window.addEventListener("resize",()=>{ if(diceBuilt)layoutDiceFaces(); });
+/* 逐面明暗（Mark：不是很像骰子）：光從左上前方來，面越朝光越亮、側面壓暗，
+   滾動時即時更新，12面立體感與接縫邊線才讀得出來；中獎面再提亮。 */
+function applyDiceRot(){ $("dice").style.transform=
+  `rotateX(${diceRot.x}deg) rotateY(${diceRot.y}deg) rotateZ(${diceRot.z}deg)`;
+  const faces=document.querySelectorAll(".dface");if(!faces.length)return;
+  const r=Math.PI/180,cx=Math.cos(diceRot.x*r),sx=Math.sin(diceRot.x*r),
+        cy=Math.cos(diceRot.y*r),sy=Math.sin(diceRot.y*r),
+        cz=Math.cos(diceRot.z*r),sz=Math.sin(diceRot.z*r);
+  /* R=Rx·Ry·Rz，只需把法線轉到世界座標與光向點積 */
+  const L=[-.413,-.596,.688]; /* normalize(-.45,-.65,.75)，y向下故上為負 */
+  faces.forEach((f,i)=>{ const n=DICE_NORMALS[i].n;
+    const x1=cz*n[0]-sz*n[1],y1=sz*n[0]+cz*n[1],z1=n[2];
+    const x2=cy*x1+sy*z1,y2=y1,z2=-sy*x1+cy*z1;
+    const y3=cx*y2-sx*z2,z3=sx*y2+cx*z2;
+    const d=Math.max(0,L[0]*x2+L[1]*y3+L[2]*z3);
+    const win=f.classList.contains("win");
+    f.style.filter=`brightness(${((.66+.44*d)*(win?1.16:1)).toFixed(3)})${win?" saturate(1.25)":""}`; }); }
+function diceMove(x,y,shadowScale,shadowOpacity,sx,sy,shadowDy){
+  $("diceMove").style.transform=`translate(${x}px,${y}px) scale(${sx||1},${sy||1})`;
+  const sh=$("diceShadow");
+  sh.style.transform=`translate(calc(-50% + ${x}px),${shadowDy||0}px) scale(${shadowScale})`;
+  sh.style.opacity=shadowOpacity; }
+/* 隱形桌面（Mark 定案）：桌面一般在螢幕下方 1/4（75%），手機直式提高到 68% 免下方擠，骰子落桌面滾；
+   回傳骰子中心停在桌面上的 y 位移（相對舞台中央）與陰影位移 */
+function diceTable(){ const st=$("diceStage").getBoundingClientRect();
+  const R=st.width*.38,centerY=st.top+st.height/2;
+  /* 桌面高度讀 CSS 變數與版面同步：一般75%、手機直式提高到68%、矮視窗70%（Mark） */
+  const pct=parseFloat(getComputedStyle($("diceOverlay")).getPropertyValue("--dice-table"))||75;
+  const tableY=innerHeight*pct/100;
+  const restY=tableY-R-centerY;
+  const shadowDy=(tableY-centerY)-st.height*.425;
+  return {R,restY,shadowDy}; }
+/* 自畫面一側滾入中央：水平位移與繞 Y 軸轉角連動（滾動不打滑感），
+   進場帶兩次小彈跳、逐漸減速，停在中央等玩家點 */
+function diceRollIn(){ return new Promise(res=>{
+  const W=innerWidth,fromLeft=rng()<.5,dir=fromLeft?1:-1;
+  const tbl=diceTable(); /* 沿隱形桌面滾入中央 */
+  const x0=-dir*Math.min(W*.52,560),dur=1150*(FAST?.2:1),t0=performance.now();
+  const y0=diceRot.y,xr0=diceRot.x;
+  let lastBounce=0;
+  (function step(now){ const t=clamp((now-t0)/dur,0,1);
+    const e=1-Math.pow(1-t,3); /* easeOutCubic：滾入減速 */
+    const x=x0*(1-e);
+    const bounce=Math.abs(Math.sin(t*Math.PI*2.2))*(1-t)*26;
+    diceRot.y=y0+dir*e*540; /* 滾入約一圈半 */
+    diceRot.x=xr0+Math.sin(t*Math.PI*2)*10*(1-t);
+    applyDiceRot();
+    diceMove(x,tbl.restY-bounce,.75+.25*(1-bounce/26),.55+.45*(1-bounce/26),1,1,tbl.shadowDy);
+    const bPhase=Math.floor(t*4.4);
+    if(bPhase!==lastBounce&&t<.92){lastBounce=bPhase;SFX.diceTick(.1);}
+    if(t<1)requestAnimationFrame(step);
+    else{ diceMove(0,tbl.restY,1,1,1,1,tbl.shadowDy);res(); } })(t0); }); }
+/* 點一下滾動：結果預抽，終點角度反推自預抽面法線，
+   角速度 easeOutQuint 衰減（快轉→慢翻→停穩），彈起碰撞螢幕上/左/右落中央地面，
+   翻面/落地喀噠聲隨速度變疏變輕，最後小幅搖晃收尾 */
+function rollDiceOnce(){ return new Promise(res=>{
+  const faceIdx=Math.floor(rng()*12),item=DICE_FACES[faceIdx],n=DICE_NORMALS[faceIdx];
+  const start={...diceRot};
+  const spinX=720+Math.floor(rng()*2)*360,spinY=720+Math.floor(rng()*2)*360;
+  /* 終點＝該面朝向矩陣的轉置歐拉角（tx/ty/tz）＋整圈自旋，停下正面朝玩家、圖案轉正 */
+  const target={
+    x:n.tx+360*Math.ceil((start.x+spinX-n.tx)/360),
+    y:n.ty+360*Math.ceil((start.y+spinY-n.ty)/360),
+    z:n.tz+360*Math.round((start.z-n.tz)/360)+(rng()<.5?360:-360)};
+  const dur=2900*(FAST?.18:1),t0=performance.now();
+  /* 點擊彈起碰撞螢幕上/左/右，落中央地面滾動收尾（Mark 定案）：
+     軌跡關鍵點（相對畫面中央）：彈起撞上緣→彈向一側牆→再彈另一側牆→落中央地面。
+     段內直線飛行、關鍵點速度瞬間反向＝碰撞感，撞擊瞬間壓扁＋喀噠聲 */
+  const dir=rng()<.5?1:-1;
+  const tbl=diceTable(),R=tbl.R; /* 骰子視覺半徑約舞台寬38% */
+  const stC=$("diceStage").getBoundingClientRect();
+  const maxX=Math.max(40,innerWidth/2-R),topY=-(stC.top+stC.height/2)+R;
+  const path=[[0,0,tbl.restY],[.16,dir*maxX*.55,topY],[.34,-dir*maxX,topY*.42],
+              [.52,dir*maxX*.82,-innerHeight*.10],[.70,0,tbl.restY],[1,0,tbl.restY]];
+  let hitIdx=1,lastTick=0,tickGap=70;
+  document.querySelectorAll(".dface").forEach(f=>f.classList.remove("win"));
+  (function step(now){ const t=clamp((now-t0)/dur,0,1);
+    const e=1-Math.pow(1-t,5); /* easeOutQuint：角速度自然衰減 */
+    let rx=start.x+(target.x-start.x)*e;
+    let ry=start.y+(target.y-start.y)*e;
+    let rz=start.z+(target.z-start.z)*e;
+    if(t>.82&&t<1){ const w=Math.sin((t-.82)/.18*Math.PI*2.5)*3.2*(1-t)/.18;
+      rx+=w;rz+=w*.6; } /* 落地搖晃收尾 */
+    diceRot={x:rx,y:ry,z:rz};applyDiceRot();
+    /* 飛行軌跡：關鍵點間直線（重力弧線微調），落地後地面小滾收尾 */
+    let px=0,py=0;
+    for(let i=1;i<path.length;i++){ if(t<=path[i][0]||i===path.length-1){
+      const [t1,x1,y1]=path[i-1],[t2,x2,y2]=path[i],u=clamp((t-t1)/(t2-t1),0,1);
+      px=x1+(x2-x1)*u;
+      py=y1+(y2-y1)*u-(i<=4?Math.sin(u*Math.PI)*36:0); /* 飛行段上拋弧線 */
+      break; } }
+    if(t>.70){ const u=(t-.70)/.30; /* 落隱形桌面：小彈跳＋左右滾動遞減 */
+      py=tbl.restY-Math.abs(Math.sin(u*Math.PI*2.5))*(1-u)*34;
+      px+=Math.sin(u*Math.PI*3)*(1-u)*22; }
+    /* 碰撞壓扁：接近關鍵點瞬間沿撞擊方向壓縮 */
+    let sx=1,sy=1;
+    for(let i=1;i<=4;i++){ const d=Math.abs(t-path[i][0]);
+      if(d<.025){ const k=(1-d/.025)*.16;
+        if(i===1)sy=1-k;else sx=1-k; } }
+    const height=clamp((tbl.restY-py)/Math.max(1,tbl.restY-topY),0,1);
+    diceMove(px,py,1-height*.55,1-height*.6,sx,sy,tbl.shadowDy);
+    if(hitIdx<=4&&t>=path[hitIdx][0]){ SFX.diceHit(.30);hitIdx++; } /* 撞上/左/右/落地 */
+    /* 喀噠聲：速度快時密、慢時疏 */
+    if(now-lastTick>tickGap&&t<.97){ lastTick=now;
+      SFX.diceTick(.05+.15*(1-t));tickGap=70+260*t*t; }
+    if(t<1)requestAnimationFrame(step);
+    else{ diceRot={...target};applyDiceRot();diceMove(0,tbl.restY,1,1,1,1,tbl.shadowDy);
+      const face=document.querySelectorAll(".dface")[faceIdx];
+      if(face){face.classList.add("win");applyDiceRot();} /* 提亮中獎面（inline filter） */
+      SFX.diceHit(.26);res({faceIdx,item}); } })(t0); }); }
+function showDiceItem(item){ const el=$("diceItem");el.textContent=ITEM_NAME[item];
+  el.classList.remove("on");void el.offsetWidth;el.classList.add("on"); } /* 上方道具名＋背閃旋轉金光彈出 */
+function hideDiceItem(){ $("diceItem").classList.remove("on"); }
+async function diceTurn(){ /* 一次點擊滾動，星星/已有道具自動提示再丟 */
+  if(diceBusy)return;diceBusy=true;
+  $("diceOverlay").classList.add("rolling");
+  $("diceBtn").classList.remove("on");
+  $("diceHint").textContent="滾動中…";
+  hideDiceItem();
+  $("diceResult").innerHTML="";
+  const {item}=await rollDiceOnce();
+  diceBusy=false;$("diceOverlay").classList.remove("rolling");
+  if(item==="star"||diceOwned.includes(item)){ /* 星星/已有道具：明確再丟按鈕＋點任意處，不靠點骰子本體（Mark：星星再丟失效） */
+    showDiceItem(item);
+    if(item==="star"){ SFX.good();
+      $("diceResult").innerHTML="再丟一次！"; }
+    else{ SFX.pop();
+      $("diceResult").innerHTML="已經有了，再丟一次！"; }
+    $("diceHint").textContent="點按鈕或畫面任意處再丟一次";
+    const rb=$("diceBtn");rb.textContent="🎲 再丟一次";rb.classList.add("on");
+    rb.onclick=()=>diceTurn();return; }
+  SFX.goal();
+  showDiceItem(item); /* 道具名在骰子上方金光揭曉，說明在骰子下方 */
+  $("diceResult").innerHTML=ITEM_DESC[item];
+  $("diceHint").textContent="下一場自動使用";
+  const btn=$("diceBtn");btn.textContent="收下道具";btn.classList.add("on");
+  btn.onclick=()=>{ btn.classList.remove("on");
+    $("diceOverlay").classList.remove("on");
+    if(diceResolve){const r=diceResolve;diceResolve=null;r(item);} }; }
+/* 獲勝宣布＋擲骰：背景虛化（backdrop blur 蓋在比賽畫面上），回傳抽到的道具 */
+function showDiceRoll(title,sub,owned){ buildDice();
+  diceOwned=owned||[];phase="dice";
+  $("diceTitle").textContent=title;
+  $("diceSub").textContent=sub||"";
+  hideDiceItem();
+  $("diceResult").innerHTML="";
+  $("diceBtn").classList.remove("on");
+  $("diceHint").textContent="骰子滾進來了…";
+  $("diceOverlay").classList.add("on");layoutDiceFaces();
+  SFX.cheer();
+  return new Promise(async resolve=>{ diceResolve=resolve;
+    diceBusy=true;await diceRollIn();diceBusy=false;
+    $("diceHint").textContent="點一下骰子，滾出下一場的防守道具"; }); }
+/* 點骰子或畫面任意處都可丟（收下/再丟按鈕除外，由按鈕自己處理） */
+$("diceOverlay").addEventListener("pointerdown",e=>{
+  if(e.target.id==="diceBtn")return;
+  e.preventDefault();diceTurn(); });
+document.addEventListener("keydown",e=>{
+  if(phase!=="dice")return;
+  if(e.key==="Enter"||e.key===" "){ e.preventDefault();
+    if($("diceBtn").classList.contains("on"))$("diceBtn").click();else diceTurn(); } });
+async function cupMatchDone(won){ const c=cup;
+  if(!match._recorded){ match._recorded=true;if(!c.history)c.history=[];
+    c.history.push({r:c.round,a:"TPE",b:match.players[1].code,
+      ga:match.goals[0],gb:match.goals[1],pk:match.pk||null}); }
+  c.totalPoints+=match.points[0];
+  const dur=Math.round((Date.now()-startAt)/1000);
+  if(!won){ c.eliminated=true;saveCup();SFX.whistle();
+    const pkText=match.pk?"（PK "+match.pk[0]+" : "+match.pk[1]+"）":"";
+    showDefeat(c.round,match.players[1].name,
+      match.goals[0]+" : "+match.goals[1]+pkText,c.totalPoints);
+    Bridge.send("WUTAI_GAME_COMPLETE",{payload:{mode:"cup",won:false,score:c.totalPoints,correctCount:correct,
+      totalCount:total,durationSec:dur,elapsedSeconds:dur,wrongItems}});
+    return; }
+  /* 台灣晉級，其餘場次模擬 */
+  if(c.round===0){ c.qf=c.pairs.map(pr=>pr.includes("TPE")?"TPE":recordSim(0,pr[0],pr[1])); }
+  else if(c.round===1){ const myPair=c.pairs.findIndex(p=>p.includes("TPE"));
+    const mySf=myPair<2?0:1;
+    c.sf[mySf]="TPE";c.sf[1-mySf]=recordSim(1,c.qf[(1-mySf)*2],c.qf[(1-mySf)*2+1]); }
+  else{ c.final="TPE";c.champion="TPE"; }
+  const wonRound=c.round;
+  if(c.round<2)c.round++;
+  saveCup();
+  if(c.champion){ SFX.cheer();SFX.goal();
+    const pkText=match.pk?"（PK "+match.pk[0]+" : "+match.pk[1]+"）":"";
+    showChampionAward(match.players[1].name,match.goals[0]+" : "+match.goals[1]+pkText,c.totalPoints);
+    Bridge.send("WUTAI_GAME_COMPLETE",{payload:{mode:"cup",won:true,score:c.totalPoints,correctCount:correct,
+      totalCount:total,durationSec:dur,elapsedSeconds:dur,wrongItems}});
+    return; }
+  /* 獲勝宣布時直接虛化放骰子（Mark 定案）：八強/四強各擲一次抽下一場道具 */
+  const item=await showDiceRoll("🏆 台灣獲勝！晉級"+["四強","決賽"][wonRound],
+    "台灣 "+match.goals[0]+" : "+match.goals[1]+" "+match.players[1].name+
+    (match.pk?"（PK "+match.pk[0]+" : "+match.pk[1]+"）":"")+"・擲骰抽防守道具",
+    cupItems());
+  if(!Array.isArray(c.items))c.items=[];
+  c.items.push(item);saveCup();
+  showBracket(); }
+/* ---------- 1 vs 1 設定 ---------- */
+function showSetup(){ phase="setup";show("setup");
+  const grid=$("setupGrid");grid.innerHTML="";
+  vsSetup.forEach((p,idx)=>{ const card=document.createElement("div");card.className="pcard";
+    card.innerHTML=`<h3>玩家 ${idx+1}</h3>`;
+    const input=document.createElement("input");input.value=p.name;input.maxLength=10;
+    input.oninput=()=>p.name=input.value.trim()||("玩家 "+(idx+1));
+    card.appendChild(input);
+    const fg=document.createElement("div");fg.className="flagGrid";
+    Object.keys(COUNTRIES).forEach(code=>{ const b=document.createElement("button");
+      b.className="flagPick"+(p.code===code?" sel":"");
+      b.innerHTML=flagHTML(code)+COUNTRIES[code].zh;
+      b.onclick=()=>{p.code=code;fg.querySelectorAll(".flagPick").forEach(x=>x.classList.remove("sel"));
+        b.classList.add("sel");};
+      fg.appendChild(b); });
+    card.appendChild(fg);grid.appendChild(card); }); }
+$("vsStart").onclick=()=>startGame();
+/* ---------- 開局 ---------- */
+async function startGame(){ syncModeFromCard(); await enableTilt();
+  if(mode==="cup"){ if(!cup||cup.champion||cup.eliminated){cup=drawBracket();saveCup();}
+    return showBracket(); }
+  if(mode==="vs"&&phase!=="setup"&&phase!=="result")return showSetup();
+  correct=0;total=0;wrongItems=[];startAt=Date.now();
+  if(!Bridge.questions.length)Bridge.questions=fakeQuestions(60);
+  if(mode==="1p")match=newMatch([{name:"台灣",code:"TPE"},{name:"電腦",code:"FRA"}]);
+  else match=newMatch(vsSetup.map(p=>({name:p.name,code:p.code})));
+  show("game");playBGM("attack");SFX.whistle();hud();
+  setTimeout(startWave,600*DELAY); }
+$("startBtn").onclick=()=>{ syncModeFromCard();
+  if(mode==="vs")showSetup();else startGame(); };
+$("dfHomeBtn").onclick=()=>goLobby();
+$("dfAgainBtn").onclick=()=>{ if(mode==="cup"&&cup&&cup.eliminated){cup=drawBracket();saveCup();showBracket();}
+  else{phase="lobby";show("lobby");playBGM("lobby");} };
+$("chHomeBtn").onclick=()=>{ document.body.classList.remove("night");goLobby(); };
+$("chAgainBtn").onclick=()=>{ document.body.classList.remove("night"); if(mode==="cup"&&cup&&cup.champion){cup=drawBracket();saveCup();showBracket();} else {phase="lobby";show("lobby");playBGM("lobby");} };
+/* ---------- 鍵盤 ---------- */
+document.addEventListener("keyup",e=>{ if(e.key==="ArrowLeft"||e.key==="ArrowRight")defKeys[e.key]=false; });
+window.addEventListener("blur",()=>{defKeys={};});
+
+document.addEventListener("keydown",e=>{
+  if(phase==="question"&&["1","2","3","4"].includes(e.key)){
+    const i=+e.key-1,b=$("opts").children[i];if(b)answer(i,b); }
+  else if(phase==="vsquestion"){ const map={"1":[0,0],"2":[0,1],"3":[0,2],"4":[0,3],
+      "7":[1,0],"8":[1,1],"9":[1,2],"0":[1,3]};
+    if(map[e.key]){ const [idx,i]=map[e.key];
+      const panel=vsPanels().children[idx];if(panel)vsAnswer(idx,i,panel); } }
+  else if(phase==="vsduel"){ const map={a:[0,0],s:[0,1],d:[0,2],j:[1,0],k:[1,1],l:[1,2]};
+    const m=map[e.key.toLowerCase()];
+    if(m){const panel=vsPanels().children[m[0]];if(panel)vsDuelPick(m[0],m[1],panel);} }
+  else if(phase==="choice"){ if(e.key==="p"||e.key==="P")doPass();
+    if(e.key==="s"||e.key==="S"||e.key==="Enter")doShot(); }
+  else if(phase==="intercept"){ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+    defKeys[e.key]=true;e.preventDefault(); } }
+  else if(phase==="gk"){ gkDive=gkDive||{x:.5,y:.5};
+    if(e.key==="ArrowLeft")gkDive.x=clamp(gkDive.x-.09,0,1);
+    if(e.key==="ArrowRight")gkDive.x=clamp(gkDive.x+.09,0,1);
+    if(e.key==="ArrowUp")gkDive.y=clamp(gkDive.y-.12,0,1);
+    if(e.key==="ArrowDown")gkDive.y=clamp(gkDive.y+.12,0,1);
+    $("myGk").style.left=gkDiveLeft(gkDive.x); }
+  else if(phase==="shot"&&crossPos){ const step=.045;
+    if(e.key==="ArrowLeft")crossPos.x=Math.max(.02,crossPos.x-step);
+    else if(e.key==="ArrowRight")crossPos.x=Math.min(.98,crossPos.x+step);
+    else if(e.key==="ArrowUp")crossPos.y=Math.max(.02,crossPos.y-step);
+    else if(e.key==="ArrowDown")crossPos.y=Math.min(.95,crossPos.y+step);
+    else if(e.key==="Enter"||e.key===" "){shoot(crossPos.x,crossPos.y);e.preventDefault();return;}
+    else return;
+    e.preventDefault();drawCross(); }
+  else if(phase==="lobby"&&e.key==="Enter")$("startBtn").click();
+});
+window.addEventListener("resize",()=>{layoutShotScene();drawCross();});
+/* 測試掛鉤 */
+window.__soccer={get phase(){return phase},get match(){return match},get cup(){return cup},
+  get mode(){return mode},drawBracket,simWinProb,simWinner,seedOf,gkCircles,gkOutcome,simulateGK,flagSVG,
+  setMode:m=>selectMode(m),setGrade:g=>{grade=g},setGradeYear,fakeQuestions,Bridge,speakWord,
+  get grade(){return grade},get gradeYear(){return gradeYear},startGame,showBracket,showSetup,
+  answer,vsAnswer,vsDuelPick,setDodge,doPass,doShot,shoot,layoutShotScene,shotPoint,shotRect,tiltAxis,refreshTiltStatus,get tiltSeen(){return tiltSeen},
+  get curQ(){return curQ},dodgeEnabled,DEFENDER_LOCK,defFramesFor,get vsState(){return vsState},get waveCast(){return waveCast},recalibrateTilt,get tiltBase(){return tiltBase},
+  setDive:(x,y)=>{gkDive={x,y}},moveDefender,DEF_PARAMS,DEF_SPEED,DEF_SPEED_SHOES,get defX(){return defX},get defTarget(){return defTarget},interceptPass,finishMatch,endAttackWave,next1pQuestion,
+  get total(){return total},get correct(){return correct},P1_QUESTIONS,P1_WAVE_Q,WAVE_NAME,p1WaveOf,SHOT_TABLE,P1_SHOT_TABLE,showFinalIntro,startCupMatch,trophySVG,
+  playBGM,playAttackBGM,attackBgmKey,showTurnBanner,showChampionAward,showDefeat,DEFEAT_TEXT,TEAM_COLORS,unlockAudio,
+  DICE_FACES,DICE_NORMALS,showDiceRoll,rollDiceOnce,cupItems,ITEM_NAME,get diceRot(){return diceRot},get bgmState(){return{desired:desiredBgmKey,key:bgmKey,paused:bgmAudio?bgmAudio.paused:null,muted,unlocked:audioUnlocked}}};
+Bridge.send("WUTAI_GAME_READY");
+setTimeout(()=>{ if(!Bridge.init&&!$("nick").textContent)
+  $("nick").textContent="球員：雲豹小勇士（本機試玩）"; },400);
+loadCup();playBGM("lobby");refreshTiltStatus();
+</script></body></html>

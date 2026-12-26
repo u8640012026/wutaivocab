@@ -100,6 +100,7 @@ const GAME_SPOTLIGHT_ART = {
   srpg: '/assets/srpg/srpg_spotlight.webp',
   'castle-war': '/assets/castle-war/background-valley.webp',
   'archery-ranking': '/games/archery-ranking/assets/range.webp',
+  soccer: '/games/soccer/assets/stadium_bg.webp',
   'wutai-quest': '/assets/covers/cover-wutai-quest.webp'
 };
 
@@ -384,7 +385,8 @@ export const Lobby = ({
         { id: 'dots', name: '石板圍地盤', iconComp: Layers, iconColor: 'text-amber-300', iconBg: 'bg-stone-500/30 border-amber-400/40', badge: '1P/2P 棋盤' },
         { id: 'hoops', name: '籃球神射手', iconComp: Target, iconColor: 'text-orange-400', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: '3D 投籃機' },
         { id: 'castle-war', name: '霧臺城堡戰爭', iconComp: Swords, iconColor: 'text-rose-300', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '射箭攻城' },
-        { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', iconComp: Target, iconColor: 'text-emerald-300', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '個人/團賽' }
+        { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', iconComp: Target, iconColor: 'text-emerald-300', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '個人/團賽' },
+        { id: 'soccer', name: '霧臺足球世界盃', iconComp: Trophy, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '1P/世界盃' }
       ]
     },
     {
@@ -846,6 +848,8 @@ export const Lobby = ({
       onNavigate('castle-war');
     } else if (selectedGame === 'archery-ranking') {
       onNavigate('archery-ranking');
+    } else if (selectedGame === 'soccer') {
+      onNavigate('soccer');
     } else if (selectedGame === 'wutai-quest') {
       onNavigate('wutai-quest');
     } else if (selectedGame === 'sentence') {
