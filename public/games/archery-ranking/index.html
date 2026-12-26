@@ -4839,6 +4839,7 @@ function startTeamTournament(){
   S.team = newTeamState();
   S.correctCount = 0; S.wrongWords = []; S.bestStreak = 0;
   Bridge.completeSent = false;
+  if(typeof bridgePost === "function") bridgePost({ type: "WUTAI_MATCH_START" });
   updateHud();
   saveProgress("team-bracket", { stage: 0, round: 0 });
   bgmSet("menu"); /* 賽程表屬選關畫面：故事感第一首 */
@@ -6792,6 +6793,7 @@ function startGame(){
     return;
   }
   Bridge.completeSent = false; Bridge.honor = null;
+  if(typeof bridgePost === "function") bridgePost({ type: "WUTAI_MATCH_START" });
   var hr = $("honorResult"); if(hr){ hr.style.display = "none"; hr.textContent = ""; }
   S.playerName = ($("nameInput").value || "").trim().slice(0,8) || "雲豹小勇士";
   S.playerLane = pickPlayerLane();

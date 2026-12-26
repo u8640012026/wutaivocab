@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, ArrowLeft, X } from 'lucide-react';
+import { RotateCcw, ArrowLeft, X, Trophy } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { HonorSubmissionCard } from '../HonorSubmissionCard';
@@ -18,6 +18,8 @@ export const IframeGameShell = ({
   honorBook,
   resolveHonorMode,
   settlementDelayMs = 900,
+  deferSettlementOverlay = false,
+  settlementPillClassName = 'bottom-3 right-3 sm:bottom-4 sm:right-4',
   practiceOnly = false,
   hideSettlementOverlay = false,
   winTitleZh = '🎉 守城大捷！成績結算',
@@ -35,6 +37,7 @@ export const IframeGameShell = ({
   const { isDark, toggleTheme } = useTheme();
   const iframeRef = useRef(null);
   const [completion, setCompletion] = useState(null);
+  const [isSettlementOpen, setIsSettlementOpen] = useState(false);
   const [iframeKey, setIframeKey] = useState(0);
   const initSentRef = useRef(false);
   const callbacksRef = useRef({
@@ -43,6 +46,7 @@ export const IframeGameShell = ({
     onBridgeMessage,
     resolveHonorMode,
     settlementDelayMs,
+    deferSettlementOverlay,
     toggleTheme,
     onBack,
     hideSettlementOverlay,
@@ -55,11 +59,12 @@ export const IframeGameShell = ({
       onBridgeMessage,
       resolveHonorMode,
       settlementDelayMs,
+      deferSettlementOverlay,
       toggleTheme,
       onBack,
       hideSettlementOverlay,
     };
-  }, [buildInitPayload, buildMoreQuestions, onBridgeMessage, resolveHonorMode, settlementDelayMs, toggleTheme, onBack, hideSettlementOverlay]);
+  }, [buildInitPayload, buildMoreQuestions, onBridgeMessage, resolveHonorMode, settlementDelayMs, deferSettlementOverlay, toggleTheme, onBack, hideSettlementOverlay]);
 
   const postToGame = (msg) => {
     const win = iframeRef.current?.contentWindow;
@@ -124,6 +129,11 @@ export const IframeGameShell = ({
           callbacksRef.current.toggleTheme?.();
           break;
         }
+        case 'WUTAI_MATCH_START': {
+          setCompletion(null);
+          setIsSettlementOpen(false);
+          break;
+        }
         case 'WUTAI_GAME_COMPLETE': {
           const p = data.payload || {};
           const resolvedMode = callbacksRef.current.resolveHonorMode?.(p) || null;
@@ -140,11 +150,17 @@ export const IframeGameShell = ({
           };
           callbacksRef.current.onBridgeMessage?.(data);
           if (!callbacksRef.current.hideSettlementOverlay) {
-            const delayMs = Number(callbacksRef.current.settlementDelayMs);
-            const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 900;
-            setTimeout(() => {
+            if (callbacksRef.current.deferSettlementOverlay) {
               setCompletion(nextCompletion);
-            }, waitMs);
+              setIsSettlementOpen(false);
+            } else {
+              const delayMs = Number(callbacksRef.current.settlementDelayMs);
+              const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 900;
+              setTimeout(() => {
+                setCompletion(nextCompletion);
+                setIsSettlementOpen(true);
+              }, waitMs);
+            }
           }
           break;
         }
@@ -169,6 +185,7 @@ export const IframeGameShell = ({
   const handlePlayAgain = () => {
     initSentRef.current = false;
     setCompletion(null);
+    setIsSettlementOpen(false);
     setIframeKey((k) => k + 1);
   };
 
@@ -193,13 +210,32 @@ export const IframeGameShell = ({
         allow="autoplay"
       />
 
-      {/* Unified WutaiVocab Settlement & Honor Overlay */}
+      {/* Minimalist icon-only floating button when settlement is deferred */}
+      {completion && !hideSettlementOverlay && deferSettlementOverlay && !isSettlementOpen && (
+        <button
+          type="button"
+          onClick={() => setIsSettlementOpen(true)}
+          aria-label={isZh ? '成績結算與榮譽榜' : 'Results & Leaderboard'}
+          title={isZh ? '成績結算與榮譽榜' : 'Results & Leaderboard'}
+          className={`fixed ${settlementPillClassName} z-40 flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-amber-200/80 dark:border-amber-300/70 bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-amber-950 shadow-[0_6px_22px_rgba(245,158,11,0.55)] ring-2 ring-amber-200/50 dark:ring-amber-400/40 animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer`}
+        >
+          <Trophy className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.4]" />
+        </button>
+      )}
+
+      {/* Unified WutaiVocab Settlement & Honor Overlay (mounted immediately for silent background settlement) */}
       {completion && !hideSettlementOverlay && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto">
+        <div
+          className={
+            isSettlementOpen
+              ? 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 overflow-y-auto'
+              : 'hidden'
+          }
+        >
           <div className="relative w-full max-w-lg rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-2xl my-auto">
             <button
               type="button"
-              onClick={() => setCompletion(null)}
+              onClick={() => setIsSettlementOpen(false)}
               aria-label="Close"
               className="absolute top-3.5 right-3.5 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200"
             >

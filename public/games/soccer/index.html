@@ -475,17 +475,17 @@ body.night #defense{background:url(assets/defense_bg_night.webp) center top/cove
  text-shadow:0 0 6px rgba(255,255,255,.95),0 0 16px rgba(255,214,90,.95),0 0 34px rgba(255,170,0,.9),0 0 64px rgba(255,140,0,.75),0 3px 10px rgba(0,0,0,.55);
  animation:chWordIn .9s cubic-bezier(.2,1.3,.3,1) .45s both}
 @keyframes chWordIn{from{opacity:0;transform:translateY(18px) scale(.92)}to{opacity:1;transform:none}}
-.chBar{position:absolute;left:50%;bottom:3.2%;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:1.6cqw;max-width:96%;
- padding:1.1cqw 2.2cqw;border-radius:999px;color:#fff;background:rgba(3,10,26,.58);border:1px solid rgba(255,233,168,.45);
+.chBar{position:absolute;left:0;right:0;bottom:74px;width:fit-content;margin:0 auto;z-index:4;display:flex;align-items:center;justify-content:center;gap:1.2cqw;max-width:94%;
+ padding:.9cqw 2cqw;border-radius:999px;color:#fff;background:rgba(3,10,26,.68);border:1px solid rgba(255,233,168,.5);
  backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4);
- font-size:2.35cqw;font-weight:900;white-space:nowrap;animation:chWordIn .7s ease 1s both}
-.chBar .flag{display:inline-block;width:4.6cqw;height:auto;aspect-ratio:3/2;border-radius:3px;overflow:hidden;vertical-align:-.12em}
+ font-size:2.05cqw;font-weight:900;white-space:nowrap;animation:chWordIn .7s ease 1s both}
+.chBar .flag{display:inline-block;width:4.2cqw;height:auto;aspect-ratio:3/2;border-radius:3px;overflow:hidden;vertical-align:-.12em}
 .chBar .flag svg{width:100%;height:100%;display:block}
-.chBtns{position:absolute;right:2.2%;bottom:3.2%;z-index:5;display:flex;gap:8px}
-.chBtns button{padding:10px 18px;border-radius:999px;font-size:16px;font-weight:900;cursor:pointer;border:1px solid rgba(255,255,255,.55);
- color:#fff;background:rgba(3,10,26,.55);backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
+.chBtns{position:absolute;left:0;right:0;bottom:18px;width:fit-content;margin:0 auto;z-index:5;display:flex;gap:12px;justify-content:center;white-space:nowrap}
+.chBtns button{padding:10px 22px;border-radius:999px;font-size:16px;font-weight:900;cursor:pointer;border:1px solid rgba(255,255,255,.55);
+ color:#fff;background:rgba(3,10,26,.65);backdrop-filter:blur(10px) saturate(1.4);-webkit-backdrop-filter:blur(10px) saturate(1.4)}
 .chBtns .chAgain{background:#ffe9a8;color:#17301f;border-color:#ffe9a8}
-@media (max-width:600px){.chBar{left:2%;transform:none;font-size:3.4cqw;padding:1.6cqw 2.6cqw;bottom:12%}.chBtns{right:2%;bottom:3%}.chBtns button{padding:8px 14px;font-size:14px}}
+@media (max-width:600px){.chBar{left:0;right:0;margin:0 auto;font-size:3.1cqw;padding:1.4cqw 2.8cqw;bottom:56px;max-width:96%}.chBtns{left:0;right:0;margin:0 auto;bottom:10px;gap:10px}.chBtns button{padding:7px 16px;font-size:14px}}
 /* 落敗結算：台灣開賽列隊圖（不用慶祝圖），中文一行、英文一行壓上方夜空，不壓臉 */
 #defeat{background:#06182e;overflow:hidden;align-items:center;justify-content:center}
 #defeat.on{display:flex}
@@ -2288,6 +2288,7 @@ function showFinalIntro(opp){ if(introRunning)return Promise.resolve();introRunn
 $("finalIntro").addEventListener("pointerdown",e=>{ if(e.target.id!=="fiSkip"&&introDone)introDone(); });
 
 async function startCupMatch(){ const opp=taiwanOpponent();
+  Bridge.send("WUTAI_MATCH_START");
   match=newMatch([{name:"台灣",code:"TPE"},{name:COUNTRIES[opp].zh,code:opp}]);
   correct=0;total=0;wrongItems=[];startAt=Date.now();
   if(!Bridge.questions.length)Bridge.questions=fakeQuestions(60);
@@ -2583,6 +2584,7 @@ async function startGame(isTutorialPractice){
     return showBracket(); }
   if(!isTutorialPractice&&mode==="vs"&&phase!=="setup"&&phase!=="result")return showSetup();
   if(isTutorialPractice)mode="1p";
+  else Bridge.send("WUTAI_MATCH_START");
   correct=0;total=0;wrongItems=[];startAt=Date.now();
   if(!Bridge.questions.length)Bridge.questions=fakeQuestions(60);
   if(mode==="1p")match=newMatch([{name:"台灣",code:"TPE"},{name:"電腦",code:"FRA"}]);

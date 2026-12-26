@@ -128,6 +128,11 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-27 射箭＋足球「背景靜默結算＋極簡純圖標金膠囊」分段升級（`IframeGameShell.jsx` / `SoccerGame.jsx` / `ArcheryRankingGame.jsx`）**：
+  - `IframeGameShell.jsx` 新增 `deferSettlementOverlay`、`settlementPillClassName` 選項與 `WUTAI_MATCH_START` 重置事件：完賽時立即於背景掛載 `HonorSubmissionCard`（金幣、八冊秘典 10%、熱門統計零漏帳），**預設不再強制彈出系統 Modal 蓋住頒獎畫面**；僅於各遊戲零干擾留白處浮出**純向量 `Trophy` 圖標金膠囊**（足球右上夜空、射箭標題列右側空白處；零 Emoji、零文字，支援雙語 `aria-label`/`title` 與日夜版），點擊展開／按 `X` 收合隨時重開，開新局自動隱藏。
+  - 順手修正足球 `champion` / `defeat` 畫面原 `.chBar` 與 `.chBtns` 重疊及 `@keyframes chWordIn` 覆蓋 `translateX(-50%)` 導致右側偏移問題（改為 `left:0; right:0; width:fit-content; margin:0 auto;` 兩列置中堆疊），經 iPad `1024×768` 與手機 `390×844` 模擬實景截圖確認零重疊。
+  - 套用範圍：`SoccerGame`（世界盃＋1P）與 `ArcheryRankingGame`（單人＋單人團賽）；連線射箭 3v3/3P（已 `hideSettlementOverlay`）、城堡戰爭與小鎮任務維持原狀。
+
 - **2026-12-27 《霧臺足球世界盃》勝利頒獎音樂定案 ＋「足球小王子」導覽確認 ＋ 手機大廳重排版（`public/games/soccer/`）**：
   - 下載並以 FFmpeg 自 **`8.0s`（第 9 秒）** 起剪接 Otomusu *Victory Parade Fanfare*（`凱旋パレードのファンファーレ`）為 [`bgm-victory.mp3`](public/games/soccer/assets/bgm-victory.mp3)（`150.07s`、160 kbps、-16 LUFS、2.86 MB，0.15s 淡入／0.5s 淡出）；接上世界盃奪冠（`showChampionAward`）與 1P 進攻大成功（`g >= 2`）。
   - 新手導覽主角定名「**足球小王子**」，採 `soccerboy.webp` 沿中心左右 `±15°` 講話擺動上線（待機 `±6°`）；開閉口影格待後續有空再補（無眨眼需求）。
