@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useStudent } from '../../context/StudentContext';
 import { soundEngine } from '../../services/audio';
 import { supabase, getDeviceId, recordBattleWin, recordActivityStat } from '../../services/supabase';
+import { mapModeToActivityId } from '../../utils/popularActivitiesHelper';
 import { generateSmartOptions } from '../../services/distractorHelper';
 import { getProfanityError } from '../../services/profanityFilter';
 import confetti from 'canvas-confetti';
@@ -47,6 +48,27 @@ const getMaxPlayersForMode = (mode) => (
 const isArcheryBattleMode = (mode) => (
   mode === 'archery-pvp' || mode === 'archery-coop'
 );
+const countHumanPlayersFromRoster = (mode, roster) => {
+  if (mode === 'archery-pvp') {
+    const red = Array.isArray(roster?.red) ? roster.red : [];
+    const blue = Array.isArray(roster?.blue) ? roster.blue : [];
+    return [...red, ...blue].filter((s) => s && !s.isAi).length;
+  }
+  if (mode === 'archery-coop') {
+    const coop = Array.isArray(roster?.coop) ? roster.coop : [];
+    return coop.filter((s) => s && !s.isAi).length;
+  }
+  return 2; // meteor, memory, word-arena 均限制至少 2 位真人才開局
+};
+const recordBattleDualStats = (rawMode, humanCount = 2) => {
+  const actId = mapModeToActivityId(rawMode);
+  if (actId && actId !== 'battle') {
+    recordActivityStat(actId);
+  }
+  if (humanCount >= 2) {
+    recordActivityStat('battle');
+  }
+};
 
 const POSTER_BATTLE = '/assets/lobby/theme_battle.jpg';
 
@@ -1076,7 +1098,7 @@ export const BattleGame = ({
     setFinalLeaderboard(sorted);
     setWinnerName(champion?.name || '無人生還');
     setView('result');
-    recordActivityStat('battle');
+    recordBattleDualStats(gameModeRef.current, 2);
 
     soundEngine.win();
     try {
@@ -1472,6 +1494,7 @@ export const BattleGame = ({
             setFinalLeaderboard(payload.leaderboard);
             setWinnerName(payload.winnerName || '比賽結束');
             setView('result');
+            recordBattleDualStats(gameModeRef.current, 2);
             soundEngine.win();
           }
         })
@@ -3415,6 +3438,8 @@ export const BattleGame = ({
             } else if (msg.type === 'WUTAI_GAME_COMPLETE') {
               if (archerySettledRef.current) return;
               archerySettledRef.current = true;
+              const humanCount = countHumanPlayersFromRoster(gameMode, archeryRosterRef.current);
+              recordBattleDualStats(gameMode, humanCount);
               if (msg.payload?.won) {
                 const book = battleUnitsRef.current[0]?.split('-')[0] || '1';
                 recordBattleWin({ book, name: playerName.trim() });
@@ -3458,6 +3483,7 @@ export const BattleGame = ({
                 detachBattleChannelOnly();
                 return;
               }
+              recordBattleDualStats('word-arena', 2);
               const didWin = outcome === 'win' || outcome === true;
               if (didWin) {
                 const book = battleUnitsRef.current[0]?.split('-')[0] || '1';

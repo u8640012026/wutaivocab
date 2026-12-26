@@ -128,6 +128,9 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-26 熱門活動 Top 5 連線模式雙計（`BattleGame.jsx`）**：
+  - 新增 `countHumanPlayersFromRoster` 與 `recordBattleDualStats(rawMode, humanCount)`：所有連線模式（`meteor`／`memory` 房主與收包全員、`archery-pvp`／`archery-coop`、`word-arena` 非作廢場）完賽時，**每位順利完賽玩家**各自累加對應玩法原權重（`meteor +1`、`memory +3`、`archery-ranking +1`、`word-arena +1`）；並依開局鎖定名單檢查 **`humanCount >= 2`** 才額外累加 **`'battle'`（`+3`）**（排除連線館內 1P 遊戲與 1 真人＋2 AI 之 `archery-coop`）。維持同裝置 10 分鐘冷卻防刷，僅影響熱門活動統計、不動戰績排行榜。
+
 - **2026-12-26 《霧臺足球世界盃 / Wutai Soccer World Cup》正式整合上線 ＋ 射箭與足球納入八冊秘典 10% 點亮（`?view=soccer`）**：
   - **資產與文件**：由 `muse/soccer-antigravity-clean-2026-12-26.zip` 解壓部署 [`public/games/soccer/`](public/games/soccer/index.html)（589 檔：`index.html` + 588 資產、最大單檔 `bgm-lobby.mp3` 3.26 MB）；交接規格收錄於 [`docs/ai-handoff/soccer/`](docs/ai-handoff/soccer/README-ANTIGRAVITY.md)。決賽電腦進攻 BGM `bgm-final-cpu.mp3`（重金屬）照原樣部署。
   - **Bridge v1.0 適配與大廳修簡（`public/games/soccer/index.html` / `src/games/soccer/SoccerGame.jsx` / `src/components/common/IframeGameShell.jsx`）**：
