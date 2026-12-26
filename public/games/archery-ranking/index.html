@@ -891,8 +891,8 @@
     background: rgba(255,253,246,.92); border: 1.5px solid rgba(28,42,34,.35);
     border-radius: 999px; padding: .12rem .65rem; white-space: nowrap; }
   #photoPlayerTag { position: absolute; left: 50%; bottom: 2.5%; transform: translateX(-50%); z-index: 8; }
-  #photoTrophy { position: absolute; left: 50%; bottom: 1.5%; transform: translateX(-50%); z-index: 6;
-    height: 47%; max-width: 46%; object-fit: contain; object-position: bottom;
+  #photoTrophy { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 6;
+    height: 38%; max-width: 38%; object-fit: contain; object-position: bottom;
     filter: drop-shadow(0 10px 16px rgba(90,70,10,.5)); }
   #photoBubble { position: absolute; z-index: 8; left: 4%; top: 5%; max-width: 62%; display: none;
     background: #fffef8; border: 2.5px solid #1c2a22; border-radius: 16px;
@@ -1062,13 +1062,16 @@
     .intro-team, .intro-fig .fig-wrap { transition: none; }
   }
   @media (max-width: 720px) and (orientation: portrait) {
-    /* 手機直立：三角形站位，玩家靠前居中、隊友左右靠後 */
-    .photo-mate { width: 47%; height: 66%; bottom: 21%; }
-    .photo-mate.left { left: -6%; } .photo-mate.right { right: -6%; }
-    .photo-mate.left .tname { margin-right: 34%; }
-    .photo-mate.right .tname { margin-left: 34%; }
-    #photoArcher { height: 88%; max-width: 78%; }
-    #photoTrophy { height: 34%; bottom: 1%; max-width: 52%; }
+    /* 手機直立：海報式均衡畫框，人物居正中、底緣貼齊不露斷腰，獎盃縮至胸下不遮臉胸 */
+    #photoPanel { justify-content: center; gap: .35rem; }
+    #photoPanel #photoScene { flex: 0 0 auto; width: 100%; height: min(56dvh, 24.5rem); min-height: 18rem; margin: .45rem auto .2rem; }
+    .photo-mate { width: 42%; height: 64%; bottom: 14%; }
+    .photo-mate.left { left: -4%; } .photo-mate.right { right: -4%; }
+    .photo-mate.left .tname { margin-right: 30%; }
+    .photo-mate.right .tname { margin-left: 30%; }
+    #photoArcher { height: 95%; max-width: 92%; bottom: 0; }
+    #photoTrophy { height: 34%; max-width: 38%; bottom: 0; }
+    #photoPlayerTag { bottom: 2%; }
     #photoBubble { max-width: 78%; }
   }
   @media (max-width: 720px) {

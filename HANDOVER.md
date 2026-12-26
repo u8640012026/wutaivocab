@@ -128,6 +128,9 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-27 射箭奪冠合照手機／iPad 構圖優化（`public/games/archery-ranking/index.html`）**：
+  - 手機直向 `#photoPanel #photoScene` 改採海報比例（`height: min(56dvh, 24.5rem)`）並將男／女生 `#photoArcher` 放大居中貼齊底緣（避免懸空斷腰），`#photoTrophy` 縮至胸下（手機 `34%`／iPad `38%`，`bottom: 0`），臉部與服飾完全清晰；經男生手機、女生手機與 iPad 橫向三組模擬截圖確認。
+
 - **2026-12-27 射箭＋足球「背景靜默結算＋極簡純圖標金膠囊」分段升級（`IframeGameShell.jsx` / `SoccerGame.jsx` / `ArcheryRankingGame.jsx`）**：
   - `IframeGameShell.jsx` 新增 `deferSettlementOverlay`、`settlementPillClassName` 選項與 `WUTAI_MATCH_START` 重置事件：完賽時立即於背景掛載 `HonorSubmissionCard`（金幣、八冊秘典 10%、熱門統計零漏帳），**預設不再強制彈出系統 Modal 蓋住頒獎畫面**；僅於各遊戲零干擾留白處浮出**純向量 `Trophy` 圖標金膠囊**（足球右上夜空、射箭標題列右側空白處；零 Emoji、零文字，支援雙語 `aria-label`/`title` 與日夜版），點擊展開／按 `X` 收合隨時重開，開新局自動隱藏。
   - 順手修正足球 `champion` / `defeat` 畫面原 `.chBar` 與 `.chBtns` 重疊及 `@keyframes chWordIn` 覆蓋 `translateX(-50%)` 導致右側偏移問題（改為 `left:0; right:0; width:fit-content; margin:0 auto;` 兩列置中堆疊），經 iPad `1024×768` 與手機 `390×844` 模擬實景截圖確認零重疊。
