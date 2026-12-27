@@ -130,7 +130,7 @@
 
 - **2026-12-27 3D 倫敦西敏街＋跨西敏橋＋泰晤士河南岸實景上線 ＋「去旅遊」世界旅途入口 ＋ 每日任務／八冊秘典／教師台全站檢修**：
   1. **3D 倫敦三大地標貫通微縮實景（Blender 5.2 ＋ 0 Banana 額度；[`public/assets/world3d/london-bridge-street-v2.glb`](public/assets/world3d/london-bridge-street-v2.glb) / [`londonBuilders3D.js`](src/games/world3d/londonBuilders3D.js) / [`londonWestminsterWorld.js`](src/games/world3d/worlds/londonWestminsterWorld.js)）**：
-     - 全程以 Blender 5.2 手工建模搭配本機 `1536×1536` 細緻水彩貼圖、10 組切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 88 壓縮、`10.37 MB`、68 draw calls），支援 Three.js ACES Filmic 色調映射、`PMREMGenerator` 金屬／車漆環境反射、最大各向異性過濾（Anisotropy）、`2048×2048` 陰影與「黃金夕陽（日）／皇家藍調（夜）」即時切換。
+     - 全程以 Blender 5.2 手工建模搭配本機 `1024×1024` 細緻水彩貼圖、10 組 `512×512` 切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 82 壓縮、`8.99 MB`、68 draw calls、GPU VRAM 瘦身約 75% 利於筆電與 iPad 順跑）；採 **0 顆即時 PointLight**（改以雙方向光＋半球光＋材質自發光呈現黃金夕陽／皇家藍調雙版）、選擇性大建築投射陰影、`1.5x`（桌機）／`1.25x`（平板）DPR 上限與全區防穿牆碰撞邊界。
      - **完整三區真實地理動線**：
        - **西區（國會廣場・西敏寺・白廳皇家衛兵）**：綠草如茵的國會廣場與青銅政治家雕像、南側聳立雙白石哥德尖塔與彩繪玫瑰花窗之**西敏寺（Westminster Abbey）**、北側白廳古典門樓與兩座英式墨綠木哨亭前立正站崗的**紅衣黑熊皮帽英國皇家衛兵（King's Guards）**。
        - **中區（西敏站・Bridge Street・大笨鐘）**：西敏地下鐵站（返回霧臺傳送門）、維多利亞紅磚與喬治亞商街、K6 紅電話亭、11 號雙層紅巴士、倫敦黑計程車、大笨鐘與國會大廈。

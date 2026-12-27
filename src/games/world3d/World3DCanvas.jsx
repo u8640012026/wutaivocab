@@ -495,7 +495,11 @@ export const World3DCanvas = ({
       antialias: !isTouchDevice,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(isTouchDevice ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      isTouchDevice
+        ? Math.min(window.devicePixelRatio || 1, 1.25)
+        : Math.min(window.devicePixelRatio || 1, 1.5)
+    );
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isTouchDevice;
     if (!isTouchDevice) {
@@ -583,7 +587,7 @@ export const World3DCanvas = ({
         onError: () => propsRef.current.onSceneLoaded?.()
       };
       sydneyCtx = worldManifest.landmarkKind === 'london_westminster'
-        ? buildLondonWestminsterScene(worldManifest, envRefs, isDarkRef.current, { ...glbCallbacks, renderer })
+        ? buildLondonWestminsterScene(worldManifest, envRefs, isDarkRef.current, { ...glbCallbacks, renderer, isTouch: isTouchDevice })
         : buildSydneyOperaScene(worldManifest, envRefs, isDarkRef.current, glbCallbacks);
       scene.add(sydneyCtx.group);
       clickableMeshes = [...sydneyCtx.groundTargets];

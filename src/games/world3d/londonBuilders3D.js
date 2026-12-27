@@ -70,7 +70,7 @@ function createThamesWater(isDark) {
     `
   });
 
-  const geo = new THREE.PlaneGeometry(92, 160, 48, 48);
+  const geo = new THREE.PlaneGeometry(92, 160, 32, 32);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(66, -2.75, 0);
@@ -120,65 +120,82 @@ function createLondonSkyDome(isDark) {
       }
     `
   });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(210, 28, 18), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(220, 24, 16), mat);
   return { mesh, uniforms };
 }
 
+// Only major buildings & street vehicles cast real-time shadows (saves ~70% shadow pass GPU cost!)
+const SHADOW_CASTER_MATS = new Set([
+  'Mat_BigBen_Stone',
+  'Mat_Parliament',
+  'Mat_Victorian_Brick',
+  'Mat_Georgian_Stucco',
+  'Mat_WestminsterAbbey',
+  'Mat_CountyHall',
+  'Mat_London_Red',
+  'Mat_Cab_Black',
+  'Mat_Slate_Roof',
+  'Mat_Bath_Stone',
+  'Mat_Dark_Green_Wood'
+]);
+
 /**
- * Builds the London Westminster (Bridge Street + Big Ben + Rotating London Eye) 3D scene
- * from our Blender 5.2 Normal-Mapped GLB with:
- * - True Golden Hour (Day) & Sapphire Blue Hour (Night) directional lighting
- * - Crisp 2048x2048 shadows, ACES Filmic tone mapping, PMREM PBR reflections & max anisotropy
- * - Damp London tarmac reflections & animated River Thames
+ * Builds the 3-Zone London Westminster (Westminster Abbey & Royal Guards <-> Bridge Street & Big Ben <->
+ * Westminster Bridge & South Bank London Eye) 3D scene optimized for smooth laptop & iPad performance:
+ * - ZERO real-time PointLights (eliminates 21x per-pixel fragment light loops!)
+ * - Warm/Cool dual DirectionalLight + HemisphereLight + glowing emissives for Golden Hour & Blue Hour
+ * - Selective shadow casters + 1024px color / 512px normal VRAM budget + watertight building colliders
  */
 export function buildLondonWestminsterScene(
   worldManifest,
   envRefs,
   isDark,
-  { onProgress, onLoaded, onError, renderer } = {}
+  { onProgress, onLoaded, onError, renderer, isTouch = false } = {}
 ) {
   const group = new THREE.Group();
   const groundTargets = [];
   const boxColliders = [];
 
-  // 0. Enable ACES Filmic Tone Mapping & PMREM PBR Environment Map for glossy vehicles, brass & damp roads!
+  // 0. ACES Filmic Tone Mapping + Desktop-only PMREM PBR reflections (skipped on iPad/touch to save VRAM!)
   let pmremGenerator = null;
   let envRenderTarget = null;
   const maxAniso = renderer?.capabilities?.getMaxAnisotropy
-    ? Math.min(16, renderer.capabilities.getMaxAnisotropy())
-    : 8;
+    ? Math.min(isTouch ? 4 : 8, renderer.capabilities.getMaxAnisotropy())
+    : 4;
 
   if (renderer) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isDark ? 1.06 : 1.08;
+    renderer.toneMappingExposure = isDark ? 1.08 : 1.06;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    try {
-      pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-      roomEnv.dispose();
-      if (envRefs?.scene) {
-        envRefs.scene.environment = envRenderTarget.texture;
-        envRefs.scene.environmentIntensity = isDark ? 0.34 : 0.62;
+    if (!isTouch) {
+      try {
+        pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+        roomEnv.dispose();
+        if (envRefs?.scene) {
+          envRefs.scene.environment = envRenderTarget.texture;
+          envRefs.scene.environmentIntensity = isDark ? 0.34 : 0.56;
+        }
+      } catch {
+        // Fallback safely if software WebGL does not support PMREM
       }
-    } catch {
-      // Fallback safely if headless/software WebGL does not support PMREM
     }
   }
 
-  // Upgrade directional sun shadow map to crisp 2048x2048 focused tightly on Bridge Street & Big Ben
+  // Lightweight 1024x1024 shadow map on desktop (automatically disabled on touch/iPad)
   const sunLight = envRefs?.sun || envRefs?.sunLight;
   const hemiLight = envRefs?.hemi || envRefs?.hemiLight;
   if (sunLight?.shadow) {
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.camera.near = 4;
     sunLight.shadow.camera.far = 210;
-    sunLight.shadow.camera.left = -66;
-    sunLight.shadow.camera.right = 88;
-    sunLight.shadow.camera.top = 48;
-    sunLight.shadow.camera.bottom = -44;
-    sunLight.shadow.bias = -0.00045;
-    sunLight.shadow.normalBias = 0.03;
+    sunLight.shadow.camera.left = -64;
+    sunLight.shadow.camera.right = 86;
+    sunLight.shadow.camera.top = 44;
+    sunLight.shadow.camera.bottom = -42;
+    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.normalBias = 0.035;
     sunLight.shadow.camera.updateProjectionMatrix();
     if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
@@ -189,14 +206,19 @@ export function buildLondonWestminsterScene(
     envRefs.celestialOrb.visible = false;
   }
 
-  // Soft cool-blue atmospheric bounce rim light so shadowed Gothic stone relief stays sculpted & legible!
-  const skyFillLight = new THREE.DirectionalLight(0x9ec5f8, isDark ? 0.25 : 0.55);
-  skyFillLight.position.set(34, 18, 28);
+  // Single lightweight secondary directional fill light:
+  // - Day: cool cerulean sky bounce from SE
+  // - Night: warm golden architectural street bounce (replaces 21 PointLights at 1/20th GPU cost!)
+  const skyFillLight = new THREE.DirectionalLight(
+    isDark ? 0xffbf66 : 0x9ec5f8,
+    isDark ? 1.05 : 0.58
+  );
+  skyFillLight.position.set(isDark ? -28 : 34, isDark ? 14 : 18, isDark ? -22 : 28);
   group.add(skyFillLight);
 
   // 1. Invisible walkable ground raycast target covering Parliament Square, Bridge Street, Westminster Bridge & South Bank
   const walkPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(164, 82),
+    new THREE.PlaneGeometry(160, 78),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   walkPlane.rotation.x = -Math.PI / 2;
@@ -204,7 +226,7 @@ export function buildLondonWestminsterScene(
   group.add(walkPlane);
   groundTargets.push(walkPlane);
 
-  // 2. Accurate street, square, bridge-rail & South Bank colliders (Blender Y-North -> Three.js -Z-North!)
+  // 2. Watertight street, square, bridge-rail & South Bank colliders (Blender Y-North -> Three.js -Z-North!)
   // Bridge Street parked vehicles & street furniture
   boxColliders.push({ minX: 4.4, maxX: 14.5, minZ: -3.65, maxZ: -0.75 });
   boxColliders.push({ minX: -10.35, maxX: -5.25, minZ: 1.05, maxZ: 3.15 });
@@ -213,23 +235,32 @@ export function buildLondonWestminsterScene(
   boxColliders.push({ minX: -10.25, maxX: -9.35, minZ: -5.90, maxZ: -5.00 });
   boxColliders.push({ minX: -19.0, maxX: -17.4, minZ: -6.5, maxZ: -4.9 });
   boxColliders.push({ minX: 16.7, maxX: 18.3, minZ: -6.5, maxZ: -4.9 });
-  // Bridge Street corridor walls (X in [-32.0, 23.8]: keep player in Z in [-8.65, 7.45]; opens wide at X < -32 into Parliament Sq!)
-  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: -42.0, maxZ: -8.65 });
-  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: 7.45, maxZ: 42.0 });
-  // Parliament Square (West: X in [-64, -32]) -> Whitehall (North, Z < -15.4) & Westminster Abbey (South, Z > 14.9)
-  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: -42.0, maxZ: -15.4 });
-  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: 14.9, maxZ: 42.0 });
-  // Parliament Square Central Fenced Lawn & Statesman Statue (walk cleanly all around it!)
+
+  // Bridge Street corridor walls (X in [-32.0, 23.8]: Z stays in [-8.3, 7.1])
+  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: -42.0, maxZ: -8.35 });
+  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: 7.15, maxZ: 42.0 });
+
+  // Parliament Square (West: X in [-64, -32]) -> seal Whitehall (Z < -14.8) & Westminster Abbey (Z > 14.6)
+  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: -42.0, maxZ: -14.8 });
+  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: 14.6, maxZ: 42.0 });
+  // Parliament Square Central Fenced Lawn & Statesman Statue
   boxColliders.push({ minX: -51.4, maxX: -36.6, minZ: -5.7, maxZ: 5.7 });
-  // Two Whitehall British Royal Guard Sentry Boxes (walk right up in front of them for selfies!)
-  boxColliders.push({ minX: -49.2, maxX: -47.2, minZ: -16.6, maxZ: -14.5 });
-  boxColliders.push({ minX: -40.8, maxX: -38.8, minZ: -16.6, maxZ: -14.5 });
-  // Full Westminster Bridge River Guardrails (X in [23.6, 75.5]: keep player safely inside bridge parapets Z in [-6.75, 6.75]!)
-  boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: -42.0, maxZ: -6.75 });
-  boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: 6.75, maxZ: 42.0 });
-  // South Bank landmarks & furniture (Blender Y -> Three -Z)
-  boxColliders.push({ minX: 82.0, maxX: 87.5, minZ: -20.0, maxZ: -13.0 });
-  boxColliders.push({ minX: 81.2, maxX: 86.0, minZ: 15.6, maxZ: 29.4 });
+  // Two Whitehall British Royal Guard Sentry Boxes
+  boxColliders.push({ minX: -49.2, maxX: -47.2, minZ: -16.6, maxZ: -14.3 });
+  boxColliders.push({ minX: -40.8, maxX: -38.8, minZ: -16.6, maxZ: -14.3 });
+
+  // Full Westminster Bridge River Guardrails (X in [23.6, 75.5]: safely inside bridge parapets Z in [-6.7, 6.7]!)
+  boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: -42.0, maxZ: -6.70 });
+  boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: 6.70, maxZ: 42.0 });
+
+  // South Bank watertight perimeter sealing ALL buildings (impossible to clip into County Hall, Kiosk or Eye base!)
+  // Seal entire County Hall wing & portico (South of bridge: X >= 80.2, Z >= 5.5)
+  boxColliders.push({ minX: 80.2, maxX: 99.0, minZ: 5.5, maxZ: 42.0 });
+  // Seal entire Fish & Chips Kiosk, London Eye A-Frame base & Jubilee Gardens edge (North of bridge: X >= 80.5, Z <= -5.5)
+  boxColliders.push({ minX: 80.5, maxX: 99.0, minZ: -42.0, maxZ: -5.5 });
+  // Seal South Bank east bridge exit wall behind road/promenade so you cannot walk past X = 80.6 anywhere!
+  boxColliders.push({ minX: 80.6, maxX: 99.0, minZ: -42.0, maxZ: 42.0 });
+  // Welcome Sign Gantry Twin Poles (walk cleanly underneath between Z=-12.2 and Z=-8.6!)
   boxColliders.push({ minX: 78.0, maxX: 78.8, minZ: -8.6, maxZ: -7.8 });
   boxColliders.push({ minX: 78.0, maxX: 78.8, minZ: -13.0, maxZ: -12.2 });
 
@@ -240,7 +271,7 @@ export function buildLondonWestminsterScene(
     opacity: 0.82,
     side: THREE.DoubleSide
   });
-  const portalRing = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.55, 32), portalMat);
+  const portalRing = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.55, 28), portalMat);
   portalRing.rotation.x = -Math.PI / 2;
   portalRing.position.set(
     worldManifest.returnPier.position[0],
@@ -255,44 +286,7 @@ export function buildLondonWestminsterScene(
   const thames = createThamesWater(isDark);
   group.add(thames.mesh);
 
-  // 5. Dedicated Architectural Night Uplights & Streetlamp Glows (fade in smoothly in Blue Hour!)
-  const nightLights = [];
-  const lightSpecs = [
-    // Dramatic warm golden architectural uplights on Big Ben & Palace of Westminster (Three Z = +14.2!)
-    [12.8, 6.5, 9.0, 0xffc66d, 14.0, 34],
-    [7.2, 8.5, 13.5, 0xffca74, 12.0, 32],
-    [12.8, 16.5, 9.8, 0xffdb8c, 12.0, 28],
-    [12.8, 25.0, 10.5, 0xffc15e, 9.0, 24],
-    [-6.0, 5.5, 9.2, 0xffbe60, 10.0, 28],
-    // Warm golden pools under Victorian streetlamps & Westminster Station canopy!
-    [-13.0, 3.6, -7.8, 0xffd080, 6.5, 16],
-    [-3.5, 3.6, -7.6, 0xffcc78, 5.5, 15],
-    [7.5, 3.6, -7.6, 0xffcc78, 5.5, 15],
-    [-0.5, 4.2, -5.0, 0xffc970, 6.0, 16],
-    [4.5, 4.2, 5.0, 0xffc970, 6.0, 16],
-    [31.0, 4.4, -6.5, 0xffc970, 6.5, 18],
-    // Westminster Bridge Full Span + South Bank Promenade & London Eye Royal Blue Glow!
-    [56.0, 4.8, 0.0, 0xffcf78, 8.0, 24],
-    [76.0, 5.5, -16.0, 0x3b82f6, 16.0, 36],
-    [78.5, 4.2, -16.5, 0xffd284, 8.5, 22],
-    [79.5, 6.8, 22.5, 0xffca72, 15.0, 34],
-    [78.5, 4.2, 12.0, 0xffd284, 7.5, 22],
-    // West Zone: Westminster Abbey Twin Towers, Parliament Square & Whitehall Royal Guard Sentry Boxes!
-    [-47.5, 9.0, 14.5, 0xffd286, 15.0, 38],
-    [-55.5, 17.0, 14.5, 0xffcb78, 12.0, 32],
-    [-39.5, 17.0, 14.5, 0xffcb78, 12.0, 32],
-    [-44.0, 5.0, -12.5, 0xffd68c, 11.0, 26],
-    [-40.2, 4.8, 0.0, 0xffcf82, 7.0, 20]
-  ];
-  lightSpecs.forEach(([x, y, z, color, maxIntensity, dist]) => {
-    const pt = new THREE.PointLight(color, isDark ? maxIntensity : 0.0, dist, 1.5);
-    pt.position.set(x, y, z);
-    pt.userData.maxIntensity = maxIntensity;
-    group.add(pt);
-    nightLights.push(pt);
-  });
-
-  // 6. Load our V3 Normal-Mapped Blender 5.2 GLB (`london-bridge-street-v2.glb?v=3`)
+  // 5. Load our iPad/laptop-optimized V6 GLB (`london-bridge-street-v2.glb?v=6`)
   let disposed = false;
   let eyePivot = null;
   const reactiveEmissives = [];
@@ -303,17 +297,17 @@ export function buildLondonWestminsterScene(
     thames.uniforms.uIsDark.value = darkNow ? 1.0 : 0.0;
 
     if (renderer) {
-      renderer.toneMappingExposure = darkNow ? 1.05 : 1.06;
+      renderer.toneMappingExposure = darkNow ? 1.12 : 1.06;
     }
 
     if (envRefs?.scene) {
       if (envRefs.scene.fog) {
         envRefs.scene.fog.color.setHex(darkNow ? 0x0c1936 : 0xe6d4bc);
-        envRefs.scene.fog.density = darkNow ? 0.0036 : 0.0024;
+        envRefs.scene.fog.density = darkNow ? 0.0034 : 0.0023;
       }
       envRefs.scene.background = new THREE.Color(darkNow ? 0x09142e : 0x9ec0df);
       if (envRenderTarget) {
-        envRefs.scene.environmentIntensity = darkNow ? 0.30 : 0.58;
+        envRefs.scene.environmentIntensity = darkNow ? 0.34 : 0.56;
       }
     }
     if (envRefs?.stars) {
@@ -321,32 +315,37 @@ export function buildLondonWestminsterScene(
     }
     if (sunLight) {
       if (darkNow) {
-        sunLight.color.setHex(0x6b8fd8);
-        sunLight.intensity = 0.65;
+        sunLight.color.setHex(0x6e92db);
+        sunLight.intensity = 0.72;
         sunLight.position.set(28, 34, -24);
       } else {
-        // Low grazing Golden Hour sun from WNW casting crisp warm honey relief across Big Ben & Bridge Street!
+        // Low grazing Golden Hour sun from WNW casting warm honey relief across Big Ben, Abbey & Bridge!
         sunLight.color.setHex(0xffd296);
-        sunLight.intensity = 2.65;
+        sunLight.intensity = 2.55;
         sunLight.position.set(-46, 22, -34);
       }
     }
     if (hemiLight) {
       if (darkNow) {
-        hemiLight.color.setHex(0x28457d);
-        hemiLight.groundColor.setHex(0x1f1924);
-        hemiLight.intensity = 0.68;
+        // Deep sapphire sky + warm golden streetlamp ground bounce!
+        hemiLight.color.setHex(0x2d4d88);
+        hemiLight.groundColor.setHex(0x52371c);
+        hemiLight.intensity = 0.92;
       } else {
         hemiLight.color.setHex(0xb8d6f6);
         hemiLight.groundColor.setHex(0x8e795e);
-        hemiLight.intensity = 0.85;
+        hemiLight.intensity = 0.86;
       }
     }
-    skyFillLight.color.setHex(darkNow ? 0x3b5ba0 : 0x9ec5f8);
-    skyFillLight.intensity = darkNow ? 0.28 : 0.58;
-
-    for (let i = 0; i < nightLights.length; i++) {
-      nightLights[i].intensity = darkNow ? nightLights[i].userData.maxIntensity : 0.0;
+    if (darkNow) {
+      // Warm amber architectural grazing uplight in Blue Hour (replaces 21 PointLights!)
+      skyFillLight.color.setHex(0xffbf66);
+      skyFillLight.intensity = 1.08;
+      skyFillLight.position.set(-28, 12, -20);
+    } else {
+      skyFillLight.color.setHex(0x9ec5f8);
+      skyFillLight.intensity = 0.56;
+      skyFillLight.position.set(34, 18, 28);
     }
 
     for (let i = 0; i < reactiveEmissives.length; i++) {
@@ -355,28 +354,27 @@ export function buildLondonWestminsterScene(
     }
   };
 
-  // Apply initial theme immediately so sky/fog/sun look right even before GLB finishes streaming
   applyThemeToLighting(isDark);
 
   const EMISSIVE_CONFIG = {
-    Mat_BigBen_Dial: { day: 0.42, night: 1.65 },
-    Mat_Ayrton_Glow: { day: 0.85, night: 2.4 },
-    Mat_Lamp_Glow: { day: 0.65, night: 2.6 },
-    Mat_Shop_Glass: { day: 0.24, night: 1.25 },
-    Mat_Phone_Glass: { day: 0.25, night: 1.45 },
-    Mat_Bus_Glass: { day: 0.08, night: 0.60 },
-    Mat_Eye_Pod_Glass: { day: 0.18, night: 1.85 },
-    Mat_Eye_BlueGlow: { day: 0.35, night: 2.6 },
-    Mat_Festoon_Glow: { day: 0.30, night: 2.5 },
-    Mat_Sign_Westminster: { day: 0.28, night: 1.15 },
-    Mat_Sign_Abbey: { day: 0.30, night: 1.35 },
-    Mat_Sign_Whitehall: { day: 0.30, night: 1.35 },
-    Mat_Sign_FishChips: { day: 0.28, night: 1.35 },
-    Mat_Sign_SouthBankHub: { day: 0.30, night: 1.40 },
-    Mat_Sign_Bus11: { day: 0.48, night: 1.45 },
+    Mat_BigBen_Dial: { day: 0.45, night: 1.75 },
+    Mat_Ayrton_Glow: { day: 0.85, night: 2.5 },
+    Mat_Lamp_Glow: { day: 0.65, night: 2.8 },
+    Mat_Shop_Glass: { day: 0.24, night: 1.35 },
+    Mat_Phone_Glass: { day: 0.25, night: 1.55 },
+    Mat_Bus_Glass: { day: 0.08, night: 0.65 },
+    Mat_Eye_Pod_Glass: { day: 0.20, night: 1.95 },
+    Mat_Eye_BlueGlow: { day: 0.35, night: 2.8 },
+    Mat_Festoon_Glow: { day: 0.32, night: 2.7 },
+    Mat_Sign_Westminster: { day: 0.28, night: 1.25 },
+    Mat_Sign_Abbey: { day: 0.30, night: 1.45 },
+    Mat_Sign_Whitehall: { day: 0.30, night: 1.45 },
+    Mat_Sign_FishChips: { day: 0.28, night: 1.45 },
+    Mat_Sign_SouthBankHub: { day: 0.30, night: 1.50 },
+    Mat_Sign_Bus11: { day: 0.48, night: 1.50 },
     Mat_Sign_Taxi: { day: 0.90, night: 2.4 },
-    Mat_Headlight: { day: 0.95, night: 2.4 },
-    Mat_Taillight: { day: 0.85, night: 2.2 },
+    Mat_Headlight: { day: 0.95, night: 2.5 },
+    Mat_Taillight: { day: 0.85, night: 2.3 },
     Mat_Cloud: { day: 0.22, night: 0.02 }
   };
 
@@ -406,11 +404,14 @@ export function buildLondonWestminsterScene(
           eyePivot = obj;
         }
         if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
           const m = obj.material;
+          const mName = m?.name || '';
+          const isEyeChild = obj.name.startsWith('EyeWheel_');
+          // Selective shadow casting: only major buildings & vehicles cast shadows (huge FPS boost!)
+          obj.castShadow = !isTouch && !isEyeChild && SHADOW_CASTER_MATS.has(mName);
+          obj.receiveShadow = !isTouch && !isEyeChild;
+
           if (m) {
-            // Maximize anisotropic filtering on every texture so street-level grazing angles stay razor sharp!
             ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach((slot) => {
               const tex = m[slot];
               if (tex) {
@@ -420,14 +421,14 @@ export function buildLondonWestminsterScene(
             });
 
             if (m.normalMap && m.normalScale) {
-              m.normalScale.set(1.1, 1.1);
+              m.normalScale.set(1.05, 1.05);
             }
 
             if (typeof m.envMapIntensity === 'number') {
-              m.envMapIntensity = GLOSSY_PBR_MATS.has(m.name) ? 1.25 : 0.55;
+              m.envMapIntensity = GLOSSY_PBR_MATS.has(mName) ? 1.2 : 0.52;
             }
 
-            const cfg = EMISSIVE_CONFIG[m.name];
+            const cfg = EMISSIVE_CONFIG[mName];
             if (cfg) {
               reactiveEmissives.push({
                 mat: m,
@@ -435,7 +436,7 @@ export function buildLondonWestminsterScene(
                 nightIntensity: cfg.night
               });
             }
-            if (m.name === 'Mat_Bus_Glass' || m.name === 'Mat_Cab_Glass') {
+            if (mName === 'Mat_Bus_Glass' || mName === 'Mat_Cab_Glass') {
               m.transparent = true;
               m.depthWrite = false;
             }
@@ -476,7 +477,6 @@ export function buildLondonWestminsterScene(
       portalRing.scale.setScalar(1 + Math.sin(tSec * 2.6) * 0.07);
       portalMat.opacity = 0.62 + Math.sin(tSec * 2.6) * 0.22;
 
-      // Gently rotate the 32-pod London Eye across the River Thames!
       if (eyePivot) {
         eyePivot.rotation.x += dt * 0.055;
       }

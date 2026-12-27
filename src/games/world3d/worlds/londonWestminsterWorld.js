@@ -15,14 +15,14 @@ export const LONDON_WESTMINSTER_WORLD = {
   flagEmoji: '🇬🇧',
   titleZh: '倫敦西敏寺・大笨鐘・倫敦眼',
   titleEn: 'London · Abbey, Big Ben & Eye',
-  modelUrl: '/assets/world3d/london-bridge-street-v2.glb?v=5',
+  modelUrl: '/assets/world3d/london-bridge-street-v2.glb?v=6',
   worldRadius: 118,
   cameraFar: 340,
   walkBounds: {
-    minX: -59.5,
-    maxX: 83.0,
-    minZ: -34.5,
-    maxZ: 34.5
+    minX: -58.5,
+    maxX: 80.2,
+    minZ: -31.5,
+    maxZ: 31.5
   },
   // Spawn right outside Westminster Underground Station — golden hub between Westminster Abbey (West) & Big Ben/London Eye (East)!
   spawnPoint: [-13.0, -6.4],
