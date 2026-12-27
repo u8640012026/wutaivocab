@@ -58,6 +58,7 @@ import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
 
 const ClawPreview = lazy(() => import('./features/teaching/claw/ClawActivity'));
+const WutaiMartGame = lazy(() => import('./games/wutai-mart/WutaiMartGame'));
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -150,7 +151,7 @@ export function App() {
       const VALID_VIEWS = [
         'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'say-on-beat', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory', 'srpg',
-        'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer', 'wutai-quest', 'sentence', 'spelling', 'handwriting',
+        'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer', 'wutai-quest', 'wutai-mart', 'sentence', 'spelling', 'handwriting',
         'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
       ];
       if (VALID_VIEWS.includes(target)) return target;
@@ -1062,6 +1063,15 @@ export function App() {
               qualifyingBook={qualifyingBook}
               onBack={() => handleNavigate('lobby')}
             />
+          )}
+
+          {currentView === 'wutai-mart' && (
+            <Suspense fallback={<div className="min-h-[60vh] flex items-center justify-center text-sm font-bold text-slate-500 dark:text-slate-400">Loading Wutai Mart…</div>}>
+              <WutaiMartGame
+                onBack={() => handleNavigate('portal')}
+                onHideHeader={setHideGlobalHeader}
+              />
+            </Suspense>
           )}
 
           {currentView === 'handwriting' && (

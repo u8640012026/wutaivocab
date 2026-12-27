@@ -1,0 +1,161 @@
+/* Wutai Mart 2.5D Animations & Push-Shelf Styling */
+
+@keyframes wmSlideInLeft {
+  0% {
+    transform: translateX(-115%) translateY(10px) scale(0.96);
+    opacity: 0;
+  }
+  70% {
+    transform: translateX(3%) translateY(-4px) scale(1);
+    opacity: 1;
+  }
+  85% {
+    transform: translateX(-1%) translateY(2px) scale(1);
+  }
+  100% {
+    transform: translateX(0) translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wmSlideOutRight {
+  0% {
+    transform: translateX(0) translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(120%) translateY(8px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes wmCustomerBob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes wmShelfPushFront {
+  0% {
+    transform: translate3d(0, -10px, -24px) scale(0.88);
+    filter: brightness(0.86);
+    opacity: 0.92;
+  }
+  65% {
+    transform: translate3d(0, 3px, 4px) scale(1.05);
+    filter: brightness(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wmShelfPushBack {
+  0% {
+    transform: translate3d(0, -20px, -48px) scale(0.76);
+    opacity: 0.3;
+  }
+  100% {
+    transform: translate3d(0, -10px, -24px) scale(0.88);
+    opacity: 0.72;
+  }
+}
+
+@keyframes wmFlyToBag {
+  0% {
+    transform: translate(0px, 0px) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  38% {
+    transform: translate(calc(var(--dx) * 0.42), calc(var(--dy) * 0.18 - 72px)) scale(1.22) rotate(-14deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(0.32) rotate(22deg);
+    opacity: 0.15;
+  }
+}
+
+@keyframes wmBagBounce {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  35% {
+    transform: scale(1.14, 0.9) rotate(-4deg);
+  }
+  68% {
+    transform: scale(0.95, 1.07) rotate(3deg);
+  }
+}
+
+@keyframes wmPlusPop {
+  0% {
+    transform: translate(-50%, 0) scale(0.7);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -18px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -44px) scale(0.95);
+  }
+}
+
+.wm-customer-enter {
+  animation: wmSlideInLeft 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wm-customer-exit {
+  animation: wmSlideOutRight 0.48s cubic-bezier(0.4, 0, 0.8, 0.3) forwards;
+}
+
+.wm-customer-idle {
+  animation: wmCustomerBob 3.2s ease-in-out infinite;
+}
+
+.wm-shelf-perspective {
+  perspective: 900px;
+}
+
+.wm-push-front {
+  animation: wmShelfPushFront 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wm-push-mid {
+  animation: wmShelfPushBack 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wm-flying-item {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  animation: wmFlyToBag 0.56s cubic-bezier(0.25, 0.78, 0.42, 1) forwards;
+}
+
+.wm-bag-bounce {
+  animation: wmBagBounce 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wm-plus-pop {
+  animation: wmPlusPop 0.65s ease-out forwards;
+}
+
+/* Subtle diamond motif strip used on shelf lightboxes & receipts */
+.wm-diamond-ribbon {
+  background-image:
+    linear-gradient(135deg, rgba(200, 75, 49, 0.24) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(200, 75, 49, 0.24) 25%, transparent 25%),
+    linear-gradient(45deg, rgba(31, 94, 67, 0.22) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(242, 182, 50, 0.26) 25%, transparent 25%);
+  background-position: 10px 0, 10px 0, 0 0, 0 0;
+  background-size: 20px 20px;
+  background-repeat: repeat;
+}
