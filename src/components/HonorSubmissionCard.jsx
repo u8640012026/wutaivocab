@@ -9,6 +9,7 @@ import { CertificateModal } from './CertificateModal';
 import { getAccuracyLevel } from '../services/certificateGenerator';
 import { getProfanityError } from '../services/profanityFilter';
 import { recordGrimoireStar, mapModeToGrimoireId } from '../utils/grimoireHelper';
+import { doesDailyTaskMatchMode } from '../utils/dailyAdventureHelper';
 import confetti from 'canvas-confetti';
 import { Trophy, CheckCircle2, Sparkles, Send, Loader2, Award, UserCheck, RefreshCw, AlertCircle, Coins, ShieldCheck, User, Printer, Edit3 } from 'lucide-react';
 
@@ -72,10 +73,7 @@ export const HonorSubmissionCard = ({
     if (dailyTaskTriggeredRef.current) return;
     const task = activeDailyAdventure?.task;
     if (!task || !actualMode) return;
-    const tv = String(task.targetView || '');
-    const am = String(actualMode || '');
-    const isModeMatch = am === tv || am.startsWith(`${tv}-`);
-    if (!isModeMatch) return;
+    if (!doesDailyTaskMatchMode(task, actualMode)) return;
     dailyTaskTriggeredRef.current = true;
 
     const elapsedFromSession = activeDailyAdventure.startedAt
@@ -83,10 +81,12 @@ export const HonorSubmissionCard = ({
       : 0;
     const durationMs = Math.max(elapsedFromSession, (Number(time) || 0) * 1000);
     const hasInteraction = score > 0 || (Number(correctCount) || 0) > 0 || (Number(totalCount) || 0) > 0 || durationMs >= 8000;
+    const hasGenuineProgress = score > 0 || (Number(correctCount) || 0) > 0 || (Number(totalCount) || 0) >= 3;
 
     completeDailyAdventureTask(task.id, {
       durationMs,
-      interactionsCount: hasInteraction ? Math.max(1, Number(totalCount) || 1) : 0
+      interactionsCount: hasInteraction ? Math.max(1, Number(totalCount) || 1) : 0,
+      skipDurationCheck: hasGenuineProgress
     }).then((res) => {
       if (res) setDailyAdvResult({ ...res, taskTitle: isZh ? task.titleZh : task.titleEn });
     }).catch(() => {});

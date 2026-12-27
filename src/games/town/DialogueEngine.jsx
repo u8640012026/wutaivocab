@@ -17,6 +17,7 @@ export const DialogueEngine = ({
   onClose,
   onOpenShop,
   onOpenQuests,
+  onOpenWorldTravel,
   onQuestProgress,
   isVisitingTeacher = false,
   visitingTeacher = null,
@@ -508,6 +509,30 @@ export const DialogueEngine = ({
 
               {/* 樹狀對話選項列表 */}
               <div className="grid grid-cols-1 gap-2 max-h-[28vh] overflow-y-auto pr-0.5 scrollbar-thin">
+                {location.id === 'station' && onOpenWorldTravel && (
+                  <button
+                    onClick={() => {
+                      stopSpeech();
+                      soundEngine.click();
+                      onOpenWorldTravel();
+                    }}
+                    className="w-full text-left p-2.5 sm:p-3 rounded-2xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 dark:hover:bg-sky-900/60 border-2 border-sky-300 dark:border-sky-600 transition-all shadow-sm active:scale-98 group cursor-pointer flex items-center gap-2.5"
+                  >
+                    <span className="w-6 h-6 rounded-lg bg-sky-500 text-white flex items-center justify-center text-xs font-black shrink-0">
+                      ✈️
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs sm:text-sm font-black text-sky-900 dark:text-sky-100 leading-snug">
+                        "I want to travel abroad! (London / Sydney)"
+                      </div>
+                      <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300 mt-0.5">
+                        搭車出國去旅遊！（🇬🇧 倫敦大笨鐘 ／ 🇦🇺 雪梨歌劇院）
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-sky-500 shrink-0" />
+                  </button>
+                )}
+
                 {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
                   <button
                     onClick={() => {

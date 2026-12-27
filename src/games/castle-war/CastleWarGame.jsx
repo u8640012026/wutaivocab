@@ -52,6 +52,7 @@ export const CastleWarGame = ({
       gradeBand: scope.gradeBand,
       book: honorBook || scope.bookRaw || 'all',
       practiceOnly: Boolean(practiceOnly || !honorBook),
+      dailyQuick: Boolean(settings?.dailyAdventureQuick),
       mode: '1p',
       roomId: null,
       questions,

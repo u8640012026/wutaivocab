@@ -200,6 +200,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: 'Solve room clues'
   },
   {
+    id: 'adv_game_srpg',
+    category: 'game',
+    targetView: 'srpg',
+    icon: '🛡️',
+    colorTheme: 'emerald',
+    weight: 6,
+    titleZh: '霧臺守護戰棋',
+    titleEn: 'Wutai Tactics SRPG',
+    shortZh: '戰棋走位答題出招',
+    shortEn: 'Tactical RPG battle'
+  },
+  {
     id: 'adv_game_wutai_quest',
     category: 'game',
     targetView: 'wutai-quest',
@@ -365,6 +377,42 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: `${DAILY_QUICK_QUIZ_COUNT}-Q mini check`
   }
 ];
+
+/**
+ * 判斷結算元件的實際 mode 字串是否符合指定每日冒險任務（涵蓋所有別名與子模式，杜絕 castle-war vs castle-vocab 漏判）
+ */
+const DAILY_TASK_MODE_PREFIXES = {
+  'castle-war': ['castle-war', 'castle-vocab', 'castle-abc', 'castle'],
+  'archery-ranking': ['archery-ranking', 'archery-vocab', 'archery-abc', 'archery'],
+  soccer: ['soccer', 'soccer-1p', 'soccer-cup'],
+  'wutai-quest': ['wutai-quest'],
+  hoops: ['hoops'],
+  'word-arena': ['word-arena'],
+  srpg: ['srpg'],
+  'quiz-listening': ['quiz-listening', 'listening_lab'],
+  memory: ['memory'],
+  meteor: ['meteor'],
+  snake: ['snake'],
+  maze: ['maze'],
+  mole: ['mole'],
+  swipe: ['swipe'],
+  escape: ['escape'],
+  spotter: ['spotter'],
+  sentence: ['sentence'],
+  spelling: ['spelling'],
+  handwriting: ['handwriting']
+};
+
+export const doesDailyTaskMatchMode = (task, actualMode) => {
+  if (!task || !actualMode) return false;
+  const tv = String(task.targetView || '').toLowerCase().trim();
+  const am = String(actualMode || '').toLowerCase().trim();
+  if (!tv || !am) return false;
+  if (am === tv || am.startsWith(`${tv}-`)) return true;
+  const prefixes = DAILY_TASK_MODE_PREFIXES[tv];
+  if (!prefixes) return false;
+  return prefixes.some((p) => am === p || am.startsWith(`${p}-`));
+};
 
 /**
  * 確定性雜湊與偽隨機產生器 (確保同一學生同一天開出同一組 3 個任務)

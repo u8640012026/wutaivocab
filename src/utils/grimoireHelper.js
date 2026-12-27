@@ -107,24 +107,29 @@ export const GRIMOIRE_BOOKS = [
   }
 ];
 
-// 前三大單元學習區域對應之 14 大單人遊戲挑戰（探索 4 款 + 極速/競技 6 款 + 詞句 4 款）
-// 友善容錯機制：全冊 14 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（8 冊共 80 項 = 八星大宗師）
+// 前三大單元學習區域對應之 19 大單人非練習遊戲挑戰（探索 6 款 + 競技殿堂 9 款 + 詞句 4 款）
+// 友善容錯機制：全冊 19 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（每款 +10%，8 冊共 80 項 = 八星大宗師）
 export const REQUIRED_MODES_FOR_MASTER = 10;
 
 export const GRIMOIRE_GAME_MODES = [
-  // ── 探索解謎 (4 款) ──
+  // ── 探索解謎 (6 款) ──
   { id: 'escape', nameZh: '神祕密室逃脫', icon: '🗝️', category: 'explore' },
   { id: 'spotter', nameZh: '鷹眼神探找碴', icon: '🔍', category: 'explore' },
   { id: 'maze', nameZh: '字母巡航迷宮', icon: '🌀', category: 'explore' },
   { id: 'memory', nameZh: '翻牌記憶對決', icon: '🃏', category: 'explore' },
+  { id: 'srpg', nameZh: '霧臺守護戰棋', icon: '🛡️', category: 'explore' },
+  { id: 'wutai-quest', nameZh: '霧臺小鎮任務', icon: '🏘️', category: 'explore' },
 
-  // ── 競技殿堂 (6 款) ──
+  // ── 競技殿堂 (9 款) ──
   { id: 'mole', nameZh: '單字打地鼠', icon: '🔨', category: 'speed' },
   { id: 'swipe', nameZh: '極速是非滑牌', icon: '⚡', category: 'speed' },
   { id: 'meteor', nameZh: '3D 隕石防衛戰', icon: '☄️', category: 'speed' },
   { id: 'snake', nameZh: '叢林神山貪食蛇', icon: '🐍', category: 'speed' },
+  { id: 'hoops', nameZh: '籃球神射手', icon: '🏀', category: 'speed' },
+  { id: 'castle-war', nameZh: '霧臺城堡戰爭', icon: '🏰', category: 'speed' },
   { id: 'archery-ranking', nameZh: '霧臺反曲弓射箭賽', icon: '🎯', category: 'speed' },
   { id: 'soccer', nameZh: '霧臺足球世界盃', icon: '⚽', category: 'speed', note: '1P 進攻或世界盃任一三星' },
+  { id: 'word-arena', nameZh: '單字快打擂台', icon: '⚔️', category: 'speed' },
 
   // ── 詞句試煉 (4 款) ──
   { id: 'sentence', nameZh: '句型積木工坊', icon: '🧩', category: 'quiz', note: '課本句型重組與情境造句' },
@@ -472,12 +477,17 @@ export const mapModeToGrimoireId = (mode) => {
   if (m.startsWith('spotter')) return 'spotter';
   if (m.startsWith('maze')) return 'maze';
   if (m.startsWith('memory')) return 'memory';
+  if (m.startsWith('srpg')) return 'srpg';
+  if (m.startsWith('wutai-quest')) return 'wutai-quest';
   if (m.startsWith('mole')) return 'mole';
   if (m.startsWith('swipe')) return 'swipe';
   if (m.startsWith('meteor')) return 'meteor';
   if (m.startsWith('snake')) return 'snake';
+  if (m.startsWith('hoops')) return 'hoops';
+  if (m.startsWith('castle')) return 'castle-war';
   if (m.startsWith('archery')) return 'archery-ranking';
   if (m.startsWith('soccer')) return 'soccer';
+  if (m.startsWith('word-arena')) return 'word-arena';
   if (m.startsWith('sentence')) return 'sentence';
   if (m.startsWith('spelling')) return 'spelling';
   if (m.startsWith('handwriting')) return 'handwriting';

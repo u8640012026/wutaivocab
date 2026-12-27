@@ -7364,6 +7364,7 @@ function bridgeApplyInit(payload){
   }
   if(payload.book !== undefined) Bridge.book = payload.book;
   if(typeof payload.practiceOnly === "boolean") Bridge.practiceOnly = payload.practiceOnly;
+  if(typeof payload.dailyQuick === "boolean") Bridge.dailyQuick = payload.dailyQuick;
   if(payload.mode) Bridge.mode = String(payload.mode);
   if(payload.roomId !== undefined) Bridge.roomId = payload.roomId;
   if(Bridge.mode !== "1p"){
@@ -7379,6 +7380,14 @@ function bridgeApplyInit(payload){
     bridgeEnqueue(payload.questions, first || S.phase === "menu" || S.phase === "end");
   if(Bridge.mode !== "1p" && payload.multiplayer){
     startMultiplayerMatch(payload.multiplayer);
+  } else if(Bridge.dailyQuick && first && Bridge.mode === "1p" && S.phase === "menu"){
+    TOTAL_ARROWS = 3;
+    S.dist = 10;
+    S.mode = "solo";
+    hideResumePrompt();
+    clearProgress();
+    if(Tutorial.active && Tutorial.auto && !Tutorial.practice) endTutorial(false, false);
+    setTimeout(function(){ if(S.phase === "menu" && Bridge.dailyQuick) startGame(); }, 180);
   }
 }
 function bridgeShowHonor(){

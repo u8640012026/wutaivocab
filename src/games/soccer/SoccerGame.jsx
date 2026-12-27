@@ -106,6 +106,7 @@ export const SoccerGame = ({
       book: honorBook || scope.bookRaw || 'all',
       scopeLabel: buildScopeLabel({ scope, honorBook, settings }),
       practiceOnly: Boolean(practiceOnly || !honorBook),
+      dailyQuick: Boolean(settings?.dailyAdventureQuick),
       questions: decorateSoccerQuestions(questions),
     };
   }, [

@@ -1025,7 +1025,14 @@ window.addEventListener("message",e=>{
     if(Array.isArray(p.questions)&&p.questions.length){Bridge.questions=p.questions;Bridge.qi=0;Bridge.qBand=grade;Bridge.active=true;}
     if(p.nickname)$("nick").textContent="球員："+p.nickname;
     if(p.scopeLabel){const sp=$("scopePill");if(sp)sp.textContent=p.scopeLabel;}
-    if(p.book)selectBook(+p.book); }
+    if(p.book)selectBook(+p.book);
+    if(p.dailyQuick&&!Bridge.dailyQuickStarted){
+      Bridge.dailyQuick=true;Bridge.dailyQuickStarted=true;
+      WAVES=1;P1_QUESTIONS=3;mode="1p";
+      document.querySelectorAll(".mcard").forEach(c=>c.classList.toggle("sel",c.dataset.mode==="1p"));
+      if(typeof Tutorial!=="undefined"&&Tutorial.active)endTutorial(true,false);
+      setTimeout(()=>{if(Bridge.dailyQuick&&!$("game").classList.contains("on"))startGame();},220);
+    } }
   if(d.type==="WUTAI_NICKNAME_CHANGE"&&p.nickname){
     $("nick").textContent="球員："+p.nickname; }
   if(d.type==="WUTAI_QUESTIONS"&&Array.isArray(p.questions)){
@@ -1036,7 +1043,7 @@ window.addEventListener("message",e=>{
       Bridge.active=Bridge.questions.length>0; } }
 });
 /* ---------- 全域狀態 ---------- */
-const STAGE_PTS=[10,15,25],STAGE_NAME=["一階","二階","三階"],WAVES=3,P1_QUESTIONS=9,P1_WAVE_Q=3;
+const STAGE_PTS=[10,15,25],STAGE_NAME=["一階","二階","三階"],P1_WAVE_Q=3;let WAVES=3,P1_QUESTIONS=9;
 const WAVE_NAME=["第一次進攻","第二次進攻","第三次進攻"]; /* 1P 三次進攻（Mark 定案：射完進下一次進攻） */
 const p1WaveOf=q=>Math.min(WAVES,Math.floor((Math.max(q,1)-1)/P1_WAVE_Q)+1);
 const QTIME=FAST?4000:20000;

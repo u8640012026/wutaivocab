@@ -71,12 +71,13 @@ export const ArcadeHoopsGame = ({
     [settings, qualifyingBook, currentStudent?.grade]
   );
 
+  const isDailyQuick = Boolean(settings?.dailyAdventureQuick);
   const [variant, setVariant] = useState(() =>
     initialVariant === 'frenzy' ? 'frenzy' : 'classic'
   );
   const [isPreloading, setIsPreloading] = useState(true);
   const [gameState, setGameState] = useState('idle'); // 'idle' | 'playing' | 'buzzer_wait' | 'gameover'
-  const [timeLeft, setTimeLeft] = useState(() => getMatchDuration(initialVariant));
+  const [timeLeft, setTimeLeft] = useState(() => (isDailyQuick ? 20 : getMatchDuration(initialVariant)));
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
@@ -106,7 +107,7 @@ export const ArcadeHoopsGame = ({
   const swishCountRef = useRef(0);
   const questionIndexRef = useRef(0);
   const questionRef = useRef(question);
-  const timeLeftRef = useRef(getMatchDuration(initialVariant));
+  const timeLeftRef = useRef(isDailyQuick ? 20 : getMatchDuration(initialVariant));
   const gameStateRef = useRef('idle');
   const isPreloadingRef = useRef(true);
   const variantRef = useRef(variant);
@@ -123,7 +124,7 @@ export const ArcadeHoopsGame = ({
 
   const simRef = useRef({
     elapsedSec: 0,
-    timeLeft: getMatchDuration(initialVariant),
+    timeLeft: isDailyQuick ? 20 : getMatchDuration(initialVariant),
     score: 0,
     nextBonus: 20,
     combo: 0,
@@ -481,7 +482,7 @@ export const ArcadeHoopsGame = ({
       if (buzzerTimerRef.current) clearTimeout(buzzerTimerRef.current);
 
       const cleanVariant = selectedVariant === 'frenzy' ? 'frenzy' : 'classic';
-      const duration = getMatchDuration(cleanVariant);
+      const duration = isDailyQuick ? 20 : getMatchDuration(cleanVariant);
 
       variantRef.current = cleanVariant;
       setVariant(cleanVariant);
@@ -689,7 +690,7 @@ export const ArcadeHoopsGame = ({
     audioCtrlRef.current?.updateDucking(nextMuted);
   };
 
-  const matchDuration = getMatchDuration(variant);
+  const matchDuration = isDailyQuick ? 20 : getMatchDuration(variant);
   const accuracyPct = shotsTaken > 0 ? Math.round((shotsMade / shotsTaken) * 100) : 0;
   const isFinal10 = gameState === 'playing' && timeLeft <= 10;
   const isFinal15 = gameState === 'playing' && timeLeft <= 15;

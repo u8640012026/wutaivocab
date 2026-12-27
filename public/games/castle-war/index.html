@@ -773,7 +773,7 @@ function newGame(forceL,forceR,opts){ opts=opts||{};
    typeR=CASTLE_TYPES[(CASTLE_TYPES.indexOf(typeL)+irand(1,2))%3];
  /* 中央高山：約三成局出現（機率只設在系統、不向玩家說明），高度隨機兩階，
     正中央對雙方公平；石塊堆疊可擊破，規則見 mountainHit / explodeMountain */
- var mTier=(opts.mountain!==undefined)?opts.mountain:(Math.random()<0.30?irand(1,2):0);
+ var mTier=Bridge.dailyQuick?0:((opts.mountain!==undefined)?opts.mountain:(Math.random()<0.30?irand(1,2):0));
  /* 先依城堡與山高估算實際視窗可視寬度 vwNow；兩城距離每局隨機 2.0–2.5 個實際畫面寬 */
  var reqVisH=Math.max(typeL.totalH,typeR.totalH)+92;
  if(mTier>0){
@@ -815,6 +815,14 @@ function newGame(forceL,forceR,opts){ opts=opts||{};
      var b=lower.blocks[c+','+r];b.hp+=1;b.max+=1;}
    higher.archers.forEach(function(a){
      a.coverMax=Math.max(1,a.coverMax-1);a.coverHp=Math.min(a.coverHp,a.coverMax);});
+ }
+ if(Bridge.dailyQuick){
+   Object.keys(G.enemy.blocks).forEach(function(k){
+     var b=G.enemy.blocks[k];if(b){b.hp=1;b.max=1;}
+   });
+   G.enemy.archers.forEach(function(a){
+     a.coverMax=1;a.coverHp=Math.min(a.coverHp,1);
+   });
  }
  if(window.scatterScenery)scatterScenery();
  G.camX=homeCam();G.camTarget=G.camX;
@@ -1776,10 +1784,11 @@ function checkEnd(){
  if(G.slotPending||G.phase==='slot')return;
  var pi=integrity(G.player)/maxIntegrity(G.player);
  var ei=integrity(G.enemy)/maxIntegrity(G.enemy);
- var pDead=pi<=0.12, eDead=ei<=0.12;
- if(!pDead&&!eDead)return;
+ var quickTimeout=Boolean(Bridge.dailyQuick&&G.t>=30&&(G.stats.right+G.stats.wrong)>=2);
+ var pDead=pi<=0.12, eDead=ei<=(Bridge.dailyQuick?0.45:0.12);
+ if(!pDead&&!eDead&&!quickTimeout)return;
  G.over=true;G.running=false;
- var win=eDead&&!pDead;
+ var win=quickTimeout?(ei<=pi):(eDead&&!pDead);
  var loser=win?G.enemy:G.player;
  var winner=win?G.player:G.enemy;
  burst(loser.x+loser.w/2,loser.baseY-loser.bodyH/2,'#ff7043',70,380);
@@ -1830,7 +1839,8 @@ function update(dt){
 
  if(G.running&&!G.over){
    G.t+=dt;
-   $('timer').textContent=G.t<=60?Math.max(0,Math.ceil(60-G.t)):'加時 '+Math.ceil(G.t-60)+'🔥';
+   var targetSec=Bridge.dailyQuick?30:60;
+   $('timer').textContent=G.t<=targetSec?Math.max(0,Math.ceil(targetSec-G.t)):'加時 '+Math.ceil(G.t-targetSec)+'🔥';
    G.enemyTimer-=dt;
    if(G.enemyTimer<=0)enemyTurn();
    eventDirector();
@@ -3392,6 +3402,7 @@ function bridgeApplyInit(payload){
      b.classList.toggle('sel',b.dataset.grade===band);});}
  if(payload.book!==undefined)Bridge.book=payload.book;
  if(typeof payload.practiceOnly==='boolean')Bridge.practiceOnly=payload.practiceOnly;
+ if(typeof payload.dailyQuick==='boolean')Bridge.dailyQuick=payload.dailyQuick;
  if(payload.mode)Bridge.mode=String(payload.mode);
  if(payload.roomId!==undefined)Bridge.roomId=payload.roomId;
  if(payload.side!==undefined)Bridge.side=payload.side;
@@ -3405,6 +3416,9 @@ function bridgeApplyInit(payload){
    else if(G&&!G.running&&!G.over){refreshStartPreview();}
  }else if(G&&!G.running&&!G.over){
    refreshStartPreview();
+ }
+ if(Bridge.dailyQuick&&first&&G&&!G.running&&!G.over){
+   setTimeout(function(){if(G&&!G.running&&!G.over&&Bridge.dailyQuick)startGame();},120);
  }
 }
 function bridgeShowHonor(){

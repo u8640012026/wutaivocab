@@ -123,21 +123,23 @@ export const WUTAI_STATION_INDOOR = {
     },
     {
       id: 'station_postcard_kiosk',
-      nameZh: '世界明信片與悠遊卡機',
-      nameEn: 'Postcard & Metro Card Kiosk',
-      icon: '🗻',
+      nameZh: '世界旅遊出發機（倫敦／雪梨）',
+      nameEn: 'World Travel Kiosk (London / Sydney)',
+      icon: '🌍',
       pos: [-7.7, 1.3, 0.2],
-      sentenceEn: 'Where are you from? I am from Japan, the UK, and the USA!',
-      sentenceZh: '認識各國明信片 (Japan / the UK / the USA / India) 與捷運悠遊卡！'
+      specialAction: 'world_travel',
+      sentenceEn: 'Where do you want to travel? Let us visit London or Sydney!',
+      sentenceZh: '選擇想探索的異國城市：倫敦大笨鐘或雪梨歌劇院！'
     },
     {
       id: 'station_wutai_bus',
-      nameZh: '霧臺山林綠色客運',
-      nameEn: 'Wutai Mountain Shuttle Bus',
+      nameZh: '霧臺跨國觀光專車（去旅遊！）',
+      nameEn: 'Wutai World Travel Shuttle (Go Travel!)',
       icon: '🚌',
       pos: [6.2, 1.2, -1.2],
-      sentenceEn: 'All aboard! We cross Guchuan Bridge by bus.',
-      sentenceZh: '請上車！綠色客運帶你穿梭壯麗的谷川大橋！'
+      specialAction: 'world_travel',
+      sentenceEn: 'All aboard! Choose a world city to explore from Wutai Station!',
+      sentenceZh: '請上車！從霧臺車站出發前往倫敦或雪梨展開異國散步！'
     },
     {
       id: 'station_bike_rack',

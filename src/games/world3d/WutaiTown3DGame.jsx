@@ -27,6 +27,7 @@ import { WUTAI_STATION_INDOOR } from './worlds/wutaiStationIndoor';
 import { WUTAI_PARK_INDOOR } from './worlds/wutaiParkIndoor';
 import { WUTAI_PLAZA_INDOOR } from './worlds/wutaiPlazaIndoor';
 import { SYDNEY_OPERA_WORLD } from './worlds/sydneyOperaWorld';
+import { LONDON_WESTMINSTER_WORLD } from './worlds/londonWestminsterWorld';
 import { UNIT_VIDEO_LIBRARY } from '../../data/unitVideoQuestionData';
 import { YouTubeClipPlayer } from '../../components/common/YouTubeClipPlayer';
 import { World3DCanvas } from './World3DCanvas';
@@ -74,8 +75,36 @@ const WORLD_REGISTRY = {
   wutai_station_indoor: WUTAI_STATION_INDOOR,
   wutai_park_indoor: WUTAI_PARK_INDOOR,
   wutai_plaza_indoor: WUTAI_PLAZA_INDOOR,
-  sydney_opera: SYDNEY_OPERA_WORLD
+  sydney_opera: SYDNEY_OPERA_WORLD,
+  london_westminster: LONDON_WESTMINSTER_WORLD
 };
+
+const WORLD_TRAVEL_DESTINATIONS = [
+  {
+    worldId: 'london_westminster',
+    flag: '🇬🇧',
+    badgeZh: 'NEW・水彩 3D・日夜雙版',
+    badgeEn: 'NEW · Watercolor 3D · Day/Night',
+    titleZh: '倫敦西敏街・大笨鐘',
+    titleEn: 'London · Bridge Street & Big Ben',
+    subtitleZh: '西敏地鐵站 → 維多利亞商街・雙層紅巴士・黑頭計程車・大笨鐘・西敏橋遠眺倫敦眼',
+    subtitleEn: 'Westminster Station -> Victorian shops, red bus, Black Cab, Big Ben & rotating London Eye',
+    accentClass: 'from-indigo-600 to-sky-600',
+    tagClass: 'bg-amber-400/25 text-amber-200 border-amber-300/40'
+  },
+  {
+    worldId: 'sydney_opera',
+    flag: '🇦🇺',
+    badgeZh: '港灣實景散步',
+    badgeEn: 'Harbour Walk',
+    titleZh: '雪梨歌劇院港灣',
+    titleEn: 'Sydney Opera House Harbour',
+    subtitleZh: '沿著雪梨海港砂岩步道近距離欣賞貝殼劇院外殼與港灣海景',
+    subtitleEn: 'Stroll along the sandstone harbour promenade around the Sydney Opera House',
+    accentClass: 'from-teal-600 to-cyan-600',
+    tagClass: 'bg-sky-400/25 text-sky-200 border-sky-300/40'
+  }
+];
 
 const formatCountdown = (sec) => {
   const m = Math.floor(sec / 60);
@@ -224,6 +253,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const [sydneyLoadProgress, setSydneyLoadProgress] = useState(0);
   const [isSydneyLoaded, setIsSydneyLoaded] = useState(false);
   const [isSydneyInfoOpen, setIsSydneyInfoOpen] = useState(false);
+  const [isTravelModalOpen, setIsTravelModalOpen] = useState(false);
   const [homeInitialRoomId, setHomeInitialRoomId] = useState('living_room');
   const [isWisdomModalOpen, setIsWisdomModalOpen] = useState(false);
   const [outdoorReturnSpawn, setOutdoorReturnSpawn] = useState(null);
@@ -290,6 +320,8 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
   const activeWorldManifest = WORLD_REGISTRY[activeSceneId] || WUTAI_3D_WORLD;
   const isIndoor = activeWorldManifest.sceneType === 'indoor';
   const isSydneyLandmark = activeWorldManifest.sceneType === 'glb_landmark';
+  const isSydneyIframe = activeSceneId === 'sydney_opera';
+  const isStationIndoor = activeSceneId === 'wutai_station_indoor';
   const isHomeIndoor = activeWorldManifest.indoorKind === 'home';
   const isClassroomIndoor = isIndoor && !isHomeIndoor;
 
@@ -526,13 +558,13 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
 
   // Ensure direct indoor entry (e.g. from 2D Home -> 3D Home) syncs server sceneId on WS connect
   useEffect(() => {
-    if (wsStatus === 'connected' && activeSceneId !== 'wutai' && activeSceneId !== 'sydney_opera') {
+    if (wsStatus === 'connected' && activeSceneId !== 'wutai' && !isSydneyLandmark) {
       const target = WORLD_REGISTRY[activeSceneId];
       if (target) {
         sendSceneChange(activeSceneId, target.spawnPoint[0], target.spawnPoint[1], Math.PI);
       }
     }
-  }, [wsStatus, activeSceneId, sendSceneChange]);
+  }, [wsStatus, activeSceneId, isSydneyLandmark, sendSceneChange]);
 
   const isGuestSession = !isTeacherRoleStudent(currentStudent) && isGuestStudent(currentStudent);
   const [localGuestExpiresAt, setLocalGuestExpiresAt] = useState(0);
@@ -628,18 +660,28 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     }, 220);
   }, [sendSceneChange, inTagMode, isZh]);
 
-  const handleFlyToSydney = useCallback(() => {
-    if (transitionLockRef.current || activeSceneId === 'sydney_opera' || inTagMode) return;
+  const handleTravelToCity = useCallback((targetWorldId) => {
+    if (transitionLockRef.current || !WORLD_REGISTRY[targetWorldId] || inTagMode) return;
+    if (activeSceneId === targetWorldId) {
+      setIsTravelModalOpen(false);
+      return;
+    }
     transitionLockRef.current = true;
     stopSpeech();
     soundEngine.click();
+    setIsTravelModalOpen(false);
+    setIsSydneyInfoOpen(false);
     setOutdoorReturnSpawn({ x: -20.4, z: 2.0, yaw: 0 });
     setIsSydneyLoaded(false);
     setSydneyLoadProgress(0);
-    setTransitionBanner(isZh ? '✈️ 從霧臺車站出發，飛往雪梨歌劇院...' : '✈️ Flying from Wutai Station to Sydney Opera House...');
+    setTransitionBanner(
+      targetWorldId === 'london_westminster'
+        ? (isZh ? '🇬🇧 從霧臺車站出發，抵達倫敦西敏站・大笨鐘...' : '🇬🇧 Departing Wutai Station for London Westminster & Big Ben...')
+        : (isZh ? '🇦🇺 從霧臺車站出發，飛往雪梨歌劇院港灣...' : '🇦🇺 Departing Wutai Station for Sydney Opera House...')
+    );
 
     setTimeout(() => {
-      setActiveSceneId('sydney_opera');
+      setActiveSceneId(targetWorldId);
       setSeatedInfo(null);
       setTimeout(() => {
         setTransitionBanner(null);
@@ -672,7 +714,9 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       setIsCinemaTicketModalOpen(false);
     }
     setTransitionBanner(
-      isSydneyLandmark
+      activeSceneId === 'london_westminster'
+        ? (isZh ? '🚇 離開倫敦西敏站，搭車返回霧臺小鎮...' : '🚇 Leaving London Westminster, returning to Wutai Town...')
+        : isSydneyLandmark
         ? (isZh ? '🚢 搭船離開雪梨港，返回霧臺小鎮...' : '🚢 Sailing back from Sydney Harbour to Wutai Town...')
         : isHomeIndoor
         ? (isZh ? '🏡 走出家門回到霧臺小鎮...' : '🏡 Exiting Home to Wutai Town...')
@@ -696,7 +740,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     );
 
     setTimeout(() => {
-      const defaultReturn = activeSceneId === 'sydney_opera'
+      const defaultReturn = (activeSceneId === 'sydney_opera' || activeSceneId === 'london_westminster')
         ? { x: -20.4, z: 2.0, yaw: 0 }
         : activeSceneId === 'wutai_home_indoor'
         ? { x: -10.4, z: 15.8, yaw: 0 }
@@ -821,7 +865,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       radarDotRef.current.style.left = `${px}%`;
       radarDotRef.current.style.top = `${py}%`;
     }
-    if (activeSceneId !== 'sydney_opera') {
+    if (!isSydneyLandmark) {
       let forceFlush = false;
       const liveTag = npcLoopDataRef.current?.tagState;
       const isActiveGhostNow = Boolean(
@@ -845,7 +889,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       }
       sendMove(pos.x, pos.z, pos.yaw, activeSceneId, forceFlush);
     }
-  }, [sendMove, activeSceneId, inTagMode, selfPlayerId]);
+  }, [sendMove, activeSceneId, isSydneyLandmark, inTagMode, selfPlayerId]);
 
   useEffect(() => {
     localPosRef.current.sceneId = activeSceneId;
@@ -903,12 +947,16 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
       setIsBackpackOpen(true);
     } else if (propData.specialAction === 'wisdom') {
       setIsWisdomModalOpen(true);
+    } else if (propData.specialAction === 'world_travel') {
+      if (!inTagMode) {
+        setIsTravelModalOpen(true);
+      }
     } else if (propData.specialAction === 'wardrobe') {
       setIsWardrobeOpen(true);
     }
     setChalkToast(`${propData.icon || '🏡'} ${isZh ? propData.sentenceZh : propData.sentenceEn}`);
     setTimeout(() => setChalkToast(null), 3800);
-  }, [handleQuestProgress, isZh]);
+  }, [handleQuestProgress, isZh, inTagMode]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1262,7 +1310,81 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
     return null;
   })();
 
-  if (isSydneyLandmark) {
+  const renderWorldTravelModal = () => {
+    if (!isTravelModalOpen) return null;
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
+        onClick={() => setIsTravelModalOpen(false)}
+      >
+        <div
+          className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 p-4 sm:p-5 shadow-2xl text-slate-800 dark:text-slate-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-2 mb-3.5">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-black px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-400/30 mb-1">
+                <Plane className="w-3 h-3" />
+                <span>{isZh ? '霧臺車站・國際旅遊線' : 'Wutai Station · World Travel'}</span>
+              </div>
+              <h3 className="text-base sm:text-lg font-black font-heading flex items-center gap-2">
+                <span>🌍</span>
+                <span>{isZh ? '選擇要探訪的異國城市' : 'Choose a World City to Explore'}</span>
+              </h3>
+            </div>
+            <button
+              onClick={() => setIsTravelModalOpen(false)}
+              className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {WORLD_TRAVEL_DESTINATIONS.map((dest) => {
+              const isHere = activeSceneId === dest.worldId;
+              return (
+                <button
+                  key={dest.worldId}
+                  onClick={() => handleTravelToCity(dest.worldId)}
+                  className={`w-full text-left p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r ${dest.accentClass} text-white shadow-lg border border-white/25 hover:brightness-110 active:scale-[0.99] transition cursor-pointer flex items-center gap-3`}
+                >
+                  <div className="text-3xl sm:text-4xl shrink-0 drop-shadow">{dest.flag}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                      <span className="font-black text-sm sm:text-base leading-tight">
+                        {isZh ? dest.titleZh : dest.titleEn}
+                      </span>
+                      <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full border ${dest.tagClass}`}>
+                        {isZh ? dest.badgeZh : dest.badgeEn}
+                      </span>
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-white/90 leading-snug line-clamp-2">
+                      {isZh ? dest.subtitleZh : dest.subtitleEn}
+                    </p>
+                  </div>
+                  <div className="shrink-0 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/25 text-xs font-black">
+                    {isHere ? (isZh ? '目前在此' : 'Here') : (isZh ? '出發 →' : 'Go →')}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span>
+              {isZh
+                ? '💡 提示：進入倫敦後可點右上角切換「第一／第三人稱」與「日／夜」喔！'
+                : '💡 Tip: In London, toggle 1st/3rd person & Day/Night from the top-right bar!'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  if (isSydneyIframe) {
     return (
       <div className="relative w-full h-[100dvh] bg-slate-950 overflow-hidden select-none">
         <iframe
@@ -1272,6 +1394,14 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           allowFullScreen
         />
         <div className="absolute top-3 right-3 z-40 flex items-center gap-2">
+          <button
+            onClick={() => { soundEngine.click(); setIsTravelModalOpen(true); }}
+            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white text-xs sm:text-sm font-black backdrop-blur-md border border-sky-300/50 flex items-center gap-1.5 shadow-xl cursor-pointer active:scale-95"
+            title={isZh ? '切換其他旅遊城市' : 'Switch Travel City'}
+          >
+            <Plane className="w-4 h-4" />
+            <span className="hidden sm:inline">{isZh ? '去旅遊' : 'Travel'}</span>
+          </button>
           <button
             onClick={handleExitIndoor}
             className="px-3 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-white text-xs sm:text-sm font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1.5 shadow-xl cursor-pointer active:scale-95"
@@ -1294,6 +1424,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             <span className="hidden sm:inline">{isZh ? '回學習宇宙' : 'Home'}</span>
           </button>
         </div>
+        {renderWorldTravelModal()}
         {transitionBanner && (
           <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center text-white animate-fadeIn pointer-events-auto">
             <div className="text-lg sm:text-xl font-black font-heading animate-pulse">
@@ -1654,7 +1785,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                 onClick={handleHiddenTeacherTrigger}
                 className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-black font-heading flex items-center gap-1.5 shadow-lg cursor-pointer select-none"
               >
-                <span>{isSydneyLandmark ? '🇦🇺' : isHomeIndoor ? '🏡' : isIndoor ? '🏫' : '🏔️'}</span>
+                <span>{activeWorldManifest.flagEmoji || (isSydneyLandmark ? '🌍' : isHomeIndoor ? '🏡' : isStationIndoor ? '🚌' : isIndoor ? '🏫' : '🏔️')}</span>
                 <span className="hidden xs:inline">
                   {isSydneyLandmark || isIndoor
                     ? (isZh ? activeWorldManifest.titleZh : activeWorldManifest.titleEn)
@@ -1724,14 +1855,14 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                 </button>
               )}
 
-              {!isExecutingClassQuest && !isIndoor && !isSydneyLandmark && (
+              {!isExecutingClassQuest && (!isIndoor || isStationIndoor) && (
                 <button
-                  onClick={handleFlyToSydney}
+                  onClick={() => { soundEngine.click(); setIsTravelModalOpen(true); }}
                   className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white text-xs font-black backdrop-blur-md border border-sky-300/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                  title={isZh ? '從霧臺車站搭機前往雪梨歌劇院（本機 3D 體驗）' : 'Fly to Sydney Opera House (Local 3D)'}
+                  title={isZh ? '從霧臺車站出發探訪異國城市（倫敦／雪梨）' : 'Travel to World Cities (London / Sydney)'}
                 >
                   <Plane className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{isZh ? '飛往雪梨' : 'Sydney'}</span>
+                  <span className="hidden sm:inline">{isZh ? '去旅遊' : 'Travel'}</span>
                 </button>
               )}
 
@@ -1740,7 +1871,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                   <button
                     onClick={handleExitIndoor}
                     className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-white text-xs font-black backdrop-blur-md border border-amber-200/50 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                    title={isZh ? '搭船返回霧臺小鎮' : 'Return to Wutai Town'}
+                    title={isZh ? '返回霧臺小鎮' : 'Return to Wutai Town'}
                   >
                     <DoorOpen className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">{isZh ? '回霧臺' : 'Wutai'}</span>
@@ -1748,7 +1879,7 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
                   <button
                     onClick={() => { soundEngine.click(); setIsSydneyInfoOpen(true); }}
                     className="p-1.5 sm:px-2.5 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-sky-200 text-xs font-black backdrop-blur-md border border-white/20 flex items-center gap-1 shadow cursor-pointer active:scale-95"
-                    title={isZh ? '雪梨景點介紹與模型授權資訊' : 'Sydney Info & Model Attribution'}
+                    title={isZh ? '景點介紹與模型資訊' : 'Landmark Info & Attribution'}
                   >
                     <Info className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">{isZh ? '景點資訊' : 'Info'}</span>
@@ -3269,6 +3400,13 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
             stopSpeech();
             setIsQuestBoardOpen(true);
           }}
+          onOpenWorldTravel={() => {
+            stopSpeech();
+            setActiveDialogueLocation(null);
+            setActiveDialogueIsTeacher(false);
+            setIsSchoolTeacherMode(false);
+            setIsTravelModalOpen(true);
+          }}
           onQuestProgress={handleQuestProgress}
           isVisitingTeacher={activeDialogueIsTeacher}
           visitingTeacher={teacherInfo.teacher}
@@ -3345,8 +3483,10 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
           <div className="text-3xl mb-3 animate-bounce">✈️</div>
           <div className="text-base sm:text-lg font-black font-heading mb-3 text-center">
             {sydneyLoadProgress >= 99
-              ? (isZh ? '正在解碼與組裝 3D 實景（約需 5～10 秒）...' : 'Decoding 3D geometry (a few seconds)...')
-              : (isZh ? '正在載入雪梨歌劇院 3D 實景...' : 'Loading Sydney Opera House 3D...')}
+              ? (isZh ? '正在解碼與組裝 3D 實景（約需 3～5 秒）...' : 'Decoding 3D geometry (a few seconds)...')
+              : (isZh
+                  ? `正在載入${activeWorldManifest.titleZh} 3D 實景...`
+                  : `Loading ${activeWorldManifest.titleEn} 3D...`)}
           </div>
           <div className="w-60 sm:w-72 h-2.5 rounded-full bg-white/15 overflow-hidden border border-white/20">
             <div
@@ -3358,12 +3498,14 @@ export const WutaiTown3DGame = ({ initialSceneId = 'wutai', words = [], onBack, 
         </div>
       )}
 
+      {renderWorldTravelModal()}
+
       {isSydneyInfoOpen && activeWorldManifest.creditInfo && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 shadow-2xl text-slate-800 dark:text-slate-100">
             <div className="flex items-center justify-between gap-2 mb-3">
               <h3 className="text-base sm:text-lg font-black font-heading flex items-center gap-2">
-                <span>🇦🇺</span>
+                <span>{activeWorldManifest.creditInfo.flag || activeWorldManifest.flagEmoji || '🌍'}</span>
                 <span>{isZh ? activeWorldManifest.creditInfo.titleZh : activeWorldManifest.creditInfo.titleEn}</span>
               </h3>
               <button

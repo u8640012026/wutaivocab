@@ -16,7 +16,7 @@ import { QuestBoardModal } from './QuestBoardModal';
 import { soundEngine, stopSpeech } from '../../services/audio';
 import {
   ArrowLeft, Coins, Trophy, Package, ScrollText, Sparkles,
-  Compass, Music, VolumeX, MessageSquare, Sun, Moon, Box
+  Compass, Music, VolumeX, MessageSquare, Sun, Moon, Box, Plane, X
 } from 'lucide-react';
 
 export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
@@ -60,6 +60,7 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
   const [isHomeOpen, setIsHomeOpen] = useState(false);
   const [isBackpackOpen, setIsBackpackOpen] = useState(false);
   const [isQuestBoardOpen, setIsQuestBoardOpen] = useState(false);
+  const [isTravelModalOpen, setIsTravelModalOpen] = useState(false);
   const [hoveredLocation, setHoveredLocation] = useState(null);
   const [isTownBgmActive, setIsTownBgmActive] = useState(true);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -199,18 +200,31 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
             </span>
 
             {onSwitchTo3D && (
-              <button
-                onClick={() => {
-                  stopSpeech();
-                  soundEngine.stopSceneBgm();
-                  onSwitchTo3D();
-                }}
-                className="px-2 py-1 rounded-xl bg-emerald-500/30 hover:bg-emerald-500/50 border border-emerald-300/50 text-emerald-200 text-[11px] font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
-                title="搶先體驗 3D 沉浸版霧臺小鎮"
-              >
-                <Box className="w-3.5 h-3.5" />
-                <span>3D 試玩</span>
-              </button>
+              <>
+                <button
+                  onClick={() => {
+                    stopSpeech();
+                    soundEngine.stopSceneBgm();
+                    onSwitchTo3D();
+                  }}
+                  className="px-2 py-1 rounded-xl bg-emerald-500/30 hover:bg-emerald-500/50 border border-emerald-300/50 text-emerald-200 text-[11px] font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
+                  title={lang === 'zh-TW' ? '搶先體驗 3D 沉浸版霧臺小鎮' : 'Explore 3D Wutai Town'}
+                >
+                  <Box className="w-3.5 h-3.5" />
+                  <span>{lang === 'zh-TW' ? '3D 試玩' : '3D'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.click();
+                    setIsTravelModalOpen(true);
+                  }}
+                  className="px-2 py-1 rounded-xl bg-sky-600/90 hover:bg-sky-500 border border-sky-300/50 text-white text-[11px] font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
+                  title={lang === 'zh-TW' ? '從霧臺車站出發探訪異國城市（倫敦／雪梨）' : 'Travel to World Cities (London / Sydney)'}
+                >
+                  <Plane className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{lang === 'zh-TW' ? '去旅遊' : 'Travel'}</span>
+                </button>
+              </>
             )}
           </div>
 
@@ -544,6 +558,13 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
             stopSpeech();
             setIsQuestBoardOpen(true);
           }}
+          onOpenWorldTravel={onSwitchTo3D ? () => {
+            stopSpeech();
+            setActiveDialogueLocation(null);
+            setActiveDialogueIsTeacher(false);
+            setIsSchoolTeacherMode(false);
+            setIsTravelModalOpen(true);
+          } : null}
           onQuestProgress={handleQuestProgress}
           isVisitingTeacher={activeDialogueIsTeacher}
           visitingTeacher={teacherInfo.teacher}
@@ -559,6 +580,86 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
           }
           onDialogueComplete={handleDialogueComplete}
         />
+      )}
+
+      {/* ── 世界旅遊出發站（2D 霧臺小鎮／車站對話皆可直達 3D 倫敦或雪梨）── */}
+      {isTravelModalOpen && onSwitchTo3D && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setIsTravelModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 p-4 sm:p-5 shadow-2xl text-slate-800 dark:text-slate-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 mb-3.5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-black px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-400/30 mb-1">
+                  <Plane className="w-3 h-3" />
+                  <span>{lang === 'zh-TW' ? '霧臺車站・國際旅遊線' : 'Wutai Station · World Travel'}</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-black font-heading flex items-center gap-2">
+                  <span>🌍</span>
+                  <span>{lang === 'zh-TW' ? '選擇要探訪的異國城市' : 'Choose a World City to Explore'}</span>
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsTravelModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              {[
+                {
+                  id: 'london_westminster',
+                  flag: '🇬🇧',
+                  titleZh: '倫敦西敏街・大笨鐘',
+                  titleEn: 'London · Bridge Street & Big Ben',
+                  subZh: '西敏地鐵站 → 維多利亞商街・雙層紅巴士・黑頭計程車・大笨鐘・西敏橋遠眺倫敦眼',
+                  subEn: 'Westminster Station -> Victorian shops, red bus, Black Cab, Big Ben & London Eye',
+                  cls: 'from-indigo-600 to-sky-600'
+                },
+                {
+                  id: 'sydney_opera',
+                  flag: '🇦🇺',
+                  titleZh: '雪梨歌劇院港灣',
+                  titleEn: 'Sydney Opera House Harbour',
+                  subZh: '沿著雪梨海港砂岩步道近距離欣賞貝殼劇院外殼與港灣海景',
+                  subEn: 'Stroll along the sandstone harbour promenade around the Sydney Opera House',
+                  cls: 'from-teal-600 to-cyan-600'
+                }
+              ].map((dest) => (
+                <button
+                  key={dest.id}
+                  onClick={() => {
+                    soundEngine.click();
+                    stopSpeech();
+                    soundEngine.stopSceneBgm();
+                    setIsTravelModalOpen(false);
+                    onSwitchTo3D(dest.id);
+                  }}
+                  className={`w-full text-left p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r ${dest.cls} text-white shadow-lg border border-white/25 hover:brightness-110 active:scale-[0.99] transition cursor-pointer flex items-center gap-3`}
+                >
+                  <div className="text-3xl sm:text-4xl shrink-0 drop-shadow">{dest.flag}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-black text-sm sm:text-base leading-tight">
+                      {lang === 'zh-TW' ? dest.titleZh : dest.titleEn}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-white/90 leading-snug mt-0.5">
+                      {lang === 'zh-TW' ? dest.subZh : dest.subEn}
+                    </p>
+                  </div>
+                  <div className="shrink-0 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/25 text-xs font-black">
+                    {lang === 'zh-TW' ? '出發 →' : 'Go →'}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ── 金幣商店模態窗 ── */}

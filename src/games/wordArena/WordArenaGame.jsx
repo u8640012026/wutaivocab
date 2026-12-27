@@ -101,7 +101,7 @@ function WordArena1v1Inner({
   onBack,
 }) {
   const { lang, toggleLang, t } = useI18n();
-  const { arenaUnlocked, unlockArenaFighter } = useStudent();
+  const { arenaUnlocked, unlockArenaFighter, activeDailyAdventure, completeDailyAdventureTask } = useStudent();
   const { isDark, toggleTheme } = useTheme();
   const isZh = lang === 'zh-TW';
   const isOnline = Boolean(onlineSession);
@@ -560,6 +560,9 @@ function WordArena1v1Inner({
             spread: 80,
             origin: { y: 0.58 },
           });
+        }
+        if (!isOnline && matchMode === '1p' && activeDailyAdventure?.task?.targetView === 'word-arena') {
+          completeDailyAdventureTask?.(activeDailyAdventure.task.id, { skipDurationCheck: true });
         }
         if (
           !isOnline &&

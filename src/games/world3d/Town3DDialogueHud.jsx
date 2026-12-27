@@ -19,6 +19,7 @@ export const Town3DDialogueHud = ({
   onClose,
   onOpenShop,
   onOpenQuests,
+  onOpenWorldTravel,
   onQuestProgress,
   isVisitingTeacher = false,
   visitingTeacher = null,
@@ -222,6 +223,16 @@ export const Town3DDialogueHud = ({
                   <span>{isZh ? '鬼抓人小舖' : 'Tag Shop'}</span>
                 </button>
               )}
+              {location.id === 'station' && onOpenWorldTravel && (
+                <button
+                  onClick={() => { stopSpeech(); soundEngine.click(); onOpenWorldTravel(); }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-xs shadow cursor-pointer active:scale-95"
+                  title={isZh ? '從霧臺車站搭車探訪異國城市（倫敦／雪梨）' : 'Travel to London or Sydney'}
+                >
+                  <span>✈️</span>
+                  <span>{isZh ? '去旅遊' : 'Travel'}</span>
+                </button>
+              )}
               {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
                 <button
                   onClick={() => { stopSpeech(); soundEngine.click(); onSwitchToSchoolTeacher(); }}
@@ -327,6 +338,25 @@ export const Town3DDialogueHud = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[24vh] overflow-y-auto pr-0.5">
+              {location.id === 'station' && onOpenWorldTravel && (
+                <button
+                  onClick={() => { stopSpeech(); soundEngine.click(); onOpenWorldTravel(); }}
+                  className="text-left p-2.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-300/60 transition-all flex items-center gap-2 cursor-pointer active:scale-98"
+                >
+                  <span className="w-5 h-5 rounded-md bg-sky-500 text-white flex items-center justify-center text-[11px] font-black shrink-0">
+                    ✈️
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs sm:text-sm font-black text-sky-100 leading-snug">
+                      "I want to travel abroad! (London / Sydney)"
+                    </div>
+                    <div className="text-[10px] font-bold text-sky-200/90 mt-0.5">
+                      {isZh ? '搭車出國去旅遊！（🇬🇧 倫敦大笨鐘 ／ 🇦🇺 雪梨歌劇院）' : 'Depart for London or Sydney!'}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+                </button>
+              )}
               {location.id === 'school' && hasMetTeacherToday && !isSchoolTeacherMode && visitingTeacher && onSwitchToSchoolTeacher && (
                 <button
                   onClick={() => { stopSpeech(); soundEngine.click(); onSwitchToSchoolTeacher(); }}

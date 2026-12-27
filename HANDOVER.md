@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-26（《霧臺足球世界盃》Bridge v1.0 整合上線＋射箭與足球納入八冊秘典 10% 點亮）  
+> **最後整理**：2026-12-27（3D 倫敦西敏街＋西敏橋＋倫敦眼南岸雙岸實景上線＋世界旅遊選單／車站對話＋每日任務與八冊秘典全站修復）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -127,6 +127,17 @@
 ---
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-27 3D 倫敦西敏街＋跨西敏橋＋泰晤士河南岸實景上線 ＋「去旅遊」世界旅途入口 ＋ 每日任務／八冊秘典／教師台全站檢修**：
+  1. **3D 倫敦雙岸微縮實景（Blender 5.2 ＋ 0 Banana 額度；[`public/assets/world3d/london-bridge-street-v2.glb`](public/assets/world3d/london-bridge-street-v2.glb) / [`londonBuilders3D.js`](src/games/world3d/londonBuilders3D.js) / [`londonWestminsterWorld.js`](src/games/world3d/worlds/londonWestminsterWorld.js)）**：
+     - 全程以 Blender 5.2 手工建模搭配本機 `1536×1536` 細緻水彩貼圖、9 組切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 90 壓縮、`9.43 MB`、62 draw calls），支援 Three.js ACES Filmic 色調映射、`PMREMGenerator` 金屬／車漆環境反射、最大各向異性過濾（Anisotropy）、`2048×2048` 陰影與「黃金夕陽（日）／皇家藍調（夜）」即時切換。
+     - **完整雙岸真實地理動線**：西敏地下鐵站（返回霧臺傳送門）→ Bridge Street（維多利亞紅磚與喬治亞商街、K6 紅電話亭、11 號雙層紅巴士、倫敦黑計程車、大笨鐘與國會大廈）→ **橫跨全段綠色鑄鐵西敏橋**（橋下可見泰晤士觀光遊船）→ **泰晤士河南岸河濱步道**（32 艙即時緩轉之倫敦眼正下方、英式炸魚薯條小亭、銀禧花園草坪長椅、巴洛克石柱圓頂郡政廳與夜間暖金串燈）；全程防落水碰撞牆保護並支援 1P/3P 切換；同步修正 `World3DCanvas.jsx` 觸控裝置判定（避免 Windows 觸控筆電誤降畫質）。
+  2. **「✈️ 去旅遊 / Travel」世界旅遊選單 ＋ 霧臺車站站長對話接通（`WutaiTown3DGame.jsx` / `Town3DDialogueHud.jsx` / `wutaiStationIndoor.js` / `WutaiTownGame.jsx` / `DialogueEngine.jsx`）**：
+     - 3D 與 2D 霧臺小鎮左上角統一升級為雙語／日夜／手機自適應之 **`✈️ 去旅遊 / Travel`** 入口，可選擇飛往 **🇬🇧 倫敦西敏街・倫敦眼南岸** 或 **🇦🇺 雪梨歌劇院**；3D／2D 霧臺車站「雄鷹站長」對話及 3D 客運站室內觀光專車／旅遊出發機同步接入同一旅遊選單。
+  3. **每日冒險任務、八冊秘典 10% 點亮與教師台全站漏洞修復**：
+     - **每日冒險匹配與快速簡易模式（`dailyAdventureHelper.js` / `HonorSubmissionCard.jsx` / `CastleWarGame` / `ArcheryRankingGame` / `SoccerGame` / `ArcadeHoopsGame` / `WordArenaGame`）**：補入 `adv_game_srpg`（19 款單人遊戲全覆蓋）；新增 `doesDailyTaskMatchMode()` 徹底修復 `castle-war`（`castle-vocab`/`castle-abc`）與 `archery-ranking`（`archery-vocab`/`archery-abc`）解不掉任務之 Bug；`dailyAdventureQuick` 進入城堡戰爭（30s／1 HP 易碎堡／免山障礙）、射箭（10m 3 箭單回快賽）、足球（1P 單波 3 題快攻）、投籃（20s）自動帶入簡易短局並於完賽直接核銷任務（一般自由遊玩規則零異動）。
+     - **八冊秘典 10% 書本點亮（`grimoireHelper.js`）**：補齊遺漏之 5 款單人遊戲（`hoops`、`castle-war`、`word-arena`、`srpg`、`wutai-quest`），共 19 款任選 10 款達 3 星即 100% 點亮單冊秘典。
+     - **教師後台成績查詢（`TeacherHub.jsx`）**：補齊全部新舊遊戲模式至 `GAME_MODES`。
 
 - **2026-12-27 射箭奪冠合照手機／iPad 構圖優化（`public/games/archery-ranking/index.html`）**：
   - 手機直向 `#photoPanel #photoScene` 改採海報比例（`height: min(56dvh, 24.5rem)`）並將男／女生 `#photoArcher` 放大居中貼齊底緣（避免懸空斷腰），`#photoTrophy` 縮至胸下（手機 `34%`／iPad `38%`，`bottom: 0`），臉部與服飾完全清晰；經男生手機、女生手機與 iPad 橫向三組模擬截圖確認。

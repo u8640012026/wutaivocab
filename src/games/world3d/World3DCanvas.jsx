@@ -23,6 +23,7 @@ import { buildStationInterior } from './stationBuilders3D';
 import { buildParkInterior } from './parkBuilders3D';
 import { buildPlazaInterior } from './plazaBuilders3D';
 import { buildSydneyOperaScene } from './sydneyBuilders3D';
+import { buildLondonWestminsterScene } from './londonBuilders3D';
 import { RemotePlayerPool } from './remotePlayers3D';
 import { createOverheadQuestMarker, updateOverheadQuestMarker } from './questMarker3D';
 import { buildTeacherFurnitureMesh } from './teacherFurnitureCatalog';
@@ -36,7 +37,9 @@ import {
 } from './tagVisuals3D';
 
 const IS_TOUCH_DEVICE =
-  typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+    ('ontouchstart' in window && window.innerWidth < 1024));
 
 const toExitSpawn = (b) => ({
   x: b.exitSpawnPoint[0],
@@ -257,7 +260,7 @@ export const World3DCanvas = ({
   useEffect(() => {
     const hasSeasonalWeather = worldManifest.worldId === 'wutai' || Boolean(worldManifest.isOutdoorPark);
     const activeTownSeason = hasSeasonalWeather ? season : 'summer';
-    if (envRefsRef.current) {
+    if (envRefsRef.current && !worldManifest.customThemeLighting) {
       applySeasonTheme(envRefsRef.current, activeTownSeason, isDark);
     }
     if (sceneRef.current && hasSeasonalWeather) {
@@ -269,7 +272,7 @@ export const World3DCanvas = ({
         seasonalParticlesRef.current = createSeasonalParticles3D(sceneRef.current, season, isTouchDevice);
       }
     }
-  }, [isDark, season, worldManifest.worldId, worldManifest.isOutdoorPark, isTouchDevice]);
+  }, [isDark, season, worldManifest.worldId, worldManifest.isOutdoorPark, worldManifest.customThemeLighting, isTouchDevice]);
 
   // Swap local player paper-doll mesh when avatarOutfit changes
   useEffect(() => {
@@ -486,7 +489,7 @@ export const World3DCanvas = ({
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    const camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 180);
+    const camera = new THREE.PerspectiveCamera(56, width / height, 0.1, worldManifest.cameraFar ?? 180);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isTouchDevice,
@@ -574,11 +577,14 @@ export const World3DCanvas = ({
       }
     } else if (worldManifest.sceneType === 'glb_landmark') {
       propsRef.current.onSceneLoadProgress?.(5);
-      sydneyCtx = buildSydneyOperaScene(worldManifest, envRefs, isDarkRef.current, {
+      const glbCallbacks = {
         onProgress: (pct) => propsRef.current.onSceneLoadProgress?.(pct),
         onLoaded: () => propsRef.current.onSceneLoaded?.(),
         onError: () => propsRef.current.onSceneLoaded?.()
-      });
+      };
+      sydneyCtx = worldManifest.landmarkKind === 'london_westminster'
+        ? buildLondonWestminsterScene(worldManifest, envRefs, isDarkRef.current, { ...glbCallbacks, renderer })
+        : buildSydneyOperaScene(worldManifest, envRefs, isDarkRef.current, glbCallbacks);
       scene.add(sydneyCtx.group);
       clickableMeshes = [...sydneyCtx.groundTargets];
       boxColliders.push(...sydneyCtx.boxColliders);
@@ -807,7 +813,9 @@ export const World3DCanvas = ({
 
       const st = playerStateRef.current;
       st.camYaw -= dx * 0.006;
-      const minPitch = propsRef.current.cameraMode === 'first' ? -0.45 : 0.14;
+      const minPitch = propsRef.current.cameraMode === 'first'
+        ? (worldManifest.minFirstPitch ?? -0.45)
+        : (worldManifest.minThirdPitch ?? 0.14);
       const maxPitch = propsRef.current.cameraMode === 'first' ? 0.45 : (worldManifest.sceneType === 'indoor' ? 0.92 : 1.05);
       st.camPitch = THREE.MathUtils.clamp(st.camPitch + dy * 0.005, minPitch, maxPitch);
     };
@@ -1935,9 +1943,9 @@ export const World3DCanvas = ({
               id: 'return_pier',
               actionType: 'exit_landmark',
               nameZh: zhUi ? rp.labelZh : rp.labelEn,
-              avatar: '🚢',
+              avatar: rp.icon || '🚢',
               isNearby: rpDist <= rp.triggerRadius,
-              actionHint: zhUi ? 'E 返航' : 'E Return'
+              actionHint: zhUi ? 'E 返回' : 'E Return'
             });
           }
         } else {

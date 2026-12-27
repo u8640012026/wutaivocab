@@ -61,6 +61,7 @@ export const ArcheryRankingGame = ({
       gradeBand: scope.gradeBand,
       book: honorBook || scope.bookRaw || 'all',
       practiceOnly: Boolean(practiceOnly || !honorBook),
+      dailyQuick: Boolean(settings?.dailyAdventureQuick && mode === '1p'),
       mode,
       roomId,
       multiplayer: multiplayerConfig || null,
