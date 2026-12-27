@@ -333,7 +333,15 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
   const hideOrderWords = difficulty === 'challenge' && !revealChallengeText;
 
   const activePortrait = showManagerIntro ? MART_MANAGER : order.customer;
-  const isTallPortrait = (activePortrait?.framing || 'tall') === 'tall';
+  const framingKey = activePortrait?.framing || 'tall';
+  // Doorway sky opening starts at y=29.9%; counter back lip sits at y=76.7% (23.3% from bottom).
+  // Keep every customer head comfortably below y=36% with lower body tucked behind the counter lip.
+  const portraitBox =
+    framingKey === 'bust'
+      ? { bottom: '18%', height: '41%' } // top=41%, hides bottom 13% behind counter
+      : framingKey === 'mid'
+      ? { bottom: '14%', height: '49%' } // top=37%, hides bottom 19% behind counter
+      : { bottom: '6%', height: '58%' }; // top=36%, hides bottom 30% behind counter (waist cut)
 
   return (
     <div className="relative w-full h-[100dvh] flex flex-col overflow-hidden bg-[#2b2016] dark:bg-slate-950 text-slate-800 dark:text-slate-100 select-none">
@@ -441,10 +449,7 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
             {/* Layer 1: Customer stands right behind the counter back lip (y = 76.7% from top / 23.3% from bottom) */}
             <div
               className="absolute inset-x-0 flex justify-center items-end z-10 pointer-events-none"
-              style={{
-                bottom: isTallPortrait ? '4%' : '16.5%',
-                height: isTallPortrait ? '76%' : '59%',
-              }}
+              style={portraitBox}
             >
               <img
                 key={showManagerIntro ? 'manager-intro' : order.id}
@@ -519,7 +524,7 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
                           {isZh ? order.customer.nameZh : order.customer.nameEn}
                         </span>
                         <p
-                          className={`hidden sm:block text-sm sm:text-base font-black leading-tight text-slate-900 dark:text-white truncate ${
+                          className={`hidden sm:block text-sm font-black leading-snug text-slate-900 dark:text-white ${
                             hideOrderWords ? 'blur-sm select-none' : ''
                           }`}
                         >
