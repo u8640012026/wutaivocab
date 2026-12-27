@@ -27,6 +27,10 @@
 
 剪接參數：去頭尾空白、loudnorm 約 -16 LUFS（決賽電腦約 -18.5）、頭尾淡入淡出 loop 接點。聽音題發音時 BGM ducking 壓低。
 
+## 導覽配音（足球小王子）
+
+- `voice_guide_1.mp3` ～ `voice_guide_7.mp3`：Microsoft Neural 青年男聲（`zh-CN-YunxiNeural`），24kHz 48kbps Mono MP3（共約 297 KB），搭配 BGM ducking 與 Web Speech 男聲優先備援。
+
 ## 音效（WebAudio 自合成，無音檔）
 
 全部在 `index.html` 的 `SFX`／`diceSound` 內以振盪器＋噪聲合成：哨聲、踢球、答對／答錯、破門歡呼（人群聲，無三連音）、撲救、抄截、骰子碰撞滾動（高頻喀噠＋骰身共鳴＋回彈 rattling，碰撞加低頻悶響，音高每次微隨機）。要調音色直接改合成參數，不需外部檔案。

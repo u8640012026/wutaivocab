@@ -1258,7 +1258,7 @@ if($("bookRow")){for(let i=1;i<=8;i++){ const b=document.createElement("button")
 function selectBook(i){ if(i<1||i>8)return;book=i;
   if($("bookRow"))$("bookRow").querySelectorAll(".chip").forEach(b=>b.classList.toggle("sel",+b.dataset.book===i)); }
 $("muteBtn").onclick=()=>{ muted=!muted;$("muteBtn").textContent=muted?"🔇 靜音":"🔊 音效";
-  if(muted&&bgmAudio)bgmAudio.pause(); else unlockAudio(); };
+  if(muted){if(bgmAudio)bgmAudio.pause();stopTutorialVoice();} else unlockAudio(); };
 function goLobby(){ stopLoops();if(Tutorial.active)endTutorial(false,false);phase="lobby";show("lobby");playBGM("lobby");Bridge.send("WUTAI_EXIT_GAME"); }
 $("exitBtn").onclick=goLobby; $("homeBtn").onclick=goLobby;
 $("bracketHome").onclick=goLobby; $("setupHome").onclick=goLobby;
@@ -2605,15 +2605,27 @@ const TUTORIAL_SEEN_KEY="wutai-soccer:tutorial-seen:v1";
 const Tutorial={active:false,auto:false,step:0,practice:false,finished:false,targetEl:null,posTimer:null,priorMode:"1p"};
 function tutorialSeen(){ try{return localStorage.getItem(TUTORIAL_SEEN_KEY)==="1";}catch(e){return false;} }
 function markTutorialSeen(){ try{localStorage.setItem(TUTORIAL_SEEN_KEY,"1");}catch(e){} }
+let guideAudio=null;
+function pickZhMaleVoice(){
+  try{
+    if(!window.speechSynthesis)return null;
+    const vs=speechSynthesis.getVoices()||[];
+    const zh=vs.filter(v=>/zh/i.test(v.lang||""));
+    const maleRe=/yunxi|yunjhe|yunjian|zhiwei|kangkang|danny|male|boy|男|雲哲|云希|云健|志偉/i;
+    const femaleRe=/meijia|hanhan|yating|xiaoxiao|xiaoyi|hsiaochen|hsiaoyu|female|女|美佳|雅婷/i;
+    return zh.find(v=>maleRe.test(v.name||""))||zh.find(v=>!femaleRe.test(v.name||""))||zh[0]||null;
+  }catch(e){return null;}
+}
 function stopTutorialVoice(){
   Tutorial.talking=false;
   clearTimeout(Tutorial.talkTimer);
+  if(guideAudio){try{guideAudio.pause();guideAudio.currentTime=0;}catch(e){}}
   const lay=$("tutorialLayer");if(lay)lay.classList.remove("talking");
   try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
 }
-function speakZhGuide(text){
+function speakZhGuide(text,voiceKey){
   if(!text)return;
-  clearTimeout(Tutorial.talkTimer);
+  stopTutorialVoice();
   const lay=$("tutorialLayer");
   Tutorial.talking=true;
   if(lay)lay.classList.add("talking");
@@ -2622,16 +2634,34 @@ function speakZhGuide(text){
     clearTimeout(Tutorial.talkTimer);
     if(lay)lay.classList.remove("talking");
   };
-  const fallbackMs=clamp(text.length*190,1800,6500);
+  const fallbackMs=clamp(text.length*260,2200,9500);
   Tutorial.talkTimer=setTimeout(endTalk,fallbackMs);
   if(muted)return;
-  try{
-    if(!window.speechSynthesis)return;
-    const u=new SpeechSynthesisUtterance(text);
-    u.lang="zh-TW";u.rate=1.02;
-    u.onend=endTalk;u.onerror=endTalk;
-    speechSynthesis.cancel();speechSynthesis.speak(u);
-  }catch(e){}
+  const fallbackTTS=()=>{
+    try{
+      if(!window.speechSynthesis)return;
+      const u=new SpeechSynthesisUtterance(text);
+      const mv=pickZhMaleVoice();
+      if(mv){u.voice=mv;u.lang=mv.lang||"zh-TW";}else{u.lang="zh-TW";}
+      u.rate=1.04;u.pitch=0.95;
+      u.onend=endTalk;u.onerror=endTalk;
+      speechSynthesis.cancel();speechSynthesis.speak(u);
+    }catch(e){}
+  };
+  if(voiceKey){
+    try{
+      if(!guideAudio){guideAudio=new Audio();guideAudio.preload="auto";}
+      guideAudio.src="assets/voice_guide_"+voiceKey+".mp3";
+      guideAudio.volume=0.95;
+      guideAudio.onended=endTalk;
+      guideAudio.onerror=fallbackTTS;
+      duckBGM(6000);
+      const p=guideAudio.play();
+      if(p&&typeof p.catch==="function")p.catch(()=>fallbackTTS());
+      return;
+    }catch(e){}
+  }
+  fallbackTTS();
 }
 function tutorialRenderDots(step){
   const box=$("tutorialDots");if(!box)return;
@@ -2721,17 +2751,17 @@ function setTutorialStep(step,speak){
     const msg="嗨！我是足球小王子，帶你認識霧臺足球世界盃！";
     tutorialSetCard("歡迎上場！",msg,Tutorial.auto?"開始導覽":"下一步",true,"pos-bottom-left");
     tutorialSetTarget(document.querySelector("#lobby h1"),true);
-    if(speak)speakZhGuide(msg);
+    if(speak)speakZhGuide(msg,1);
   }else if(step===2){
     const msg="1P 進攻最多 9 題練手感；世界盃打八強到決賽，還會擲骰抽道具，兩邊分開上榜！";
     tutorialSetCard("選擇模式",msg,"下一步",true,"pos-bottom-left");
     tutorialSetTarget(document.querySelector("#lobby .modes"),true);
-    if(speak!==false)speakZhGuide(msg);
+    if(speak!==false)speakZhGuide(msg,2);
   }else if(step===3){
     const msg="年級與冊次已經從整備室帶入囉！按下開始練習，我帶你踢完第一球。";
     tutorialSetCard("題目範圍",msg,"開始練習",true,"pos-bottom-left");
     tutorialSetTarget($("scopePill"),true);
-    if(speak!==false)speakZhGuide(msg);
+    if(speak!==false)speakZhGuide(msg,3);
   }
 }
 function tutorialOnQuestion(){
@@ -2739,21 +2769,21 @@ function tutorialOnQuestion(){
   const msg="看題目選出正確答案！教學時沒有倒數壓力，答對就能選擇射門或推進。";
   tutorialSetCard("先答一題！",msg,"",false,"pos-top");
   tutorialSetTarget($("qcard"),false);
-  speakZhGuide(msg);
+  speakZhGuide(msg,4);
 }
 function tutorialOnChoice(){
   Tutorial.step=5;
   const msg="答對了！左邊 SHOT 馬上拚射門，右邊 ADVANCE 繼續推進（球門變大、分數更高）。";
   tutorialSetCard("射門或推進",msg,"",false,"pos-top-right");
   tutorialSetTarget($("frost"),false);
-  speakZhGuide(msg);
+  speakZhGuide(msg,5);
 }
 function tutorialOnShot(){
   Tutorial.step=6;
   const msg="直接點擊球門裡想踢的位置射門！踢完這球就正式開賽囉。";
   tutorialSetCard("瞄準射門！",msg,"",false,"pos-top-right");
   tutorialSetTarget($("shotGoal"),false);
-  speakZhGuide(msg);
+  speakZhGuide(msg,6);
 }
 function tutorialOnShotDone(){
   stopLoops();
@@ -2762,7 +2792,7 @@ function tutorialOnShotDone(){
   const msg="太棒了！你已經學會基本玩法囉，準備好就開始正式比賽吧！";
   tutorialSetCard("教學完成！",msg,"開始比賽",true,"pos-bottom-left");
   tutorialSetTarget(null,false);
-  speakZhGuide(msg);
+  speakZhGuide(msg,7);
 }
 $("tutorialNextBtn").onclick=()=>{
   if(!Tutorial.active)return;

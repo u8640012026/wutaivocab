@@ -142,6 +142,9 @@
      - **八冊秘典 10% 書本點亮（`grimoireHelper.js`）**：補齊遺漏之 5 款單人遊戲（`hoops`、`castle-war`、`word-arena`、`srpg`、`wutai-quest`），共 19 款任選 10 款達 3 星即 100% 點亮單冊秘典。
      - **教師後台成績查詢（`TeacherHub.jsx`）**：補齊全部新舊遊戲模式至 `GAME_MODES`。
 
+- **2026-12-27 「足球小王子」青年男聲配音上線（`public/games/soccer/assets/voice_guide_1..7.mp3`）**：
+  - 使用 Microsoft Neural 青年男聲 `zh-CN-YunxiNeural` 預錄 7 句導覽語音（24kHz 48kbps Mono MP3，合計 ~297 KB），確保跨 iPad Safari／Android／桌機音色一致，並搭配 BGM ducking、`±15°` 講話擺動精準對時與男聲優先 Web Speech 備援（`pickZhMaleVoice()`）。
+
 - **2026-12-27 射箭奪冠合照手機／iPad 構圖優化（`public/games/archery-ranking/index.html`）**：
   - 手機直向 `#photoPanel #photoScene` 改採海報比例（`height: min(56dvh, 24.5rem)`）並將男／女生 `#photoArcher` 放大居中貼齊底緣（避免懸空斷腰），`#photoTrophy` 縮至胸下（手機 `34%`／iPad `38%`，`bottom: 0`），臉部與服飾完全清晰；經男生手機、女生手機與 iPad 橫向三組模擬截圖確認。
 
