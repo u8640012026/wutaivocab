@@ -85,8 +85,9 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
   }, []);
 
   useEffect(() => {
-    if (onHideHeader) onHideHeader(false);
+    if (onHideHeader) onHideHeader(true);
     return () => {
+      if (onHideHeader) onHideHeader(false);
       timersRef.current.forEach((id) => window.clearTimeout(id));
       timersRef.current = [];
     };
@@ -331,44 +332,49 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
   const showHintZh = difficulty === 'easy';
   const hideOrderWords = difficulty === 'challenge' && !revealChallengeText;
 
+  const activePortrait = showManagerIntro ? MART_MANAGER : order.customer;
+  const isTallPortrait = (activePortrait?.framing || 'tall') === 'tall';
+
   return (
-    <div className="relative w-full min-h-[calc(100vh-64px)] md:h-[calc(100vh-64px)] flex flex-col overflow-hidden bg-amber-50/70 dark:bg-slate-950 text-slate-800 dark:text-slate-100 select-none">
-      {/* Top Unified Brand Bar */}
-      <div className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-5 py-2 bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-b border-amber-200/80 dark:border-slate-700/80 backdrop-blur-sm">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="relative w-full h-[100dvh] flex flex-col overflow-hidden bg-[#2b2016] dark:bg-slate-950 text-slate-800 dark:text-slate-100 select-none">
+      {/* Slim Top Bar: floating glass over ceiling on counter scene, compact docked bar on shelves */}
+      <div
+        className={`z-40 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 ${
+          scene === 'counter'
+            ? 'absolute top-2 inset-x-0 pointer-events-none'
+            : 'relative bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-b border-amber-200/80 dark:border-slate-700/80 backdrop-blur-sm shrink-0'
+        }`}
+      >
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0 px-2 py-1 rounded-2xl bg-[#FAF5EA]/90 dark:bg-slate-900/90 border border-amber-200/90 dark:border-slate-700/80 backdrop-blur-md shadow-md">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer shrink-0"
+            aria-label={isZh ? '返回' : 'Back'}
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{isZh ? '返回' : 'Back'}</span>
           </button>
 
-          <div className="flex items-center gap-1.5 min-w-0">
-            <WutaiLilyBadge className="w-7 h-7 shrink-0" />
-            <div className="leading-tight truncate">
-              <div className="text-sm sm:text-base font-black tracking-tight text-[#1F5E43] dark:text-emerald-300 truncate">
-                Wutai Mart
-              </div>
-              <div className="hidden sm:block text-[10px] font-bold text-amber-800/80 dark:text-amber-300/80">
-                {isZh ? '霧臺點單配貨小舖・2.5D 雛形' : 'Order & Pick Shop · 2.5D Prototype'}
-              </div>
-            </div>
+          <div className="flex items-center gap-1.5 min-w-0 sm:pr-1">
+            <WutaiLilyBadge className="w-6 h-6 shrink-0" />
+            <span className="hidden min-[430px]:inline text-xs sm:text-sm font-black tracking-tight text-[#1F5E43] dark:text-emerald-300 whitespace-nowrap">
+              Wutai Mart
+            </span>
           </div>
         </div>
 
-        {/* Difficulty pills */}
-        <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
+        {/* Single-row Difficulty pills (works on mobile too without a 2nd strip!) */}
+        <div className="pointer-events-auto flex items-center gap-0.5 p-0.5 sm:p-1 rounded-2xl bg-[#FAF5EA]/90 dark:bg-slate-900/90 border border-amber-200/90 dark:border-slate-700/80 backdrop-blur-md shadow-md">
           {DIFFICULTIES.map((d) => (
             <button
               key={d.id}
               type="button"
               onClick={() => handleDifficultyChange(d.id)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap ${
                 difficulty === d.id
                   ? 'bg-[#1F5E43] text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700'
               }`}
             >
               {isZh ? d.labelZh : d.labelEn}
@@ -377,89 +383,77 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
         </div>
 
         {/* Session stats */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300/70 dark:border-emerald-800 text-xs font-black text-emerald-900 dark:text-emerald-200">
-            <Store className="w-3.5 h-3.5" />
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-1 rounded-2xl bg-[#FAF5EA]/90 dark:bg-slate-900/90 border border-amber-200/90 dark:border-slate-700/80 backdrop-blur-md shadow-md shrink-0">
+          <div className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/70 text-[11px] sm:text-xs font-black text-emerald-900 dark:text-emerald-200">
+            <Store className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             <span>{servedCount}</span>
           </div>
-          <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/90 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-800 text-xs font-black text-amber-900 dark:text-amber-200">
+          <div className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-xl bg-amber-100/90 dark:bg-amber-950/70 text-[11px] sm:text-xs font-black text-amber-900 dark:text-amber-200">
             <span>🪙</span>
             <span>{sessionCoins}</span>
           </div>
         </div>
       </div>
 
-      {/* Mobile Difficulty Strip */}
-      <div className="sm:hidden relative z-30 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF5EA]/90 dark:bg-slate-900/90 border-b border-amber-200/60 dark:border-slate-800">
-        {DIFFICULTIES.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            onClick={() => handleDifficultyChange(d.id)}
-            className={`flex-1 py-1 rounded-lg text-xs font-black transition cursor-pointer ${
-              difficulty === d.id
-                ? 'bg-[#1F5E43] text-white shadow-sm'
-                : 'bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-            }`}
-          >
-            {isZh ? d.labelZh : d.labelEn}
-          </button>
-        ))}
-      </div>
-
       {/* ════════════════════════════════════════════════════════════════
-          SCENE 1: First-Person Clerk Counter (前台點單櫃檯)
+          SCENE 1: Full-Bleed First-Person Clerk Counter (前台點單櫃檯)
           ════════════════════════════════════════════════════════════════ */}
       {scene === 'counter' && (
-        <div className="relative flex-1 w-full min-h-[460px] overflow-hidden">
-          {/* Layer 0: Counter POV background (CSS twilight filter in Dark Mode, 0 extra quota) */}
-          <img
-            src="/assets/wutai-mart/counter_day.jpg"
-            alt="Wutai Mart counter"
-            className={`absolute inset-0 w-full h-full object-cover object-bottom transition-all duration-500 ${
-              isDark ? 'brightness-[0.58] contrast-[1.08] saturate-[0.88]' : ''
-            }`}
-            draggable={false}
-          />
-
-          {/* Subtle ambient night glow overlay */}
-          {isDark && (
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 24%, rgba(242, 182, 50, 0.22) 0%, rgba(15, 23, 42, 0.42) 60%, rgba(15, 23, 42, 0.68) 100%)',
-              }}
+        <div className="wm-counter-scene relative flex-1 w-full h-full overflow-hidden">
+          {/* Locked 16:9 cover stage: Layer 0 (bg) + sign + Layer 1 (customer) + Layer 2 (counter mask) stay 100% pixel-aligned */}
+          <div className="wm-cover-stage">
+            {/* Layer 0: Counter POV background (CSS twilight filter in Dark Mode, 0 extra quota) */}
+            <img
+              src="/assets/wutai-mart/counter_day.jpg"
+              alt="Wutai Mart counter"
+              className={`absolute inset-0 w-full h-full block transition-all duration-500 ${
+                isDark ? 'brightness-[0.58] contrast-[1.08] saturate-[0.88]' : ''
+              }`}
+              draggable={false}
             />
-          )}
 
-          {/* Dynamic i18n sign plaque overlaid on the blank wooden board */}
-          <div className="absolute top-[2.5%] sm:top-[3.5%] left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-            <div className="inline-flex items-center gap-1.5 px-3 sm:px-5 py-1 rounded-lg bg-[#d9ba8c]/90 dark:bg-[#5c4328]/90 border border-[#7c5330]/60 shadow-sm">
-              <WutaiLilyBadge className="w-4 h-4 sm:w-5 sm:h-5" />
-              <span className="text-xs sm:text-sm md:text-base font-black tracking-wide text-[#422713] dark:text-amber-100 whitespace-nowrap">
-                {isZh ? '霧臺商號 Wutai Mart' : 'Wutai Mart'}
-              </span>
-            </div>
-          </div>
-
-          {/* Layer 1: Half-body customer standing directly BEHIND the foreground counter lip */}
-          <div className="absolute inset-x-0 bottom-[16%] sm:bottom-[14%] flex justify-center items-end z-10 pointer-events-none overflow-hidden">
-            {showManagerIntro ? (
-              <img
-                key="manager-intro"
-                src={MART_MANAGER.src}
-                alt={isZh ? MART_MANAGER.nameZh : MART_MANAGER.nameEn}
-                className="h-[46vh] sm:h-[56vh] md:h-[62vh] max-h-[540px] object-contain object-bottom drop-shadow-[0_12px_24px_rgba(0,0,0,0.28)] wm-customer-idle"
-                draggable={false}
+            {/* Subtle ambient night glow overlay */}
+            {isDark && (
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 24%, rgba(242, 182, 50, 0.22) 0%, rgba(15, 23, 42, 0.42) 60%, rgba(15, 23, 42, 0.68) 100%)',
+                }}
               />
-            ) : (
+            )}
+
+            {/* Dynamic i18n sign text printed directly onto the blank wooden plaque (x=42.1..57.8%, y=5.6..14.3%) */}
+            <div className="absolute left-[42.1%] top-[5.6%] w-[15.7%] h-[8.7%] flex items-center justify-center gap-1 z-10 pointer-events-none">
+              <WutaiLilyBadge className="hidden sm:block w-[16%] max-w-[26px] aspect-square shrink-0" />
+              <div className="flex flex-col items-center leading-none text-[#422713] dark:text-amber-100 drop-shadow-[0_1px_0_rgba(255,245,220,0.45)]">
+                <span className="text-[clamp(10px,1.25cqw,18px)] font-black tracking-wide whitespace-nowrap">
+                  {isZh ? '霧臺商號' : 'Wutai Mart'}
+                </span>
+                {isZh && (
+                  <span className="hidden sm:block text-[clamp(7px,0.72cqw,11px)] font-extrabold tracking-widest opacity-85 whitespace-nowrap">
+                    WUTAI MART
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Layer 1: Customer stands right behind the counter back lip (y = 76.7% from top / 23.3% from bottom) */}
+            <div
+              className="absolute inset-x-0 flex justify-center items-end z-10 pointer-events-none"
+              style={{
+                bottom: isTallPortrait ? '4%' : '16.5%',
+                height: isTallPortrait ? '76%' : '59%',
+              }}
+            >
               <img
-                key={order.id}
-                src={order.customer.src}
-                alt={isZh ? order.customer.nameZh : order.customer.nameEn}
-                className={`h-[46vh] sm:h-[56vh] md:h-[62vh] max-h-[540px] object-contain object-bottom drop-shadow-[0_12px_24px_rgba(0,0,0,0.28)] ${
-                  customerPhase === 'enter'
+                key={showManagerIntro ? 'manager-intro' : order.id}
+                src={activePortrait.src}
+                alt={isZh ? activePortrait.nameZh : activePortrait.nameEn}
+                className={`h-full w-auto max-w-[88vw] object-contain object-bottom drop-shadow-[0_10px_22px_rgba(0,0,0,0.26)] ${
+                  showManagerIntro
+                    ? 'wm-customer-idle'
+                    : customerPhase === 'enter'
                     ? 'wm-customer-enter'
                     : customerPhase === 'exit'
                     ? 'wm-customer-exit'
@@ -467,162 +461,166 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
                 }`}
                 draggable={false}
               />
-            )}
+            </div>
+
+            {/* Layer 2: Solid foreground wooden counter slice (exact lip y = 580/756 = 76.7%) masks customer lower body cleanly */}
+            <img
+              src="/assets/wutai-mart/counter_day.jpg"
+              alt=""
+              aria-hidden="true"
+              className={`absolute inset-0 w-full h-full block z-20 pointer-events-none transition-all duration-500 ${
+                isDark ? 'brightness-[0.62] contrast-[1.06] saturate-[0.9]' : ''
+              }`}
+              style={{ clipPath: 'inset(76.7% 0 0 0)' }}
+              draggable={false}
+            />
           </div>
 
-          {/* Layer 2: Foreground counter slice masks customer lower body cleanly (zero floating legs!) */}
-          <img
-            src="/assets/wutai-mart/counter_day.jpg"
-            alt=""
-            aria-hidden="true"
-            className={`absolute inset-0 w-full h-full object-cover object-bottom z-20 pointer-events-none transition-all duration-500 ${
-              isDark ? 'brightness-[0.62] contrast-[1.06] saturate-[0.9]' : ''
-            }`}
-            style={{ clipPath: 'inset(74% 0 0 0)' }}
-            draggable={false}
-          />
-
-          {/* Manager Welcome Overlay */}
+          {/* Manager Welcome Card — compact, resting right on the wooden counter */}
           {showManagerIntro && (
-            <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-30 flex justify-center px-3">
-              <div className="w-full max-w-lg rounded-3xl bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-2 border-[#1F5E43]/40 dark:border-emerald-700/70 shadow-2xl p-4 sm:p-5 backdrop-blur-md">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#1F5E43] text-white">
-                    {isZh ? MART_MANAGER.nameZh : MART_MANAGER.nameEn}
-                  </span>
-                  <span className="text-[11px] font-bold text-amber-800/80 dark:text-amber-300/80">
-                    {isZh ? '歡迎來到 Wutai Mart！' : 'Welcome to Wutai Mart!'}
-                  </span>
+            <div className="absolute inset-x-0 bottom-2.5 sm:bottom-4 z-30 flex justify-center px-3">
+              <div className="w-full max-w-2xl rounded-2xl sm:rounded-3xl bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-2 border-[#1F5E43]/40 dark:border-emerald-700/70 shadow-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-[#1F5E43] text-white shrink-0">
+                      {isZh ? MART_MANAGER.nameZh : MART_MANAGER.nameEn}
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-800/85 dark:text-amber-300/85 truncate">
+                      {isZh ? '歡迎來到 Wutai Mart（原型測試・不更動雲端金幣）' : 'Welcome to Wutai Mart (Prototype · local coins)'}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-snug">
+                    {isZh
+                      ? '聽「叮咚」門鈴後，客人從左邊來到櫃檯點單！轉身去 7 面 2.5D 貨架拿齊商品與數量，再回來交付就過關囉。'
+                      : 'Listen for the chime! Customers slide in to order. Pick the exact items from 7 back-room shelves, then hand them over!'}
+                  </p>
                 </div>
-                <p className="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-100 leading-relaxed mb-4">
-                  {isZh
-                    ? '聽「叮咚」門鈴後，客人會從左邊走到櫃檯點單！你只要轉身去後場 7 面 2.5D 貨架拿齊商品與數量，再回來交付就過關囉。'
-                    : 'Listen for the chime! Customers slide in from the left to order. Turn to the 7 back-room shelves, pick the exact items and counts, then hand them over!'}
-                </p>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    {isZh ? '原型測試中・不更動雲端金幣' : 'Prototype mode · local coins only'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleStartShift}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#1F5E43] to-emerald-600 hover:from-[#184b35] hover:to-emerald-700 text-white text-sm sm:text-base font-black shadow-lg active:scale-95 transition cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>{isZh ? '開店接單！' : 'Open Shop!'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleStartShift}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#1F5E43] to-emerald-600 hover:from-[#184b35] hover:to-emerald-700 text-white text-sm sm:text-base font-black shadow-lg active:scale-95 transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>{isZh ? '開店接單！' : 'Open Shop!'}</span>
+                </button>
               </div>
             </div>
           )}
 
-          {/* Active Customer Speech Bubble + Counter Controls */}
+          {/* Active Customer Speech Bubble — sleek counter-resting bar */}
           {!showManagerIntro && !feedback && (
-            <div className="absolute inset-x-0 bottom-3 sm:bottom-5 z-30 flex flex-col items-center px-3 gap-2.5">
-              {/* Order Speech Card */}
-              <div className="w-full max-w-2xl rounded-3xl bg-[#FAF5EA]/96 dark:bg-slate-900/95 border-2 border-amber-300/80 dark:border-amber-600/60 shadow-2xl p-3.5 sm:p-4 backdrop-blur-md">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#C84B31] text-white shrink-0">
-                      {isZh ? order.customer.nameZh : order.customer.nameEn}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
-                      {isZh ? '顧客點單中' : 'Ordering now'}
-                    </span>
+            <div className="absolute inset-x-0 bottom-2 sm:bottom-3.5 z-30 flex justify-center px-2.5 sm:px-4">
+              <div className="w-full max-w-4xl rounded-2xl sm:rounded-3xl bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-2 border-amber-300/90 dark:border-amber-600/60 shadow-2xl px-3.5 py-2.5 sm:px-5 sm:py-3 backdrop-blur-md">
+                <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-[#C84B31] text-white shrink-0">
+                          {isZh ? order.customer.nameZh : order.customer.nameEn}
+                        </span>
+                        <p
+                          className={`hidden sm:block text-sm sm:text-base font-black leading-tight text-slate-900 dark:text-white truncate ${
+                            hideOrderWords ? 'blur-sm select-none' : ''
+                          }`}
+                        >
+                          “{order.speech}”
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {difficulty === 'challenge' && (
+                          <button
+                            type="button"
+                            onClick={() => setRevealChallengeText((v) => !v)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                            title={isZh ? '提示' : 'Hint'}
+                          >
+                            {revealChallengeText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => speakOrder(order, false)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-[#1F5E43] text-white text-[11px] font-bold hover:bg-[#174833] transition cursor-pointer"
+                          title={isZh ? '重聽訂單' : 'Replay order'}
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{isZh ? '重聽' : 'Listen'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => speakOrder(order, true)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500 text-white text-[11px] font-bold hover:bg-amber-600 transition cursor-pointer"
+                          title={isZh ? '慢速播放' : 'Slow speech'}
+                        >
+                          <Turtle className="w-3.5 h-3.5" />
+                          <span>0.78×</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Mobile full-width wrapping order sentence */}
+                    <p
+                      className={`sm:hidden text-[13px] font-black leading-snug text-slate-900 dark:text-white mb-1.5 ${
+                        hideOrderWords ? 'blur-sm select-none' : ''
+                      }`}
+                    >
+                      “{order.speech}”
+                    </p>
+
+                    {/* Structured item chips */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {order.items.map(({ item, qty }) => (
+                        <div
+                          key={item.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black shadow-xs"
+                        >
+                          {showHintEmoji && <span className="text-sm">{item.emoji}</span>}
+                          <span className="text-[#C84B31] dark:text-amber-400">×{qty}</span>
+                          <span className={hideOrderWords ? 'blur-sm' : ''}>
+                            {formatItemQtyEn(item, qty).replace(/^[a-z]+\s/, '')}
+                          </span>
+                          {showHintZh && (
+                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                              {item.zh}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {difficulty === 'challenge' && (
+
+                  {/* Action buttons */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleGoToShelves}
+                      className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-2xl bg-gradient-to-r from-[#1F5E43] to-emerald-600 hover:from-[#184b35] hover:to-emerald-700 text-white text-xs sm:text-sm font-black shadow-md active:scale-95 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <Store className="w-4 h-4" />
+                      <span>
+                        {totalBasketCount > 0
+                          ? isZh
+                            ? '繼續去拿'
+                            : 'Shelves'
+                          : isZh
+                          ? '接單去拿！'
+                          : 'Accept & Pick'}
+                      </span>
+                    </button>
+
+                    {totalBasketCount > 0 && (
                       <button
                         type="button"
-                        onClick={() => setRevealChallengeText((v) => !v)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        onClick={handleHandOver}
+                        className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs sm:text-sm font-black shadow-md active:scale-95 transition cursor-pointer whitespace-nowrap"
                       >
-                        {revealChallengeText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        <span className="hidden sm:inline">{isZh ? '提示' : 'Hint'}</span>
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>
+                          {isZh ? `交付結帳（${totalBasketCount} 件）` : `Hand Over (${totalBasketCount})`}
+                        </span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => speakOrder(order, false)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#1F5E43] text-white text-xs font-bold hover:bg-[#174833] transition cursor-pointer"
-                      title={isZh ? '重聽訂單' : 'Replay order'}
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{isZh ? '重聽' : 'Listen'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => speakOrder(order, true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition cursor-pointer"
-                      title={isZh ? '慢速播放' : 'Slow speech'}
-                    >
-                      <Turtle className="w-3.5 h-3.5" />
-                      <span>0.78×</span>
-                    </button>
                   </div>
-                </div>
-
-                {/* Sentence text */}
-                <p
-                  className={`text-base sm:text-lg font-black leading-snug text-slate-900 dark:text-white mb-2.5 ${
-                    hideOrderWords ? 'blur-sm select-none' : ''
-                  }`}
-                >
-                  “{order.speech}”
-                </p>
-
-                {/* Structured item chips */}
-                <div className="flex flex-wrap gap-1.5 sm:gap-2 mb-3">
-                  {order.items.map(({ item, qty }) => (
-                    <div
-                      key={item.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-black shadow-xs"
-                    >
-                      {showHintEmoji && <span className="text-base">{item.emoji}</span>}
-                      <span className="text-[#C84B31] dark:text-amber-400">×{qty}</span>
-                      <span className={hideOrderWords ? 'blur-sm' : ''}>
-                        {formatItemQtyEn(item, qty).replace(/^[a-z]+\s/, '')}
-                      </span>
-                      {showHintZh && (
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                          {item.zh}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={handleGoToShelves}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#1F5E43] to-emerald-600 hover:from-[#184b35] hover:to-emerald-700 text-white text-sm sm:text-base font-black shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    <Store className="w-4 h-4" />
-                    <span>
-                      {totalBasketCount > 0
-                        ? isZh
-                          ? '繼續去貨架拿'
-                          : 'Back to Shelves'
-                        : isZh
-                        ? '接單！去貨架找'
-                        : 'Accept & Pick'}
-                    </span>
-                  </button>
-
-                  {totalBasketCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleHandOver}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm sm:text-base font-black shadow-md active:scale-95 transition cursor-pointer"
-                    >
-                      <ShoppingBag className="w-4 h-4" />
-                      <span>
-                        {isZh ? `交付結帳（${totalBasketCount} 件）` : `Hand Over (${totalBasketCount})`}
-                      </span>
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
@@ -926,7 +924,7 @@ export default function WutaiMartGame({ onBack, onHideHeader }) {
           </div>
 
           {/* Bottom Wutai Mart Canvas Tote Bag Bar */}
-          <div className="relative z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 bg-[#FAF5EA]/98 dark:bg-slate-900/98 border-t-2 border-[#b08d67]/50 dark:border-slate-700 shrink-0">
+          <div className="relative z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 bg-[#FAF5EA]/95 dark:bg-slate-900/95 border-t-2 border-[#b08d67]/50 dark:border-slate-700 shrink-0">
             {/* Tote Bag target icon */}
             <div ref={bagRef} className={`relative flex items-center gap-2 shrink-0 ${bagBouncing ? 'wm-bag-bounce' : ''}`}>
               <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#efe2c6] dark:bg-slate-800 border-2 border-[#1F5E43] dark:border-emerald-500 flex flex-col items-center justify-center shadow-md">

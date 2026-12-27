@@ -153,35 +153,36 @@ export const MART_MANAGER = {
   nameZh: '黑熊店長',
   nameEn: 'Bear Manager',
   src: '/assets/town/npc_supermarket.webp',
+  framing: 'tall',
 };
 
 export const MART_CUSTOMERS = [
-  // 霧臺小鎮 NPC 與師長（9 位）
-  { id: 'principal', nameZh: '雲豹校長', nameEn: 'Principal Leopard', src: '/assets/town/npc_principal.webp', greeting: 'Good morning!' },
-  { id: 'ibu', nameZh: 'Ibu 老師', nameEn: 'Teacher Ibu', src: '/assets/town/teacher_ibu.webp', greeting: 'Hello!' },
-  { id: 'mario', nameZh: 'Mario 老師', nameEn: 'Teacher Mario', src: '/assets/town/teacher_mario.webp', greeting: 'Hi there!' },
-  { id: 'bookstore', nameZh: '雲豹書局老闆', nameEn: 'Leopard Bookseller', src: '/assets/town/npc_bookstore.webp', greeting: 'Excuse me!' },
-  { id: 'cinema', nameZh: '山豬驗票員', nameEn: 'Boar Conductor', src: '/assets/town/npc_cinema.webp', greeting: 'Hi!' },
-  { id: 'clinic', nameZh: '貓頭鷹醫師', nameEn: 'Dr. Owl', src: '/assets/town/npc_clinic.webp', greeting: 'Hello there!' },
-  { id: 'park', nameZh: '松鼠長老', nameEn: 'Squirrel Elder', src: '/assets/town/npc_park.webp', greeting: 'Good afternoon!' },
-  { id: 'plaza', nameZh: '百合織布姊姊', nameEn: 'Lily Weaver', src: '/assets/town/npc_plaza.webp', greeting: 'Hello, friend!' },
-  { id: 'station', nameZh: '老鷹站長', nameEn: 'Eagle Stationmaster', src: '/assets/town/npc_station.webp', greeting: 'Hi, quick order!' },
+  // 霧臺小鎮 NPC 與師長（9 位，膝上/大腿以上立繪，拉低讓櫃檯切在腰際）
+  { id: 'principal', nameZh: '雲豹校長', nameEn: 'Principal Leopard', src: '/assets/town/npc_principal.webp', greeting: 'Good morning!', framing: 'tall' },
+  { id: 'ibu', nameZh: 'Ibu 老師', nameEn: 'Teacher Ibu', src: '/assets/town/teacher_ibu.webp', greeting: 'Hello!', framing: 'tall' },
+  { id: 'mario', nameZh: 'Mario 老師', nameEn: 'Teacher Mario', src: '/assets/town/teacher_mario.webp', greeting: 'Hi there!', framing: 'tall' },
+  { id: 'bookstore', nameZh: '雲豹書局老闆', nameEn: 'Leopard Bookseller', src: '/assets/town/npc_bookstore.webp', greeting: 'Excuse me!', framing: 'tall' },
+  { id: 'cinema', nameZh: '山豬驗票員', nameEn: 'Boar Conductor', src: '/assets/town/npc_cinema.webp', greeting: 'Hi!', framing: 'tall' },
+  { id: 'clinic', nameZh: '貓頭鷹醫師', nameEn: 'Dr. Owl', src: '/assets/town/npc_clinic.webp', greeting: 'Hello there!', framing: 'tall' },
+  { id: 'park', nameZh: '松鼠長老', nameEn: 'Squirrel Elder', src: '/assets/town/npc_park.webp', greeting: 'Good afternoon!', framing: 'tall' },
+  { id: 'plaza', nameZh: '百合織布姊姊', nameEn: 'Lily Weaver', src: '/assets/town/npc_plaza.webp', greeting: 'Hello, friend!', framing: 'tall' },
+  { id: 'station', nameZh: '老鷹站長', nameEn: 'Eagle Stationmaster', src: '/assets/town/npc_station.webp', greeting: 'Hi, quick order!', framing: 'tall' },
 
   // 雙語聽說探險館夥伴（2 位）
-  { id: 'owl-sensei', nameZh: '貓頭鷹學長', nameEn: 'Owl Sensei', src: '/assets/langlab/mentor_owl_standee.webp', greeting: 'Hello, young clerk!' },
-  { id: 'student-bear', nameZh: '小黑熊同學', nameEn: 'Bear Student', src: '/assets/langlab/student_bear_standee.webp', greeting: 'Yay, shopping time!' },
+  { id: 'owl-sensei', nameZh: '貓頭鷹學長', nameEn: 'Owl Sensei', src: '/assets/langlab/mentor_owl_standee.webp', greeting: 'Hello, young clerk!', framing: 'tall' },
+  { id: 'student-bear', nameZh: '小黑熊同學', nameEn: 'Bear Student', src: '/assets/langlab/student_bear_standee.webp', greeting: 'Yay, shopping time!', framing: 'tall' },
 
-  // 霧臺部落動物夥伴與少年（10 位，源自射箭場透明半身素材）
-  { id: 'mate-bear', nameZh: '台灣黑熊', nameEn: 'Black Bear', src: '/games/archery-ranking/assets/mate-bear.webp', greeting: 'Hey friend!' },
-  { id: 'mate-boar', nameZh: '部落山豬', nameEn: 'Wild Boar', src: '/games/archery-ranking/assets/mate-boar.webp', greeting: 'Hello! I am hungry!' },
-  { id: 'mate-deer', nameZh: '台灣水鹿', nameEn: 'Sambar Deer', src: '/games/archery-ranking/assets/mate-deer.webp', greeting: 'Good day!' },
-  { id: 'mate-frog', nameZh: '樹蛙小弟', nameEn: 'Tree Frog', src: '/games/archery-ranking/assets/mate-frog.webp', greeting: 'Ribbit! Hi!' },
-  { id: 'mate-leopard', nameZh: '小雲豹', nameEn: 'Little Leopard', src: '/games/archery-ranking/assets/mate-leopard.webp', greeting: 'Hi! May I order?' },
-  { id: 'mate-rabbit', nameZh: '山兔朋友', nameEn: 'Mountain Rabbit', src: '/games/archery-ranking/assets/mate-rabbit.webp', greeting: 'Hello!' },
-  { id: 'mate-snake', nameZh: '百步蛇長老', nameEn: 'Viper Elder', src: '/games/archery-ranking/assets/mate-snake.webp', greeting: 'Greetings!' },
-  { id: 'mate-squirrel', nameZh: '可愛飛鼠', nameEn: 'Flying Squirrel', src: '/games/archery-ranking/assets/mate-squirrel.webp', greeting: 'Hi there!' },
-  { id: 'youth-boy', nameZh: '部落少年', nameEn: 'Tribal Boy', src: '/games/archery-ranking/assets/player-celebrate.webp', greeting: 'Awesome shop!' },
-  { id: 'youth-girl', nameZh: '部落少女', nameEn: 'Tribal Girl', src: '/games/archery-ranking/assets/player-celebrate-girl.webp', greeting: 'Hi! Ready to order!' },
+  // 霧臺部落動物夥伴與少年（10 位，胸腰以上半身素材）
+  { id: 'mate-bear', nameZh: '台灣黑熊', nameEn: 'Black Bear', src: '/games/archery-ranking/assets/mate-bear.webp', greeting: 'Hey friend!', framing: 'bust' },
+  { id: 'mate-boar', nameZh: '部落山豬', nameEn: 'Wild Boar', src: '/games/archery-ranking/assets/mate-boar.webp', greeting: 'Hello! I am hungry!', framing: 'bust' },
+  { id: 'mate-deer', nameZh: '台灣水鹿', nameEn: 'Sambar Deer', src: '/games/archery-ranking/assets/mate-deer.webp', greeting: 'Good day!', framing: 'bust' },
+  { id: 'mate-frog', nameZh: '樹蛙小弟', nameEn: 'Tree Frog', src: '/games/archery-ranking/assets/mate-frog.webp', greeting: 'Ribbit! Hi!', framing: 'bust' },
+  { id: 'mate-leopard', nameZh: '小雲豹', nameEn: 'Little Leopard', src: '/games/archery-ranking/assets/mate-leopard.webp', greeting: 'Hi! May I order?', framing: 'bust' },
+  { id: 'mate-rabbit', nameZh: '山兔朋友', nameEn: 'Mountain Rabbit', src: '/games/archery-ranking/assets/mate-rabbit.webp', greeting: 'Hello!', framing: 'bust' },
+  { id: 'mate-snake', nameZh: '百步蛇長老', nameEn: 'Viper Elder', src: '/games/archery-ranking/assets/mate-snake.webp', greeting: 'Greetings!', framing: 'bust' },
+  { id: 'mate-squirrel', nameZh: '可愛飛鼠', nameEn: 'Flying Squirrel', src: '/games/archery-ranking/assets/mate-squirrel.webp', greeting: 'Hi there!', framing: 'bust' },
+  { id: 'youth-boy', nameZh: '部落少年', nameEn: 'Tribal Boy', src: '/games/archery-ranking/assets/player-celebrate.webp', greeting: 'Awesome shop!', framing: 'bust' },
+  { id: 'youth-girl', nameZh: '部落少女', nameEn: 'Tribal Girl', src: '/games/archery-ranking/assets/player-celebrate-girl.webp', greeting: 'Hi! Ready to order!', framing: 'bust' },
 ];
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five'];

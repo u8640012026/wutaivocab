@@ -159,3 +159,17 @@
   background-size: 20px 20px;
   background-repeat: repeat;
 }
+
+/* Container-locked 16:9 cover stage so background, customer & counter mask NEVER drift apart */
+.wm-counter-scene {
+  container-type: size;
+}
+
+.wm-cover-stage {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: max(100cqw, calc(100cqh * 16 / 9));
+  height: max(100cqh, calc(100cqw * 9 / 16));
+}
