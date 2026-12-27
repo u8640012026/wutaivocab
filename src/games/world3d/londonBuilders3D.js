@@ -172,13 +172,13 @@ export function buildLondonWestminsterScene(
   if (sunLight?.shadow) {
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 4;
-    sunLight.shadow.camera.far = 185;
-    sunLight.shadow.camera.left = -40;
+    sunLight.shadow.camera.far = 210;
+    sunLight.shadow.camera.left = -66;
     sunLight.shadow.camera.right = 88;
-    sunLight.shadow.camera.top = 46;
-    sunLight.shadow.camera.bottom = -42;
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.028;
+    sunLight.shadow.camera.top = 48;
+    sunLight.shadow.camera.bottom = -44;
+    sunLight.shadow.bias = -0.00045;
+    sunLight.shadow.normalBias = 0.03;
     sunLight.shadow.camera.updateProjectionMatrix();
     if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
@@ -194,17 +194,17 @@ export function buildLondonWestminsterScene(
   skyFillLight.position.set(34, 18, 28);
   group.add(skyFillLight);
 
-  // 1. Invisible walkable ground raycast target covering Bridge Street, Full Westminster Bridge & South Bank Promenade
+  // 1. Invisible walkable ground raycast target covering Parliament Square, Bridge Street, Westminster Bridge & South Bank
   const walkPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(132, 82),
+    new THREE.PlaneGeometry(164, 82),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   walkPlane.rotation.x = -Math.PI / 2;
-  walkPlane.position.set(32, 0.14, 0);
+  walkPlane.position.set(12, 0.14, 0);
   group.add(walkPlane);
   groundTargets.push(walkPlane);
 
-  // 2. Accurate street, bridge-rail & South Bank colliders (Blender Y-North -> Three.js -Z-North!)
+  // 2. Accurate street, square, bridge-rail & South Bank colliders (Blender Y-North -> Three.js -Z-North!)
   // Bridge Street parked vehicles & street furniture
   boxColliders.push({ minX: 4.4, maxX: 14.5, minZ: -3.65, maxZ: -0.75 });
   boxColliders.push({ minX: -10.35, maxX: -5.25, minZ: 1.05, maxZ: 3.15 });
@@ -213,18 +213,23 @@ export function buildLondonWestminsterScene(
   boxColliders.push({ minX: -10.25, maxX: -9.35, minZ: -5.90, maxZ: -5.00 });
   boxColliders.push({ minX: -19.0, maxX: -17.4, minZ: -6.5, maxZ: -4.9 });
   boxColliders.push({ minX: 16.7, maxX: 18.3, minZ: -6.5, maxZ: -4.9 });
-  // West Bank (Bridge Street) building fronts & Palace lawn walls (keep player in Z in [-8.6, 7.4])
-  boxColliders.push({ minX: -30.0, maxX: 23.8, minZ: -42.0, maxZ: -8.65 });
-  boxColliders.push({ minX: -30.0, maxX: 23.8, minZ: 7.45, maxZ: 42.0 });
+  // Bridge Street corridor walls (X in [-32.0, 23.8]: keep player in Z in [-8.65, 7.45]; opens wide at X < -32 into Parliament Sq!)
+  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: -42.0, maxZ: -8.65 });
+  boxColliders.push({ minX: -32.0, maxX: 23.8, minZ: 7.45, maxZ: 42.0 });
+  // Parliament Square (West: X in [-64, -32]) -> Whitehall (North, Z < -15.4) & Westminster Abbey (South, Z > 14.9)
+  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: -42.0, maxZ: -15.4 });
+  boxColliders.push({ minX: -64.0, maxX: -32.0, minZ: 14.9, maxZ: 42.0 });
+  // Parliament Square Central Fenced Lawn & Statesman Statue (walk cleanly all around it!)
+  boxColliders.push({ minX: -51.4, maxX: -36.6, minZ: -5.7, maxZ: 5.7 });
+  // Two Whitehall British Royal Guard Sentry Boxes (walk right up in front of them for selfies!)
+  boxColliders.push({ minX: -49.2, maxX: -47.2, minZ: -16.6, maxZ: -14.5 });
+  boxColliders.push({ minX: -40.8, maxX: -38.8, minZ: -16.6, maxZ: -14.5 });
   // Full Westminster Bridge River Guardrails (X in [23.6, 75.5]: keep player safely inside bridge parapets Z in [-6.75, 6.75]!)
   boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: -42.0, maxZ: -6.75 });
   boxColliders.push({ minX: 23.6, maxX: 75.5, minZ: 6.75, maxZ: 42.0 });
   // South Bank landmarks & furniture (Blender Y -> Three -Z)
-  // Thames Fish & Chips Kiosk (Blender X=84.4, Y=+16.5 -> Three Z=-16.5)
   boxColliders.push({ minX: 82.0, maxX: 87.5, minZ: -20.0, maxZ: -13.0 });
-  // County Hall Classical Portico (Blender X=82.8, Y=-22.5 -> Three Z=+22.5)
   boxColliders.push({ minX: 81.2, maxX: 86.0, minZ: 15.6, maxZ: 29.4 });
-  // Welcome Sign Gantry Twin Poles (walk cleanly underneath between Z=-12.2 and Z=-8.6!)
   boxColliders.push({ minX: 78.0, maxX: 78.8, minZ: -8.6, maxZ: -7.8 });
   boxColliders.push({ minX: 78.0, maxX: 78.8, minZ: -13.0, maxZ: -12.2 });
 
@@ -271,7 +276,13 @@ export function buildLondonWestminsterScene(
     [76.0, 5.5, -16.0, 0x3b82f6, 16.0, 36],
     [78.5, 4.2, -16.5, 0xffd284, 8.5, 22],
     [79.5, 6.8, 22.5, 0xffca72, 15.0, 34],
-    [78.5, 4.2, 12.0, 0xffd284, 7.5, 22]
+    [78.5, 4.2, 12.0, 0xffd284, 7.5, 22],
+    // West Zone: Westminster Abbey Twin Towers, Parliament Square & Whitehall Royal Guard Sentry Boxes!
+    [-47.5, 9.0, 14.5, 0xffd286, 15.0, 38],
+    [-55.5, 17.0, 14.5, 0xffcb78, 12.0, 32],
+    [-39.5, 17.0, 14.5, 0xffcb78, 12.0, 32],
+    [-44.0, 5.0, -12.5, 0xffd68c, 11.0, 26],
+    [-40.2, 4.8, 0.0, 0xffcf82, 7.0, 20]
   ];
   lightSpecs.forEach(([x, y, z, color, maxIntensity, dist]) => {
     const pt = new THREE.PointLight(color, isDark ? maxIntensity : 0.0, dist, 1.5);
@@ -358,6 +369,8 @@ export function buildLondonWestminsterScene(
     Mat_Eye_BlueGlow: { day: 0.35, night: 2.6 },
     Mat_Festoon_Glow: { day: 0.30, night: 2.5 },
     Mat_Sign_Westminster: { day: 0.28, night: 1.15 },
+    Mat_Sign_Abbey: { day: 0.30, night: 1.35 },
+    Mat_Sign_Whitehall: { day: 0.30, night: 1.35 },
     Mat_Sign_FishChips: { day: 0.28, night: 1.35 },
     Mat_Sign_SouthBankHub: { day: 0.30, night: 1.40 },
     Mat_Sign_Bus11: { day: 0.48, night: 1.45 },
@@ -372,6 +385,7 @@ export function buildLondonWestminsterScene(
     'Mat_Cab_Black',
     'Mat_Chrome',
     'Mat_Gold_Gilt',
+    'Mat_Bronze_Statue',
     'Mat_Iron_Black',
     'Mat_Road_London',
     'Mat_Road_Crossing',

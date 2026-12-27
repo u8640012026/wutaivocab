@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-27（3D 倫敦西敏街＋西敏橋＋倫敦眼南岸雙岸實景上線＋世界旅遊選單／車站對話＋每日任務與八冊秘典全站修復）  
+> **最後整理**：2026-12-27（3D 倫敦三區貫通實景上線：西敏寺＆皇家衛兵 ↔ 大笨鐘 ↔ 跨西敏橋倫敦眼南岸＋世界旅遊選單／車站對話＋每日任務與八冊秘典全站修復）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -129,9 +129,12 @@
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
 - **2026-12-27 3D 倫敦西敏街＋跨西敏橋＋泰晤士河南岸實景上線 ＋「去旅遊」世界旅途入口 ＋ 每日任務／八冊秘典／教師台全站檢修**：
-  1. **3D 倫敦雙岸微縮實景（Blender 5.2 ＋ 0 Banana 額度；[`public/assets/world3d/london-bridge-street-v2.glb`](public/assets/world3d/london-bridge-street-v2.glb) / [`londonBuilders3D.js`](src/games/world3d/londonBuilders3D.js) / [`londonWestminsterWorld.js`](src/games/world3d/worlds/londonWestminsterWorld.js)）**：
-     - 全程以 Blender 5.2 手工建模搭配本機 `1536×1536` 細緻水彩貼圖、9 組切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 90 壓縮、`9.43 MB`、62 draw calls），支援 Three.js ACES Filmic 色調映射、`PMREMGenerator` 金屬／車漆環境反射、最大各向異性過濾（Anisotropy）、`2048×2048` 陰影與「黃金夕陽（日）／皇家藍調（夜）」即時切換。
-     - **完整雙岸真實地理動線**：西敏地下鐵站（返回霧臺傳送門）→ Bridge Street（維多利亞紅磚與喬治亞商街、K6 紅電話亭、11 號雙層紅巴士、倫敦黑計程車、大笨鐘與國會大廈）→ **橫跨全段綠色鑄鐵西敏橋**（橋下可見泰晤士觀光遊船）→ **泰晤士河南岸河濱步道**（32 艙即時緩轉之倫敦眼正下方、英式炸魚薯條小亭、銀禧花園草坪長椅、巴洛克石柱圓頂郡政廳與夜間暖金串燈）；全程防落水碰撞牆保護並支援 1P/3P 切換；同步修正 `World3DCanvas.jsx` 觸控裝置判定（避免 Windows 觸控筆電誤降畫質）。
+  1. **3D 倫敦三大地標貫通微縮實景（Blender 5.2 ＋ 0 Banana 額度；[`public/assets/world3d/london-bridge-street-v2.glb`](public/assets/world3d/london-bridge-street-v2.glb) / [`londonBuilders3D.js`](src/games/world3d/londonBuilders3D.js) / [`londonWestminsterWorld.js`](src/games/world3d/worlds/londonWestminsterWorld.js)）**：
+     - 全程以 Blender 5.2 手工建模搭配本機 `1536×1536` 細緻水彩貼圖、10 組切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 88 壓縮、`10.37 MB`、68 draw calls），支援 Three.js ACES Filmic 色調映射、`PMREMGenerator` 金屬／車漆環境反射、最大各向異性過濾（Anisotropy）、`2048×2048` 陰影與「黃金夕陽（日）／皇家藍調（夜）」即時切換。
+     - **完整三區真實地理動線**：
+       - **西區（國會廣場・西敏寺・白廳皇家衛兵）**：綠草如茵的國會廣場與青銅政治家雕像、南側聳立雙白石哥德尖塔與彩繪玫瑰花窗之**西敏寺（Westminster Abbey）**、北側白廳古典門樓與兩座英式墨綠木哨亭前立正站崗的**紅衣黑熊皮帽英國皇家衛兵（King's Guards）**。
+       - **中區（西敏站・Bridge Street・大笨鐘）**：西敏地下鐵站（返回霧臺傳送門）、維多利亞紅磚與喬治亞商街、K6 紅電話亭、11 號雙層紅巴士、倫敦黑計程車、大笨鐘與國會大廈。
+       - **東區（跨西敏橋・泰晤士河南岸）**：全段綠色鑄鐵西敏橋（橋下停泊泰晤士觀光遊船）、32 艙即時緩轉之倫敦眼正下方、英式炸魚薯條小亭、銀禧花園草坪長椅、巴洛克石柱圓頂郡政廳與夜間暖金串燈；全程精準碰撞牆防落水並支援 1P/3P 切換；同步修正 `World3DCanvas.jsx` 觸控裝置判定（避免 Windows 觸控筆電誤降畫質）。
   2. **「✈️ 去旅遊 / Travel」世界旅遊選單 ＋ 霧臺車站站長對話接通（`WutaiTown3DGame.jsx` / `Town3DDialogueHud.jsx` / `wutaiStationIndoor.js` / `WutaiTownGame.jsx` / `DialogueEngine.jsx`）**：
      - 3D 與 2D 霧臺小鎮左上角統一升級為雙語／日夜／手機自適應之 **`✈️ 去旅遊 / Travel`** 入口，可選擇飛往 **🇬🇧 倫敦西敏街・倫敦眼南岸** 或 **🇦🇺 雪梨歌劇院**；3D／2D 霧臺車站「雄鷹站長」對話及 3D 客運站室內觀光專車／旅遊出發機同步接入同一旅遊選單。
   3. **每日冒險任務、八冊秘典 10% 點亮與教師台全站漏洞修復**：
