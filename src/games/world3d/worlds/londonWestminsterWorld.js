@@ -15,7 +15,7 @@ export const LONDON_WESTMINSTER_WORLD = {
   flagEmoji: '🇬🇧',
   titleZh: '倫敦西敏寺・大笨鐘・倫敦眼',
   titleEn: 'London · Abbey, Big Ben & Eye',
-  modelUrl: '/assets/world3d/london-bridge-street-v2.glb?v=6',
+  modelUrl: '/assets/world3d/london-bridge-street-v2.glb?v=7',
   worldRadius: 118,
   cameraFar: 340,
   walkBounds: {
