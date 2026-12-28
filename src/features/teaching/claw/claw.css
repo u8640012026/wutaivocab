@@ -308,6 +308,14 @@
   width: 40%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #9f9cb4;
   background: radial-gradient(circle at 32% 21%,#e2daea 0%,#7f7c99 28%,#302f49 69%,#1b192f 88%);
   box-shadow: 0 12px 14px #08071d96; pointer-events: none;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+.claw-stick[data-dragging="true"] .claw-stick-head {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .claw-stick-head { transition: none; }
 }
 .claw-stick.active .claw-stick-head { border-color: var(--signal); background: radial-gradient(circle at 31% 21%,#fff1f1 0%,var(--signal) 31%,#3f3672 70%,#1b192f 89%); }
 .claw-axis { position: absolute; pointer-events: none; font-size: clamp(0.68rem, 2vw, 1.1rem); }

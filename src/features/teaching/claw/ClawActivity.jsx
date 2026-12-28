@@ -316,10 +316,12 @@ function Joystick({ enabled, send, t, fx }) {
   const axis = useRef({ x: 0, z: 0 });
   const latest = useRef(send);
   const [offset, setOffset] = useState({ x: 0, z: 0 });
+  const [dragging, setDragging] = useState(false);
   useEffect(() => { latest.current = send; }, [send]);
   const neutral = useCallback(() => {
     pointer.current = null;
     axis.current = { x: 0, z: 0 };
+    setDragging(false);
     setOffset(axis.current);
     if(enabled) latest.current('move', axis.current);
   }, [enabled]);
@@ -357,11 +359,13 @@ function Joystick({ enabled, send, t, fx }) {
     if (!enabled || pointer.current !== null) return;
     pointer.current = event.pointerId;
     pad.current.setPointerCapture(event.pointerId);
+    setDragging(true);
+    try { navigator.vibrate?.(12); } catch { /* unsupported */ }
     fx('stick');
     point(event);
     latest.current('move', axis.current);
   }
-  return <div ref={pad} className={`claw-stick ${enabled ? 'active' : ''}`} aria-label={t('stick')}
+  return <div ref={pad} className={`claw-stick ${enabled ? 'active' : ''}`} data-dragging={dragging ? 'true' : 'false'} aria-label={t('stick')}
     onPointerDown={begin} onPointerMove={(event) => { if (event.pointerId === pointer.current) point(event); }}
     onPointerUp={(event) => { if (event.pointerId === pointer.current) { fx('release'); neutral(); } }}
     onPointerCancel={(event) => { if (event.pointerId === pointer.current) neutral(); }}
