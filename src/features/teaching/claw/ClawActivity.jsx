@@ -262,7 +262,7 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
           data-tier={tier}
           aria-hidden="true"
         >
-          <div className="cr-thermo-fill" style={{ height: `${Math.round(ratio * 100)}%` }} />
+          <div className="cr-thermo-mask" style={{ height: `${Math.round((1 - ratio) * 100)}%` }} />
           <div className="cr-thermo-notch" style={{ bottom: '76%' }} />
         </div>
       );
@@ -526,7 +526,7 @@ function Controller({ state, t, english, send, status }) {
       <div><span>{t('position')} <b>{state.position}</b></span><span>{t('ahead')} <b>{aheadCount}</b></span></div>
       {(isCheering || cheerCount > 0) && state.phase !== 'finished' && (
         <div className="claw-pad-thermo" data-tier={cheerTier} aria-hidden="true">
-          <div className="claw-pad-thermo-fill" style={{ width: `${Math.round(cheerRatio * 100)}%` }} />
+          <div className="claw-pad-thermo-mask" style={{ width: `${Math.round((1 - cheerRatio) * 100)}%` }} />
           <div className="claw-pad-thermo-notch" style={{ left: '76%' }} />
         </div>
       )}
