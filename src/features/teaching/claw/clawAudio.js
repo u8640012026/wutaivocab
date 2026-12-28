@@ -196,6 +196,19 @@ export function createClawAudio() {
         texture(2000, 0.045, 0.23);
         tone(620, 415, 0.075, 0.1, 0, 'triangle');
         break;
+      case 'charge': {
+        const ratio = Math.max(0, Math.min(1, Number(strength) || 0));
+        const freq = 260 + ratio * 620;
+        tone(freq, freq * 1.12, 0.075, 0.11, 0, 'triangle');
+        tone(freq * 1.5, freq * 1.6, 0.05, 0.04, 0, 'sine');
+        break;
+      }
+      case 'tier1':
+        chime([587, 880], 0.15, 0.08);
+        break;
+      case 'tier2':
+        chime([523, 659, 784, 1047], 0.16, 0.07);
+        break;
       default:
         break;
     }

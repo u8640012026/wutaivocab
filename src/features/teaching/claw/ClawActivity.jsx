@@ -44,6 +44,7 @@ const TEXT = {
   bonusBall: ['無字球', 'Blank ball'], aim: ['瞄準', 'Target'], carrying: ['已抓到', 'Holding'],
   position: ['隊內順位', 'Queue position'], ahead: ['前面還有', 'Players ahead'], paused: ['已暫停', 'Paused'],
   grab: ['抓', 'Grab'], drop: ['放', 'Drop'], buzz: ['搶答', 'Buzz'], stick: ['搖桿', 'Joystick'],
+  charge: ['集氣', 'Charge'],
   join: ['加入教室', 'Join room'], name: ['暱稱或班級座號', 'Nickname or class seat'], guest: ['帶入座號或輸入暱稱', 'Use your seat or enter a nickname'],
   screen: ['開投影', 'Open projector'], fullscreen: ['全螢幕', 'Full screen'], start: ['開始', 'Start'], add: ['讀題加 2 秒', 'Add 2 seconds'],
   pause: ['暫停', 'Pause'], resume: ['繼續', 'Resume'], restart: ['重開本題', 'Replay round'], skip: ['跳題', 'Skip round'],
@@ -218,12 +219,29 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   const stage = useRef(null);
   const sound = useCabinetSound(state, connected);
   const countdown = Math.ceil((state?.remaining ?? 0) / 1000);
-  const scene = state?.scene ? { ...state.scene, paused: state.paused, chosen: state.chosen } : null;
+  const scene = state?.scene ? { ...state.scene, paused: state.paused, chosen: state.chosen, cheer: state.cheer } : null;
   const inviteEntries = Object.entries(state?.invites ?? state?.projectorInvites ?? {});
   const lobby = state?.phase === 'lobby';
   const phase = state?.phase;
   const showQr = inviteEntries.length > 0 && phase === 'lobby';
   const canLateJoin = inviteEntries.length > 0 && !state?.locked && phase !== 'finished' && !showQr;
+  const prevTierRef = useRef({ serial: -1, red: 0, blue: 0 });
+  useEffect(() => {
+    if (!state || !sound.enabled) return;
+    if (prevTierRef.current.serial !== state.serial) {
+      prevTierRef.current = { serial: state.serial, red: 0, blue: 0 };
+    }
+    if (phase === 'play' && state.cheer) {
+      for (const team of TEAMS) {
+        const nextTier = state.cheer[team]?.tier ?? 0;
+        const prevTier = prevTierRef.current[team] ?? 0;
+        if (nextTier > prevTier) {
+          prevTierRef.current[team] = nextTier;
+          sound.tap?.(nextTier >= 2 ? 'tier2' : 'tier1');
+        }
+      }
+    }
+  }, [state, phase, sound]);
   async function expand() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -234,6 +252,21 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
   return <section ref={stage} className={`claw-stage ${state?'cr-display':''} ${fullscreen ? 'claw-stage-expanded' : ''}`} aria-label={t('title')}>
     <div className="cr-glass" data-frenzy-finale={Boolean(state?.frenzy && phase === 'play' && countdown <= 10 && !state.paused)}>
     <ClawScene snapshot={scene} dark={dark} unavailable={t('webgl')} />
+    {state && ['reading', 'play', 'settling', 'result'].includes(phase) && TEAMS.map((team) => {
+      const ratio = phase === 'reading' ? 0 : Math.min(1, state.cheer?.[team]?.ratio ?? 0);
+      const tier = phase === 'reading' ? 0 : (state.cheer?.[team]?.tier ?? 0);
+      return (
+        <div
+          key={`thermo-${team}`}
+          className={`cr-thermo ${team}`}
+          data-tier={tier}
+          aria-hidden="true"
+        >
+          <div className="cr-thermo-fill" style={{ height: `${Math.round(ratio * 100)}%` }} />
+          <div className="cr-thermo-notch" style={{ bottom: '76%' }} />
+        </div>
+      );
+    })}
     {(showQr || (qrPopupOpen && canLateJoin)) && (
       <div className={`claw-qr-row ${showQr && inviteEntries.length === 1 ? 'single' : ''} ${qrPopupOpen && canLateJoin ? 'cr-qr-sides' : ''}`}>
         {(qrPopupOpen && canLateJoin && inviteEntries.length === 1
@@ -382,23 +415,65 @@ function Joystick({ enabled, send, t, fx }) {
 
 function Controller({ state, t, english, send, status }) {
   const [sent, setSent] = useState('');
+  const [cheerCount, setCheerCount] = useState(0);
+  const cheerSentRef = useRef(-1);
+  const cheerCountRef = useRef(0);
+  const prevPhaseRef = useRef(state.phase);
   const sound = useClawAudio(true);
   const active = status === 'online' && state.canMove;
   const isTurn = Boolean(state.turn && state.phase !== 'finished');
   const isNext = Boolean(!isTurn && state.nextUp && state.phase !== 'finished');
+  const isCheering = Boolean(!state.turn && state.phase === 'reading' && !state.paused);
+  const readingSeconds = Math.max(3, Number(state.readingSeconds) || (state.frenzy ? 3 : 7));
+  const maxCheer = Math.round(readingSeconds * 5);
+  const cheerRatio = Math.min(1, cheerCount / maxCheer);
+  const cheerTier = cheerRatio >= 1 ? 2 : cheerRatio >= 3.8 / 5 ? 1 : 0;
   const aheadCount = Math.max(0, (state.position ?? 1) - 1);
+
+  // Reset local thermometer on every new round
+  useEffect(() => {
+    setCheerCount(0);
+    cheerCountRef.current = 0;
+    cheerSentRef.current = -1;
+  }, [state.serial]);
+
+  // Send 1 single jittered summary packet right when reading ends (0 packets while tapping!)
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = state.phase;
+    if (
+      prevPhase === 'reading' &&
+      state.phase === 'play' &&
+      !state.turn &&
+      cheerSentRef.current !== state.serial
+    ) {
+      cheerSentRef.current = state.serial;
+      const finalCount = cheerCountRef.current;
+      const serialToSend = state.serial;
+      const delay = Math.floor(Math.random() * 250);
+      const timer = window.setTimeout(() => {
+        send('cheer', { count: finalCount, serial: serialToSend });
+      }, delay);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [state.phase, state.turn, state.serial, send]);
+
   const message = status !== 'online' ? status : state.paused ? 'paused'
     : state.phase === 'finished' ? 'finished' : state.turn ? (state.phase === 'reading' ? 'readNow' : 'turn')
-      : state.nextUp ? (state.phase === 'lobby' && state.position === 1 ? 'firstUp' : 'nextUp') : 'waiting';
+      : isCheering ? 'waiting'
+        : state.nextUp ? (state.phase === 'lobby' && state.position === 1 ? 'firstUp' : 'nextUp') : 'waiting';
   const waitCopy = isTurn
     ? (english ? 'Your turn right now!' : '現在就是你的回合！')
-    : isNext
-      ? (english ? 'Get ready — you are next!' : '下一位就輪到你，準備囉！')
-      : state.phase === 'finished'
-        ? (english ? 'Game over — great job!' : '本場結束，辛苦啦！')
-        : aheadCount > 0
-          ? (english ? `${aheadCount} more before your turn` : `再 ${aheadCount} 位就輪到你`)
-          : (english ? 'Waiting for the round to start' : '等待開始中');
+    : isCheering
+      ? (english ? 'Tap Charge to power up your team!' : '連點集氣幫隊友充能！')
+      : isNext
+        ? (english ? 'Get ready — you are next!' : '下一位就輪到你，準備囉！')
+        : state.phase === 'finished'
+          ? (english ? 'Game over — great job!' : '本場結束，辛苦啦！')
+          : aheadCount > 0
+            ? (english ? `${aheadCount} more before your turn` : `再 ${aheadCount} 位就輪到你`)
+            : (english ? 'Waiting for the round to start' : '等待開始中');
   const ticket = `${state.serial}:${state.action}`;
   useEffect(() => {
     if (!sent) return;
@@ -406,6 +481,23 @@ function Controller({ state, t, english, send, status }) {
     return () => clearTimeout(timeout);
   }, [sent]);
   function act() {
+    if (isCheering) {
+      if (status !== 'online') return;
+      const next = Math.min(maxCheer, cheerCountRef.current + 1);
+      const prevRatio = cheerCountRef.current / maxCheer;
+      const nextRatio = next / maxCheer;
+      cheerCountRef.current = next;
+      setCheerCount(next);
+      try { navigator.vibrate?.(8); } catch { /* unsupported */ }
+      if (prevRatio < 1 && nextRatio >= 1) {
+        sound.tap('tier2');
+      } else if (prevRatio < 3.8 / 5 && nextRatio >= 3.8 / 5) {
+        sound.tap('tier1');
+      } else {
+        sound.tap('charge', nextRatio);
+      }
+      return;
+    }
     if (!state.canAct || status !== 'online') return;
     sound.tap('button');
     setSent(ticket);
@@ -427,16 +519,28 @@ function Controller({ state, t, english, send, status }) {
       </div>
     </div>
     <div className="claw-controller-identity">
-      <h1 aria-live="polite" className={isTurn || isNext ? 'claw-turn' : ''}>
+      <h1 aria-live="polite" className={isTurn || isNext || isCheering ? 'claw-turn' : ''}>
         {state.frenzy && state.turn && state.phase === 'reading' ? t('frenzy') + ' · ' + Math.ceil(state.remaining / 1000) : t(message)}
       </h1>
       <p className="claw-wait-copy" aria-live="polite">{waitCopy}</p>
       <div><span>{t('position')} <b>{state.position}</b></span><span>{t('ahead')} <b>{aheadCount}</b></span></div>
+      {(isCheering || cheerCount > 0) && state.phase !== 'finished' && (
+        <div className="claw-pad-thermo" data-tier={cheerTier} aria-hidden="true">
+          <div className="claw-pad-thermo-fill" style={{ width: `${Math.round(cheerRatio * 100)}%` }} />
+          <div className="claw-pad-thermo-notch" style={{ left: '76%' }} />
+        </div>
+      )}
     </div>
     <div className="claw-controls">
       <Joystick enabled={active} send={send} t={t} fx={sound.tap} />
-      <button type="button" className="claw-main-action" disabled={!state.canAct || status !== 'online' || sent === ticket} onClick={act}>
-        <Gamepad2 size={31} aria-hidden="true" />{t(state.action)}
+      <button
+        type="button"
+        className={`claw-main-action ${isCheering ? 'is-cheering' : ''}`}
+        data-tier={isCheering ? cheerTier : 0}
+        disabled={isCheering ? status !== 'online' : (!state.canAct || status !== 'online' || sent === ticket)}
+        onClick={act}
+      >
+        <Gamepad2 size={31} aria-hidden="true" />{isCheering ? t('charge') : t(state.action)}
       </button>
     </div>
     <div className="claw-controller-footer">
@@ -482,7 +586,16 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
         return;
       }
     }
-    onCreate({ pin, grouping, buzz, course:{book:grade<3?-grade:book,unit:selected}, duration: Number(duration), deck: Array.from({length:+count},(_,i)=>({ ...bank[i%bank.length], grade })) });
+    const totalQuestions = +count;
+    const deck = Array.from({ length: totalQuestions }, (_, i) => ({ ...bank[i % bank.length], grade }));
+    // Auto-inject 1 random Frenzy round per 10 questions (never on round #1 so students warm up first)
+    const frenzyCount = Math.floor(totalQuestions / 10);
+    const pool = Array.from({ length: Math.max(0, totalQuestions - 1) }, (_, i) => i + 1);
+    for (let f = 0; f < frenzyCount && pool.length > 0; f++) {
+      const pick = Math.floor(Math.random() * pool.length);
+      deck[pool.splice(pick, 1)[0]].frenzy = true;
+    }
+    onCreate({ pin, grouping, buzz, course:{book:grade<3?-grade:book,unit:selected}, duration: Number(duration), deck });
   }
   return <form className="claw-setup" onSubmit={submit}>
     <h1>{t('select')}</h1>

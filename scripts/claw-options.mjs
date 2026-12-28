@@ -7,7 +7,7 @@ export function roundOptions(item, defaults = {}) {
     seconds: integer(item.seconds, 10, 90, integer(defaults.duration, 10, 90, 30)),
     read: integer(item.read, 3, 15, 7), blanks: integer(item.blanks, 0, 18, 14),
     copies: item.copies === 1 ? 1 : 2,
-    threshold: [0.4, 0.55, 0.7].includes(item.threshold) ? item.threshold : 0.55,
+    threshold: [0.4, 0.45, 0.55, 0.7].includes(item.threshold) ? item.threshold : 0.45,
     buzz: (item.buzz ?? defaults.buzz) === true,
     weight: integer(item.weight, 1, 3, 1), double: item.double === true,
     frenzy: item.frenzy === true,

@@ -141,12 +141,18 @@ function connect(req, socket, head) {
       if (now >= ws.until) { ws.until = now + 1000; ws.messages = 0; }
       if (++ws.messages > 65 || ws.replaced || now >= room.expires ||
         ws.identity.role === 'viewer' || (ws.identity.player && data.length > 2048)) return;
-      const player = ws.identity.player;
-      if (player && (room.chosen[player.team] !== player || room.paused ||
-          !(room.phase === 'play' || room.phase === 'reading' && room.buzz))) return;
       let message;
       try { message = JSON.parse(data.toString()); } catch { return; }
-      if (message && typeof message === 'object') room.input(ws.identity, message, now);
+      if (!message || typeof message !== 'object') return;
+      const player = ws.identity.player;
+      if (player) {
+        const isWaitingCheer = message.type === 'cheer' && !room.paused &&
+          (room.phase === 'reading' || room.phase === 'play');
+        const isActivePlayer = room.chosen[player.team] === player && !room.paused &&
+          (room.phase === 'play' || room.phase === 'reading' && room.buzz);
+        if (!isWaitingCheer && !isActivePlayer) return;
+      }
+      room.input(ws.identity, message, now);
     });
     publish(ws, true);
   });

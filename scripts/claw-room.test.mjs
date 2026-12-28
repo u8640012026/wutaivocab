@@ -281,3 +281,27 @@ test('two claws can cross independently on both axes', () => {
   assert.ok(room.claws.red.x > room.claws.blue.x);
   assert.ok(room.claws.red.z > room.claws.blue.z + 1);
 });
+
+test('two-stage cheer charge unlocks gold arm at 3.8*T and apex gold claw at 5*T', () => {
+  const { room, teacher, send, step } = match();
+  const r2 = room.identify(room.join(room.invites.red, 'R2'));
+  const b2 = room.identify(room.join(room.invites.blue, 'B2'));
+  room.markOnline(r2.player, true);
+  room.markOnline(b2.player, true);
+  // Reading is 7s -> 3.8*7 = 26.6 (27 taps = tier 1), 5*7 = 35 (tier 2)
+  assert.equal(room.view(teacher).readingSeconds, 7);
+  send(r2, 'cheer', { count: 27 });
+  send(b2, 'cheer', { count: 999 }); // clamped to 35
+  // Duplicate packet ignored
+  send(r2, 'cheer', { count: 35 });
+  step(7000);
+  assert.equal(room.view(teacher).cheer.red.tier, 1);
+  assert.equal(room.view(teacher).cheer.blue.tier, 2);
+  assert.equal(room.claws.blue.threshold, 0.36);
+  assert.ok(room.claws.red.threshold > 0.36);
+  // Resets on next round
+  step(10000);
+  send(teacher, 'next');
+  assert.equal(room.view(teacher).cheer.red.tier, 0);
+  assert.equal(room.view(teacher).cheer.blue.tier, 0);
+});

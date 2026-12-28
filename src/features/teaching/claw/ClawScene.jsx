@@ -111,6 +111,38 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         parts.coil.position.y = parts.head.position.y + 0.28;
         parts.coil.scale.y = Math.max(0.1, length - 0.45);
         parts.jaws.forEach(arm => { arm.rotation.z = THREE.MathUtils.lerp(0.63,0.27,pose.closed); });
+        // Cheer-charge visual upgrades (Swift Gold Arm at tier >= 1, Apex Gold Claw at tier >= 2)
+        const cheerTier = state?.cheer?.[team]?.tier ?? 0;
+        if (parts.gantryBarMat) {
+          if (cheerTier >= 1) {
+            parts.gantryBarMat.color.set('#ffc93c');
+            parts.gantryBarMat.emissive?.set('#b87400');
+            if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0.55;
+          } else {
+            parts.gantryBarMat.color.set('#cdd4e3');
+            parts.gantryBarMat.emissive?.set('#000000');
+            if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0;
+          }
+        }
+        if (parts.fingerMat) {
+          if (cheerTier >= 2) {
+            parts.fingerMat.color.set('#ffe066');
+            parts.fingerMat.emissive?.set('#d48900');
+            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0.65;
+          } else {
+            parts.fingerMat.color.set('#cdd4e3');
+            parts.fingerMat.emissive?.set('#000000');
+            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0;
+          }
+        }
+        if (parts.haloRing) {
+          parts.haloRing.visible = cheerTier >= 2;
+          if (parts.haloRing.visible) {
+            const pulse = 1 + Math.sin(now * 0.008) * 0.06;
+            parts.haloRing.scale.set(pulse, pulse, 1);
+            parts.haloRing.material.opacity = 0.62 + Math.sin(now * 0.008) * 0.25;
+          }
+        }
         parts.ring.visible = state?.phase === 'play' && Boolean(state.chosen[team]) && ['idle','descending'].includes(c.state);
         aims[team] = parts.ring.visible ? aimFor(c,state) : null;
         parts.ring.material.opacity = aims[team] != null ? 1 : 0.78;

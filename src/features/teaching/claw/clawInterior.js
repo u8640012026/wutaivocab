@@ -138,9 +138,11 @@ export function cabinet(stage) {
       box(stage,[0.11,0.11,5.25],[sideSign*4.34,height,0],chrome);
       box(stage,[0.039,0.022,5.25],[sideSign*4.28,height-0.05,0],signal);
     }
+    const gantryBarMat = chrome.clone();
+    const fingerMat = chrome.clone();
     const rail = new THREE.Group(); stage.add(rail);
     rail.position.y = height;
-    box(rail,[8.76,0.14,0.15],[0,0,0],chrome,0.055);
+    box(rail,[8.76,0.14,0.15],[0,0,0],gantryBarMat,0.055);
     box(rail,[8.62,0.024,0.04],[0,-0.062,0.061],signal);
     for (const s of [-1,1]) box(rail,[0.23,0.21,0.31],[s*4.32,0,0],enamel);
     const root = new THREE.Group(); stage.add(root);
@@ -162,12 +164,20 @@ export function cabinet(stage) {
     for (const [r,h,thick,mat] of [[0.29,-0.061,0.024,chrome],[0.285,0.003,0.014,strip],[0.207,0.2,0.016,chrome],[0.075,0.28,0.018,gold]]) {
       mesh(head,new THREE.TorusGeometry(r,thick,10,36),mat,0,h).rotation.x = pi/2;
     }
+    const haloRing = mesh(
+      head,
+      new THREE.TorusGeometry(0.56, 0.032, 12, 48),
+      new THREE.MeshBasicMaterial({ color: '#ffd84d', transparent: true, opacity: 0.88, toneMapped: false }),
+      0, -0.32, 0
+    );
+    haloRing.rotation.x = pi / 2;
+    haloRing.visible = false;
     const jaws = [];
     for (let i = 0; i < 3; i++) {
       const hinge = new THREE.Group(), arm = new THREE.Group();
       hinge.rotation.y = -0.22 - i * pi * 2 / 3;
       arm.position.set(0.249,-0.081,0);
-      curvedFinger(arm, chrome, rubber);
+      curvedFinger(arm, fingerMat, rubber);
       box(arm,[0.11,0.196,0.142],[-0.015,-0.609,0],rubber,0.038).rotation.z = -0.97;
       hinge.add(arm); head.add(hinge); jaws.push(arm);
     }
@@ -175,7 +185,7 @@ export function cabinet(stage) {
       new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),0,0.012,0);
     ring.rotation.x = -pi/2;
     ring.renderOrder = 5;
-    claws[team] = { rail, root, head, height, cable, coil, ring, jaws };
+    claws[team] = { rail, root, head, height, cable, coil, ring, jaws, gantryBarMat, fingerMat, haloRing };
   }
   box(stage,[9.14,0.23,0.20],[0,-0.085,2.6],pearl,0.09);
   box(stage,[9.02,0.026,0.033],[0,0.027,2.654],warm);

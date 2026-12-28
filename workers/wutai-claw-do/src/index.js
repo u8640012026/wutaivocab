@@ -239,19 +239,18 @@ export class ClawHub extends DurableObject {
           (session.identity.player && raw.length > 2048)
         ) return;
 
-        const player = session.identity.player;
-        if (
-          player &&
-          (session.room.chosen[player.team] !== player ||
-            session.room.paused ||
-            !(session.room.phase === 'play' || (session.room.phase === 'reading' && session.room.buzz)))
-        ) return;
-
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
-        if (msg && typeof msg === 'object') {
-          session.room.input(session.identity, msg, ts);
+        if (!msg || typeof msg !== 'object') return;
+        const player = session.identity.player;
+        if (player) {
+          const isWaitingCheer = msg.type === 'cheer' && !session.room.paused &&
+            (session.room.phase === 'reading' || session.room.phase === 'play');
+          const isActivePlayer = session.room.chosen[player.team] === player && !session.room.paused &&
+            (session.room.phase === 'play' || (session.room.phase === 'reading' && session.room.buzz));
+          if (!isWaitingCheer && !isActivePlayer) return;
         }
+        session.room.input(session.identity, msg, ts);
       });
 
       const handleClose = () => {

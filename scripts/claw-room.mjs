@@ -125,6 +125,8 @@ export class ClawRoom {
     this.serial++;
     this.chosen = players;
     this.phase = 'ready';
+    this.cheerCounts = { red: new Map(), blue: new Map() };
+    this.cheer = { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } };
     this.paused = false;
     this.result = null;
     this.balls = [];
@@ -144,16 +146,40 @@ export class ClawRoom {
     this.autoAt = 0;
     this.buzz = card.buzz && !card.frenzy;
     this.duration = card.seconds * 1000;
+    this.readingSeconds = card.frenzy ? 3 : card.read;
+    this.cheerCounts = { red: new Map(), blue: new Map() };
+    this.cheer = { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } };
+    this.playStart = 0;
     for (const claw of Object.values(this.claws)) claw.threshold = card.threshold;
     this.phase = 'reading';
     this.readStart = this.elapsed;
-    this.deadline = this.elapsed + (card.frenzy ? 3 : card.read) * 1000;
+    this.deadline = this.elapsed + this.readingSeconds * 1000;
     this.paused = false;
+  }
+
+  recomputeCheer(team) {
+    const waiting = this.queues[team].filter((p) => p.online && p.id !== this.chosen[team]?.id);
+    if (!waiting.length) {
+      this.cheer[team] = { ratio: 0, tier: 0 };
+      return;
+    }
+    const maxPerPlayer = Math.max(5, Math.round(this.readingSeconds * 5));
+    let total = 0;
+    for (const value of this.cheerCounts[team].values()) {
+      total += value;
+    }
+    const ratio = clamp(total / (waiting.length * maxPerPlayer), 0, 1);
+    const tier = ratio >= 1 ? 2 : ratio >= 3.8 / 5 ? 1 : 0;
+    this.cheer[team] = { ratio, tier };
+    const card = this.deck[this.index];
+    this.claws[team].threshold = tier >= 2 ? 0.36 : card.threshold;
   }
 
   playAt(time) {
     this.phase = 'play';
+    this.playStart = time;
     this.deadline = time + this.duration;
+    for (const team of TEAMS) this.recomputeCheer(team);
   }
 
   finishRound(winners, skipped = false) {
@@ -292,7 +318,18 @@ export class ClawRoom {
       return;
     }
     const player = identity.player;
-    if (!player?.online || this.paused || message.serial !== this.serial || this.chosen[player.team]?.id !== player.id) return;
+    if (!player?.online || this.paused || message.serial !== this.serial) return;
+    // Waiting teammates send 1 single local cheer-charge summary packet per round.
+    if (message.type === 'cheer' && this.chosen[player.team]?.id !== player.id) {
+      const inWindow = this.phase === 'reading' || (this.phase === 'play' && this.elapsed - this.playStart <= 2500);
+      if (!inWindow || this.cheerCounts[player.team].has(player.id)) return;
+      const maxPerPlayer = Math.max(5, Math.round(this.readingSeconds * 5));
+      const count = clamp(Math.floor(Number(message.count) || 0), 0, maxPerPlayer);
+      this.cheerCounts[player.team].set(player.id, count);
+      this.recomputeCheer(player.team);
+      return;
+    }
+    if (this.chosen[player.team]?.id !== player.id) return;
     if (message.type === 'buzz' && this.phase === 'reading' && this.buzz && this.elapsed - this.readStart >= BUZZ_MS) {
       this.touch(now);
       this.playAt(this.elapsed);
@@ -402,7 +439,8 @@ export class ClawRoom {
       const claw = this.claws[team];
       if (claw.state === 'lifting' && this.elapsed >= claw.end) claw.state = claw.ball === null ? 'idle' : 'held';
       if (['idle', 'held'].includes(claw.state) && this.elapsed - claw.lastMove < 140) {
-        const distance = delta * 0.0033;
+        const boost = (this.cheer?.[team]?.tier ?? 0) >= 1 ? 1.2 : 1;
+        const distance = delta * 0.0033 * boost;
         claw.x = clamp(claw.x + claw.axisX * distance, -FIELD.x + 0.35, FIELD.x - 0.35);
         claw.z = clamp(claw.z + claw.axisZ * distance, -FIELD.z + 0.33, FIELD.z - 0.33);
       }
@@ -421,6 +459,8 @@ export class ClawRoom {
       auto: this.auto, autoSeconds: this.autoAt ? Math.max(0,Math.ceil((this.autoAt-this.last)/1000)) : 0,
       code: this.code, phase: this.phase, readyTeams, paused: this.paused, locked: this.locked, serial: this.serial,
       index: this.index, total: this.deck.length, score: this.score, count, chosen, result: this.result,
+      readingSeconds: this.readingSeconds || (card.frenzy ? 3 : card.read),
+      cheer: this.cheer || { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } },
       remaining: Math.max(0, this.deadline - this.elapsed) };
     if (identity.role === 'player') {
       const player = identity.player;
