@@ -342,18 +342,22 @@ function Joystick({ enabled, send, t, fx }) {
     const { x, y, width, height } = pad.current.getBoundingClientRect();
     const rawX = (event.clientX - x - width / 2) / (width * 0.30);
     const rawZ = (event.clientY - y - height / 2) / (height * 0.30);
-    const mag = Math.min(1, Math.hypot(rawX, rawZ));
-    // 12% deadzone + gentle quadratic curve for precise aiming on small touchscreens
+    const rawMag = Math.hypot(rawX, rawZ);
+    const clampScale = Math.max(1, rawMag);
+    // Visual knob follows the student's finger 1:1 inside the ring
+    setOffset({ x: rawX / clampScale, z: rawZ / clampScale });
+
+    // Control signal keeps 12% deadzone + quadratic curve for precise claw aiming
+    const mag = Math.min(1, rawMag);
     const deadzone = 0.12;
     if (mag < deadzone) {
       axis.current = { x: 0, z: 0 };
     } else {
       const normalized = (mag - deadzone) / (1 - deadzone);
       const curved = normalized * normalized;
-      const scale = curved / Math.max(mag, 0.0001);
+      const scale = curved / Math.max(rawMag, 0.0001);
       axis.current = { x: rawX * scale, z: rawZ * scale };
     }
-    setOffset(axis.current);
   }
   function begin(event) {
     if (!enabled || pointer.current !== null) return;
