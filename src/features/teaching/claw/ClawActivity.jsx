@@ -372,13 +372,25 @@ function Joystick({ enabled, send, t, fx }) {
   </div>;
 }
 
-function Controller({ state, t, send, status }) {
+function Controller({ state, t, english, send, status }) {
   const [sent, setSent] = useState('');
   const sound = useClawAudio(true);
   const active = status === 'online' && state.canMove;
+  const isTurn = Boolean(state.turn && state.phase !== 'finished');
+  const isNext = Boolean(!isTurn && state.nextUp && state.phase !== 'finished');
+  const aheadCount = Math.max(0, (state.position ?? 1) - 1);
   const message = status !== 'online' ? status : state.paused ? 'paused'
     : state.phase === 'finished' ? 'finished' : state.turn ? (state.phase === 'reading' ? 'readNow' : 'turn')
       : state.nextUp ? (state.phase === 'lobby' && state.position === 1 ? 'firstUp' : 'nextUp') : 'waiting';
+  const waitCopy = isTurn
+    ? (english ? 'Your turn right now!' : '現在就是你的回合！')
+    : isNext
+      ? (english ? 'Get ready — you are next!' : '下一位就輪到你，準備囉！')
+      : state.phase === 'finished'
+        ? (english ? 'Game over — great job!' : '本場結束，辛苦啦！')
+        : aheadCount > 0
+          ? (english ? `${aheadCount} more before your turn` : `再 ${aheadCount} 位就輪到你`)
+          : (english ? 'Waiting for the round to start' : '等待開始中');
   const ticket = `${state.serial}:${state.action}`;
   useEffect(() => {
     if (!sent) return;
@@ -391,17 +403,27 @@ function Controller({ state, t, send, status }) {
     setSent(ticket);
     send(state.action);
   }
-  return <section className={`claw-controller ${state.team}`}>
+  return <section
+    className={`claw-controller ${state.team}`}
+    data-active={isTurn ? 'true' : 'false'}
+    data-next={isNext ? 'true' : 'false'}
+  >
     <div className="claw-controller-header">
-      <div className="claw-eyebrow"><CircleDot size={15} /> {t(state.team)} <span> / </span> {state.name}</div>
+      <div className="claw-player-badges">
+        <span className="claw-team-pill"><CircleDot size={15} /> {t(state.team)}</span>
+        <strong className="claw-player-name">{state.name}</strong>
+      </div>
       <div className="claw-live-status"><i data-online={status === 'online'} className="claw-dot" />{t(status)}
         <CoreButton className="claw-pad-audio" icon={sound.enabled ? Volume2 : VolumeX}
           aria-label={t(sound.enabled ? 'soundOff' : 'soundOn')} onClick={sound.toggle} />
       </div>
     </div>
     <div className="claw-controller-identity">
-      <h1 aria-live="polite" className={state.nextUp || state.turn ? 'claw-turn' : ''}>{state.frenzy&&state.turn&&state.phase==='reading'?t('frenzy')+' · '+Math.ceil(state.remaining/1000):t(message)}</h1>
-      <div><span>{t('position')} <b>{state.position}</b></span><span>{t('ahead')} <b>{Math.max(0, state.position - 1)}</b></span></div>
+      <h1 aria-live="polite" className={isTurn || isNext ? 'claw-turn' : ''}>
+        {state.frenzy && state.turn && state.phase === 'reading' ? t('frenzy') + ' · ' + Math.ceil(state.remaining / 1000) : t(message)}
+      </h1>
+      <p className="claw-wait-copy" aria-live="polite">{waitCopy}</p>
+      <div><span>{t('position')} <b>{state.position}</b></span><span>{t('ahead')} <b>{aheadCount}</b></span></div>
     </div>
     <div className="claw-controls">
       <Joystick enabled={active} send={send} t={t} fx={sound.tap} />
@@ -590,7 +612,7 @@ export default function ClawActivity({ selectedBook, selectedUnit, words = EMPTY
   })}/>;
   const player=role==='player'&&!remote;
   if (player) return <main className="claw-app claw-pad-page">
-    {state ? <Controller state={state} t={t} send={send} status={status} /> : <div className="claw-join">
+    {state ? <Controller state={state} t={t} english={english} send={send} status={status} /> : <div className="claw-join">
       <div className="claw-brandmark"><Gamepad2 size={33} /></div>
       <div className="claw-eyebrow">{t('preview')}</div><h1>{t('title')}</h1>
       {!credentials ? <>
