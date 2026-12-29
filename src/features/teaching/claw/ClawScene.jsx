@@ -111,24 +111,38 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         parts.coil.position.y = parts.head.position.y + 0.28;
         parts.coil.scale.y = Math.max(0.1, length - 0.45);
         parts.jaws.forEach(arm => { arm.rotation.z = THREE.MathUtils.lerp(0.63,0.27,pose.closed); });
-        // Cheer-charge visual upgrades (Swift Gold Arm at tier >= 1, Apex Gold Claw at tier >= 2)
+        // Cheer-charge visual upgrades (Gold-Red / Gold-Blue gantry + tight subtle glow sleeve)
         const cheerTier = state?.cheer?.[team]?.tier ?? 0;
         if (parts.gantryBarMat) {
           if (cheerTier >= 1) {
-            parts.gantryBarMat.color.set('#ffc93c');
-            parts.gantryBarMat.emissive?.set('#b87400');
-            if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0.55;
+            if (team === 'red') {
+              parts.gantryBarMat.color.set('#ffe299');
+              parts.gantryBarMat.emissive?.set('#ff5e3a');
+              if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0.78;
+            } else {
+              parts.gantryBarMat.color.set('#fff3b0');
+              parts.gantryBarMat.emissive?.set('#2dc8ff');
+              if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0.72;
+            }
           } else {
             parts.gantryBarMat.color.set('#cdd4e3');
             parts.gantryBarMat.emissive?.set('#000000');
             if (parts.gantryBarMat.emissiveIntensity !== undefined) parts.gantryBarMat.emissiveIntensity = 0;
           }
         }
+        if (parts.barGlow) {
+          parts.barGlow.visible = cheerTier >= 1;
+          if (parts.barGlow.visible) {
+            parts.barGlow.material.opacity = cheerTier >= 2
+              ? 0.34 + Math.sin(now * 0.007) * 0.08
+              : 0.24 + Math.sin(now * 0.006) * 0.06;
+          }
+        }
         if (parts.fingerMat) {
           if (cheerTier >= 2) {
-            parts.fingerMat.color.set('#ffe066');
-            parts.fingerMat.emissive?.set('#d48900');
-            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0.65;
+            parts.fingerMat.color.set('#ffeb85');
+            parts.fingerMat.emissive?.set(team === 'red' ? '#f59e0b' : '#eab308');
+            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0.75;
           } else {
             parts.fingerMat.color.set('#cdd4e3');
             parts.fingerMat.emissive?.set('#000000');

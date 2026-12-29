@@ -140,9 +140,19 @@ export function cabinet(stage) {
     }
     const gantryBarMat = chrome.clone();
     const fingerMat = chrome.clone();
+    const barGlowMat = new THREE.MeshBasicMaterial({
+      color: team === 'red' ? '#ffc966' : '#ffe47a',
+      transparent: true,
+      opacity: 0.30,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
     const rail = new THREE.Group(); stage.add(rail);
     rail.position.y = height;
     box(rail,[8.76,0.14,0.15],[0,0,0],gantryBarMat,0.055);
+    const barGlow = box(rail,[8.82,0.22,0.22],[0,0,0],barGlowMat,0.09);
+    barGlow.visible = false;
     box(rail,[8.62,0.024,0.04],[0,-0.062,0.061],signal);
     for (const s of [-1,1]) box(rail,[0.23,0.21,0.31],[s*4.32,0,0],enamel);
     const root = new THREE.Group(); stage.add(root);
@@ -185,7 +195,7 @@ export function cabinet(stage) {
       new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),0,0.012,0);
     ring.rotation.x = -pi/2;
     ring.renderOrder = 5;
-    claws[team] = { rail, root, head, height, cable, coil, ring, jaws, gantryBarMat, fingerMat, haloRing };
+    claws[team] = { rail, root, head, height, cable, coil, ring, jaws, gantryBarMat, fingerMat, haloRing, barGlow };
   }
   box(stage,[9.14,0.23,0.20],[0,-0.085,2.6],pearl,0.09);
   box(stage,[9.02,0.026,0.033],[0,0.027,2.654],warm);
