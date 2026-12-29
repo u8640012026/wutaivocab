@@ -140,15 +140,18 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         }
         if (parts.fingerMat) {
           if (cheerTier >= 2) {
-            parts.fingerMat.color.set('#fff176');
-            parts.fingerMat.emissive?.set('#ffb300');
-            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 1.05;
-            if (parts.fingerMat.roughness !== undefined) parts.fingerMat.roughness = 0.16;
+            // Warm amber-gold (zero yellow-green tint against the cool night backdrop)
+            parts.fingerMat.color.set('#ffd04d');
+            parts.fingerMat.emissive?.set('#e07a00');
+            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0.95;
+            if (parts.fingerMat.roughness !== undefined) parts.fingerMat.roughness = 0.20;
+            if (parts.fingerMat.metalness !== undefined) parts.fingerMat.metalness = 0.55;
           } else {
             parts.fingerMat.color.set('#cdd4e3');
             parts.fingerMat.emissive?.set('#000000');
             if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0;
             if (parts.fingerMat.roughness !== undefined) parts.fingerMat.roughness = 0.22;
+            if (parts.fingerMat.metalness !== undefined) parts.fingerMat.metalness = 0.85;
           }
         }
         if (parts.haloRing) {
@@ -173,13 +176,21 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         if (b.state === 'held') {
           const parts = rig.claws[b.team];
           const clawState = state?.claws?.[b.team];
+          const hasExtra = clawState?.extraBall != null;
           const isExtra = clawState?.extraBall === b.id;
-          if (isExtra) {
-            // Diagonal stagger behind & slightly lower/right so both balls read distinctly without clipping
+          if (hasExtra && isExtra) {
+            // Secondary ball hangs right beneath & slightly right so both read as one double-grab
             root.position.set(
-              parts.root.position.x + 0.56,
-              parts.head.position.y - JAW_OFFSET - 0.56,
-              parts.root.position.z - 0.68
+              parts.root.position.x + 0.42,
+              parts.head.position.y - JAW_OFFSET - 0.62,
+              parts.root.position.z - 0.18
+            );
+          } else if (hasExtra) {
+            // Shift primary ball slightly left when cradling a second bonus ball
+            root.position.set(
+              parts.root.position.x - 0.22,
+              parts.head.position.y - JAW_OFFSET + 0.04,
+              parts.root.position.z + 0.08
             );
           } else {
             root.position.set(parts.root.position.x, parts.head.position.y - JAW_OFFSET, parts.root.position.z);
