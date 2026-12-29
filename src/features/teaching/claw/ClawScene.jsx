@@ -140,22 +140,20 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         }
         if (parts.fingerMat) {
           if (cheerTier >= 2) {
-            parts.fingerMat.color.set('#ffeb85');
-            parts.fingerMat.emissive?.set(team === 'red' ? '#f59e0b' : '#eab308');
-            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0.75;
+            parts.fingerMat.color.set('#fff176');
+            parts.fingerMat.emissive?.set('#ffb300');
+            if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 1.05;
+            if (parts.fingerMat.roughness !== undefined) parts.fingerMat.roughness = 0.16;
           } else {
             parts.fingerMat.color.set('#cdd4e3');
             parts.fingerMat.emissive?.set('#000000');
             if (parts.fingerMat.emissiveIntensity !== undefined) parts.fingerMat.emissiveIntensity = 0;
+            if (parts.fingerMat.roughness !== undefined) parts.fingerMat.roughness = 0.22;
           }
         }
         if (parts.haloRing) {
-          parts.haloRing.visible = cheerTier >= 2;
-          if (parts.haloRing.visible) {
-            const pulse = 1 + Math.sin(now * 0.008) * 0.06;
-            parts.haloRing.scale.set(pulse, pulse, 1);
-            parts.haloRing.material.opacity = 0.62 + Math.sin(now * 0.008) * 0.25;
-          }
+          // Keep fingers unrestricted; show no outer ring wrapping the jaws
+          parts.haloRing.visible = false;
         }
         parts.ring.visible = state?.phase === 'play' && Boolean(state.chosen[team]) && ['idle','descending'].includes(c.state);
         aims[team] = parts.ring.visible ? aimFor(c,state) : null;
