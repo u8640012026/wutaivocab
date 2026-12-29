@@ -36,8 +36,8 @@ export const DailyAdventureGuideOverlay = ({ currentView }) => {
           : 'Tap any villager & hit glowing "AI Chat" to send 1 message for +5 Coins!';
       case 'adv_phonics_quiz':
         return isZh
-          ? `點擊發光的「Quiz 測驗」鈕，完成 ${DAILY_QUICK_QUIZ_COUNT} 題拼讀即領 +5 金幣！`
-          : `Tap the glowing Quiz button & finish ${DAILY_QUICK_QUIZ_COUNT} Q for +5 Coins!`;
+          ? `已自動開啟隨堂聽音小測！完成 ${DAILY_QUICK_QUIZ_COUNT} 題拼讀即領 +5 金幣！`
+          : `Phonics Quiz is ready! Finish ${DAILY_QUICK_QUIZ_COUNT} Q for +5 Coins!`;
       case 'adv_exam_curriculum':
         return isZh
           ? `已為您自動選好範圍！完成 ${DAILY_QUICK_QUIZ_COUNT} 題暖身即領 +5 金幣！`

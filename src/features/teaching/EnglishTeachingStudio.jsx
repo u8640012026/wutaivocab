@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useStudent } from '../../context/StudentContext';
 import { getAvailableSentences } from '../../data/sentencePatterns';
 import {
   CURRICULUM_BOOKS,
@@ -86,10 +87,18 @@ export function EnglishTeachingStudio({
 }) {
   const { lang, setLang } = useI18n();
   const { isDark, toggleTheme } = useTheme();
+  const { activeDailyAdventure } = useStudent();
   const uiLang = lang === 'en' ? 'en' : 'zh';
 
   const initialState = useMemo(() => readInitialStudioState(), []);
   const [activeTab, setActiveTab] = useState(initialState.activeTab);
+
+  // 從今日冒險任務點擊「自然發音小測驗」時，強制切回拼音分頁（避免 sessionStorage 停在活動/單字頁）
+  useEffect(() => {
+    if (activeDailyAdventure?.task?.id === 'adv_phonics_quiz') {
+      setActiveTab('phonics');
+    }
+  }, [activeDailyAdventure?.task?.id]);
   const [selectedBook, setSelectedBook] = useState(initialState.selectedBook);
   const [selectedUnit, setSelectedUnit] = useState(initialState.selectedUnit);
   const [incomingBoardText, setIncomingBoardText] = useState('');

@@ -81,48 +81,6 @@ function useSpriteLoader() {
   return imagesRef;
 }
 
-function drawTinySnowman(ctx, cx, cy, scale = 1) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  // shadow
-  ctx.fillStyle = 'rgba(14, 116, 144, 0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0, 18, 16, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // body
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(0, 6, 14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  // head
-  ctx.beginPath();
-  ctx.arc(0, -10, 10, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  // scarf
-  ctx.fillStyle = '#ef4444';
-  drawRoundedRect(ctx, -9, -4, 18, 5, 2);
-  ctx.fill();
-  // carrot nose & eyes
-  ctx.fillStyle = '#f97316';
-  ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(8, -8);
-  ctx.lineTo(0, -7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(-3.5, -12, 1.5, 0, Math.PI * 2);
-  ctx.arc(3.5, -12, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
 function drawCornerFlag(ctx, x, y, color, flipX = false) {
   ctx.save();
   ctx.translate(x, y);
@@ -231,10 +189,8 @@ function drawArcticBackdrop(ctx, team, effectsEnabled, t, bgImg) {
     }
     ctx.restore();
 
-    // Cute miniature snowmen & team corner pennants (strictly outside SAFE_MARGIN)
+    // Team corner pennants only (no directional snowmen so vertical mirroring stays natural!)
     const flagColor = team === 'red' ? '#ef4444' : '#3b82f6';
-    drawTinySnowman(ctx, 32, team === 'red' ? 92 : 254, 0.95);
-    drawTinySnowman(ctx, STAGE_W - 34, team === 'red' ? 72 : 268, 0.85);
     drawCornerFlag(ctx, 42, 46, flagColor, false);
     drawCornerFlag(ctx, STAGE_W - 42, ARENA_H - 18, flagColor, true);
 

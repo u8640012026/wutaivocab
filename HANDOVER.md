@@ -139,9 +139,13 @@
       - **短／中／長 3D 字磚貼圖（無字）**：`ice_short/med/long.webp`、`stone_short/med/long.webp`（依字磚寬度自動匹配，鎖定時疊加綠光框）。
       - **角色 6 色個人辨識套組（同源 HSL 精準換色，0 額外生圖）**：愛斯基摩 `eskimo_red_0..2.webp`／`eskimo_blue_0..2.webp`、非洲小勇士 `savanna_red_0..2.webp`／`savanna_blue_0..2.webp`（暖 3 色正紅／橘紅／紫紅 vs 冷 3 色寶藍／青藍／靛藍，連動大屏光環／暱稱牌／手機手把個人色）。
       - **野生動物奔跑與漫畫預告頭像**：`rhino_run.webp`／`rhino_portrait.webp`、`elephant_run.webp`（已更新為大幅前後跨步雙格奔跑）／`elephant_portrait.webp`。
-  - **2026-12-29 補充升級（開闊草原連續衝鋒＋撞入即吸＋待機智囊團支援）**：
+  - **2026-12-29 補充升級（開闊草原連續衝鋒＋撞入即吸＋待機智囊團支援＋冰原去倒雪人＋每日任務漏判修復）**：
     - **草原去獸徑與連續隨機 Y 衝鋒**：移除 3 條橫向土路；犀牛／大象改於草地安全範圍內以連續 `yRatio` 鏡像對稱衝鋒（預告期結束正式進場瞬間移除紅光警戒帶），並修復 `launchedUntil` 舊邊界夾限——**被大象／犀牛撞進空作答槽的石磚會立即吸附**（排錯則由隊員頂出重排）。
+    - **北極冰原去倒立雪人**：由 `bg_arctic_raw` 移除左右角落兩隻具方向性的小雪人（備援亦同步移除 `drawTinySnowman`），藍隊上下鏡射後整體對稱且自然零倒立破綻。
     - **待機智囊團支援（[`PushWaitingPad.jsx`](src/features/teaching/push/PushWaitingPad.jsx) / `waitingAssistEnabled` 開關）**：待機 iPad 與當局同景（冰原配冰磚／草原配石磚），學生用手指拖曳（或快點）排句並本機即時判分（零拖曳封包）；送出時傳 1 筆 `wait_submit` 給伺服器，答對鎖綠、答錯交替彈往上方或下方開闊區重拖；全對即噴發 **confetti 煙火彩帶並鎖定螢幕**。當該隊 **≥ 50% 在線待機生**送出後，僅在**該隊**大屏凹槽內以半透明字影顯示「所有已送出者都答對的字槽」，教師齒輪 `⚙️` 可隨時開關（預覽參數：`?view=word-push&waitPreview=1`、`&waitPreview=savanna`、`&demoHints=1`）。
+    - **每日冒險兩項任務漏判修復**：
+      1. **字母巡航迷宮（`adv_game_maze` / [`AlphabetMazeGame.jsx`](src/games/maze/AlphabetMazeGame.jsx)）**：原僅在 `challenge` 10×10 完美通關時透過 `HonorSubmissionCard` 順帶核銷；現改為**全難度（beginner / standard / challenge）抵達結算皆自動核銷**並顯示獎勵橫幅，從每日冒險進場自動切回 6×6 快速 `standard` 局，且從單字館大廳進入過關亦會自動認列今日未完成之迷宮任務。
+      2. **自然發音小測驗（`adv_phonics_quiz` / [`EnglishTeachingStudio.jsx`](src/features/teaching/EnglishTeachingStudio.jsx)、[`PhonicsStudio.jsx`](src/features/teaching/PhonicsStudio.jsx)、[`PhonicsListeningQuiz.jsx`](src/features/teaching/PhonicsListeningQuiz.jsx)、[`DailyAdventureGuideOverlay.jsx`](src/components/DailyAdventureGuideOverlay.jsx)）**：原僅舊版 `QuizView.tsx` 有核銷；現點入每日冒險會**自動切至「拼音 → 隨堂聽音小測」並縮短為 `DAILY_QUICK_QUIZ_COUNT`（1 題）**，答對即刻核銷領幣並顯示慶祝獎勵橫幅（手動從教學館作答亦同步認列）。
   - **驗證與後續**：`node --test scripts/push-room.test.mjs scripts/claw-room.test.mjs scripts/claw-classroom.test.mjs` **33/33** 通過，並完成無頭 Chrome 冰原／草原／待機拖曳／彈出重試／煙火鎖屏／大屏半透明提示／教師開關實景截圖與 `lint`／`build`／6 階段 `smoke_test.mjs` 驗證。**部署提醒**：正式環境 Cloudflare Worker `workers/wutai-claw-do` 需另行執行 `wrangler deploy` 才會上線 `/push-api/*` 雲端連線開房；本機即時試玩與 `npm run push:preview` 區網預覽立即可用。
 
 - **2026-12-27 3D 倫敦西敏街＋跨西敏橋＋泰晤士河南岸實景上線 ＋「去旅遊」世界旅途入口 ＋ 每日任務／八冊秘典／教師台全站檢修**：

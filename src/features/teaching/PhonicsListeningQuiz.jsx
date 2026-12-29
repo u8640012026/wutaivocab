@@ -20,6 +20,8 @@ import { QUIZ_QUESTIONS } from '../phonics/data/phonicsData';
 import { PhonicsCardView } from '../phonics/components/PhonicsCardView';
 import { speakWord, playCardSnapSound } from '../phonics/utils/audio';
 import { soundEngine } from '../../services/audio';
+import { useStudent } from '../../context/StudentContext';
+import { DAILY_QUICK_QUIZ_COUNT } from '../../utils/dailyAdventureHelper';
 import { resolveWordVisual } from './data/teachingWordVisuals';
 
 const shuffleSeeded = (items, seedStr) => {
@@ -53,6 +55,19 @@ export function PhonicsListeningQuiz({
   lang = 'zh',
   onReturnToBoard,
 }) {
+  const {
+    activeDailyAdventure,
+    dailyAdventureTasks,
+    dailyAdventureState,
+    completeDailyAdventureTask,
+  } = useStudent();
+  const isPhonicsDailyActive = activeDailyAdventure?.task?.id === 'adv_phonics_quiz';
+  const isPhonicsInTodayUnfinished =
+    Array.isArray(dailyAdventureTasks) &&
+    dailyAdventureTasks.some((item) => item.id === 'adv_phonics_quiz') &&
+    !(dailyAdventureState?.completedIds || []).includes('adv_phonics_quiz');
+  const canCompletePhonicsDaily = isPhonicsDailyActive || isPhonicsInTodayUnfinished;
+
   const [scopeMode, setScopeMode] = useState(curriculumUnit ? 'unit' : 'all'); // 'unit' | 'all'
   const [voiceMode, setVoiceMode] = useState('computer'); // 'computer' | 'teacher'
   const [showTeacherWord, setShowTeacherWord] = useState(true);
@@ -66,8 +81,28 @@ export function PhonicsListeningQuiz({
   const [hintMessage, setHintMessage] = useState(null);
   const [isCompleted, setIsCompleted] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [dailyPhonicsResult, setDailyPhonicsResult] = useState(null);
 
   const autoAdvanceTimerRef = useRef(null);
+  const dailyTriggeredRef = useRef(false);
+
+  const triggerPhonicsDailyComplete = useCallback(() => {
+    if (!canCompletePhonicsDaily || dailyTriggeredRef.current) return;
+    dailyTriggeredRef.current = true;
+    completeDailyAdventureTask?.('adv_phonics_quiz', {
+      interactionsCount: Math.max(1, currentIndex + 1),
+      skipDurationCheck: true,
+    })
+      ?.then((res) => {
+        if (res?.ok) setDailyPhonicsResult(res);
+      })
+      ?.catch(() => {});
+  }, [canCompletePhonicsDaily, completeDailyAdventureTask, currentIndex]);
+
+  useEffect(() => {
+    if (!isCompleted) return;
+    triggerPhonicsDailyComplete();
+  }, [isCompleted, triggerPhonicsDailyComplete]);
 
   const clearAutoAdvance = useCallback(() => {
     if (autoAdvanceTimerRef.current) {
@@ -97,8 +132,9 @@ export function PhonicsListeningQuiz({
   }, [curriculumUnit?.id, clearAutoAdvance, curriculumUnit]);
 
   const questionPool = useMemo(() => {
+    let basePool = QUIZ_QUESTIONS;
     if (scopeMode === 'unit' && curriculumUnit && Array.isArray(curriculumUnit.drillWords) && curriculumUnit.drillWords.length > 0) {
-      return curriculumUnit.drillWords.map((d, idx) => ({
+      basePool = curriculumUnit.drillWords.map((d, idx) => ({
         id: `${curriculumUnit.id}_drill_${idx}_${d.word}`,
         word: d.word,
         phonemes: d.phonemes,
@@ -108,19 +144,17 @@ export function PhonicsListeningQuiz({
         categoryHint: d.isLetterDrill ? 'basic_consonants' : 'short_vowels',
         isLetterDrill: Boolean(d.isLetterDrill),
       }));
-    }
-
-    if (selectedCardIds && selectedCardIds.size >= 3) {
+    } else if (selectedCardIds && selectedCardIds.size >= 3) {
       const filtered = QUIZ_QUESTIONS.filter((q) =>
         q.phonemes.some((ph) => {
           const card = allCards.find((c) => c.grapheme === ph);
           return card && selectedCardIds.has(card.id);
         })
       );
-      if (filtered.length >= 5) return filtered;
+      if (filtered.length >= 5) basePool = filtered;
     }
-    return QUIZ_QUESTIONS;
-  }, [scopeMode, curriculumUnit, allCards, selectedCardIds]);
+    return isPhonicsDailyActive ? basePool.slice(0, DAILY_QUICK_QUIZ_COUNT) : basePool;
+  }, [scopeMode, curriculumUnit, allCards, selectedCardIds, isPhonicsDailyActive]);
 
   const currentQ = questionPool[currentIndex];
 
@@ -214,6 +248,11 @@ export function PhonicsListeningQuiz({
       setStreak((prev) => prev + 1);
       soundEngine.correct();
 
+      // 答對即刻核銷今日冒險任務（即使在慶祝動畫期間離開也不會漏帳！）
+      if (isPhonicsDailyActive ? currentIndex >= questionPool.length - 1 : stars + 10 >= DAILY_QUICK_QUIZ_COUNT * 10) {
+        triggerPhonicsDailyComplete();
+      }
+
       try {
         confetti({
           particleCount: 85,
@@ -275,12 +314,23 @@ export function PhonicsListeningQuiz({
     setIsCompleted(false);
     setAnswerStatus('idle');
     setHintMessage(null);
+    dailyTriggeredRef.current = false;
+    setDailyPhonicsResult(null);
   };
 
   if (!currentQ) return null;
 
   return (
     <div className="w-full flex-1 flex flex-col items-center justify-between p-2 sm:p-5 max-w-4xl mx-auto">
+      {/* Daily Adventure slim pill */}
+      {(isPhonicsDailyActive || (isPhonicsInTodayUnfinished && !dailyPhonicsResult?.ok)) && !isCompleted && (
+        <div className="w-full mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/70 text-amber-800 dark:text-amber-200 text-xs font-black text-center">
+          {lang === 'zh'
+            ? `🌟 今日冒險體驗：答對 ${DAILY_QUICK_QUIZ_COUNT} 題拼讀即可領取 +5 金幣！`
+            : `🌟 Daily Adventure: Answer ${DAILY_QUICK_QUIZ_COUNT} phonics question for +5 Coins!`}
+        </div>
+      )}
+
       {/* Top Quiz Controls & Scoreboard */}
       <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 sm:px-4 py-2.5 shadow-xs mb-3">
         {/* Scope + Progress */}
@@ -558,6 +608,17 @@ export function PhonicsListeningQuiz({
                 {lang === 'zh' ? `共完成 ${questionPool.length} 題拼讀聽辨挑戰` : `Finished ${questionPool.length} questions`}
               </p>
             </div>
+            {dailyPhonicsResult?.ok && (
+              <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 to-emerald-500/15 border-2 border-amber-400 text-amber-800 dark:text-amber-200 text-xs font-black">
+                {dailyPhonicsResult.isGuestDemo
+                  ? (lang === 'zh' ? '🎉 今日冒險體驗完成！登入座號即可領取 +5 金幣！' : '🎉 Daily Adventure demo done! Sign in to earn +5 Coins!')
+                  : dailyPhonicsResult.alreadyCompleted
+                    ? (lang === 'zh' ? '✅ 今日冒險「自然發音小測驗」已完成！' : '✅ Daily Adventure Phonics Quiz already cleared!')
+                    : (lang === 'zh'
+                        ? `🎉 今日冒險任務達成！獲得 +${dailyPhonicsResult.earnedCoins} 宇宙金幣${dailyPhonicsResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`
+                        : `🎉 Daily Adventure Cleared! +${dailyPhonicsResult.earnedCoins} Coins!`)}
+              </div>
+            )}
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
               <span className="text-xs text-slate-400 font-bold">{lang === 'zh' ? '獲得星星積分' : 'Stars Earned'}</span>
               <p className="text-3xl font-black text-amber-500 mt-0.5 inline-flex items-center justify-center gap-1.5 w-full">

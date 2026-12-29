@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { GlassCard } from '../../components/ui/GlassCard';
 import { Button3D } from '../../components/ui/Button3D';
 import { useI18n } from '../../context/I18nContext';
+import { useStudent } from '../../context/StudentContext';
 import { enterFullscreen, exitFullscreen } from '../../services/fullscreen';
 import { soundEngine, speakEnglish } from '../../services/audio';
 import { generateAlphabetMaze, getRecommendedGridSize } from './mazeGenerator';
@@ -20,6 +21,22 @@ const ALPHABET_LOWER = 'abcdefghijklmnopqrstuvwxyz'.split('');
 
 export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
   const { t, lang } = useI18n();
+  const isZh = lang === 'zh-TW';
+  const {
+    activeDailyAdventure,
+    dailyAdventureTasks,
+    dailyAdventureState,
+    completeDailyAdventureTask
+  } = useStudent();
+  const [dailyAdvResult, setDailyAdvResult] = useState(null);
+  const dailyTaskTriggeredRef = useRef(false);
+
+  const isMazeDailyActive = activeDailyAdventure?.task?.id === 'adv_game_maze';
+  const isMazeInTodayUnfinished =
+    Array.isArray(dailyAdventureTasks) &&
+    dailyAdventureTasks.some((item) => item.id === 'adv_game_maze') &&
+    !(dailyAdventureState?.completedIds || []).includes('adv_game_maze');
+  const canCompleteMazeDaily = isMazeDailyActive || isMazeInTodayUnfinished;
 
   // ── 遊戲模式狀態 ──
   // 'playing' (遊戲中), 'settlement' (通關結算)
@@ -95,6 +112,13 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
   };
 
   // ── 根據難度與設定計算目標序列與網格大小 ──
+  // 從每日冒險任務進場時強制切回 standard 6x6（A–F 快速體驗），避免舊 localStorage 的 challenge 10x10 蓋掉
+  useEffect(() => {
+    if (settings?.dailyAdventureQuick && tier !== 'standard') {
+      setTier('standard');
+    }
+  }, [settings?.dailyAdventureQuick, tier]);
+
   const { sequence, gridRows, gridCols } = useMemo(() => {
     const alphabet = isLowercase ? ALPHABET_LOWER : ALPHABET_UPPER;
 
@@ -141,6 +165,8 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
       setElapsedTime(0);
       setTimerRunning(false);
       lastTouchCellRef.current = null;
+      dailyTaskTriggeredRef.current = false;
+      setDailyAdvResult(null);
       setIsHintActive(tier === 'beginner');
     } catch (e) {
       console.error('Maze generation error:', e);
@@ -201,6 +227,8 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
     setElapsedTime(0);
     setTimerRunning(false);
     lastTouchCellRef.current = null;
+    dailyTaskTriggeredRef.current = false;
+    setDailyAdvResult(null);
   };
 
   // 計時器管理
@@ -260,6 +288,23 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
 
     setGameState('settlement');
   }, [mazeData, elapsedTime]);
+
+  // ── 今日冒險任務自動核銷（全難度 beginner / standard / challenge 皆可解！）──
+  useEffect(() => {
+    if (gameState !== 'settlement' || !canCompleteMazeDaily || dailyTaskTriggeredRef.current) return;
+    dailyTaskTriggeredRef.current = true;
+    const elapsedFromSession = activeDailyAdventure?.startedAt
+      ? (Date.now() - activeDailyAdventure.startedAt)
+      : 0;
+    const durationMs = Math.max(elapsedFromSession, (Number(settlementResult.time) || 0) * 1000);
+    completeDailyAdventureTask?.('adv_game_maze', {
+      durationMs,
+      interactionsCount: Math.max(1, Number(settlementResult.totalCount) || 1),
+      skipDurationCheck: true
+    })?.then((res) => {
+      if (res?.ok) setDailyAdvResult(res);
+    })?.catch(() => {});
+  }, [gameState, canCompleteMazeDaily, settlementResult, activeDailyAdventure, completeDailyAdventureTask]);
 
   // ── 倒退修正：從結算畫面返回迷宮繼續倒退修改 ──
   const handleResumeAndBacktrack = useCallback(() => {
@@ -1288,6 +1333,19 @@ export const AlphabetMazeGame = ({ onBack, qualifyingBook, settings }) => {
               </>
             )}
           </div>
+
+          {/* 今日冒險獎勵橫幅（挑戰級完美通關已由 HonorSubmissionCard 顯示，避免重複） */}
+          {dailyAdvResult?.ok && !(isChallenge && isPerfect) && (
+            <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/15 to-emerald-500/15 border-2 border-amber-400 text-amber-800 dark:text-amber-200 text-xs font-black mb-4">
+              {dailyAdvResult.isGuestDemo
+                ? (isZh ? '🎉 今日冒險體驗完成！登入座號即可領取 +5 金幣！' : '🎉 Daily Adventure demo done! Sign in to earn +5 Coins!')
+                : dailyAdvResult.alreadyCompleted
+                  ? (isZh ? '✅ 今日冒險「字母巡航迷宮」已完成！' : '✅ Daily Adventure Maze already cleared!')
+                  : (isZh
+                      ? `🎉 今日冒險任務達成！獲得 +${dailyAdvResult.earnedCoins} 宇宙金幣${dailyAdvResult.allClearBonusGranted ? '（含全達成加碼 +10！）' : ''}`
+                      : `🎉 Daily Adventure Cleared! +${dailyAdvResult.earnedCoins} Coins!`)}
+            </div>
+          )}
 
           {/* 挑戰級專屬：提報全校 Top 50 榮譽榜 (僅限 100% 完美路線) */}
           {isChallenge ? (

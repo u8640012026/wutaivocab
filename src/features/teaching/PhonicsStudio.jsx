@@ -35,6 +35,7 @@ import {
   speakWord,
 } from '../phonics/utils/audio';
 import { isElementarySafeWord } from '../../services/profanityFilter';
+import { useStudent } from '../../context/StudentContext';
 import { combinePhonicsRow, lookupWordMeaning } from './utils/phonicsCombine';
 
 const MAX_PHONICS_ROWS = 4;
@@ -69,7 +70,17 @@ export function PhonicsStudio({
   lang = 'zh',
   onSendToBoard,
 }) {
-  const [subMode, setSubMode] = useState('board'); // 'board' | 'quiz'
+  const { activeDailyAdventure } = useStudent();
+  const [subMode, setSubMode] = useState(() => (
+    activeDailyAdventure?.task?.id === 'adv_phonics_quiz' ? 'quiz' : 'board'
+  )); // 'board' | 'quiz'
+
+  // 從今日冒險任務點擊「自然發音小測驗」時自動切進隨堂聽音小測
+  useEffect(() => {
+    if (activeDailyAdventure?.task?.id === 'adv_phonics_quiz') {
+      setSubMode('quiz');
+    }
+  }, [activeDailyAdventure?.task?.id]);
   const [pronunciationMode, setPronunciationMode] = useState('phoneme'); // 'phoneme' | 'word'
   const [isSlowBlending, setIsSlowBlending] = useState(false);
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
