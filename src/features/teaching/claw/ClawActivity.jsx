@@ -289,7 +289,15 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
         )}
       </div>
     )}
-    {state?.frenzy && phase==='reading' && <div className="claw-prompt"><h2>{t('frenzy')}</h2><strong className="claw-clock heartbeat">{countdown}</strong></div>}
+    {state?.frenzy && phase==='reading' && (
+      <div className="claw-prompt cr-frenzy-intro">
+        <h2>{t('frenzy')}</h2>
+        <p className="cr-frenzy-tap-hint">
+          {english ? 'TAP CHARGE! Gold Arm → Double-Grab Claw!' : '👆 狂按「集氣」！解鎖金臂 → 雙球金爪！'}
+        </p>
+        <strong className="claw-clock heartbeat">{countdown}</strong>
+      </div>
+    )}
     {state?.question && <div className="claw-prompt">
       <h2><TextWithDirection active={state.question.direction} text={english ? state.question.en : state.question.zh} /></h2>
       {teacher ? <button type="button" className="claw-clock heartbeat" aria-label={t('add')} title={t('add')} onClick={() => send('add')}>{countdown}</button>

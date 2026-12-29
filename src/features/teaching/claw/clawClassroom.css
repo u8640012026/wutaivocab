@@ -126,6 +126,26 @@
   .cr-thermo[data-tier="2"] { animation:none; }
   .cr-thermo-mask { transition:none; }
 }
+.cr-frenzy-intro { display:grid; justify-items:center; gap:0.35rem; }
+.cr-frenzy-tap-hint {
+  margin:0;
+  padding:0.28em 0.85em;
+  border-radius:999px;
+  background:linear-gradient(90deg, #b45309, #f59e0b, #b45309);
+  color:#fffbeb;
+  font-size:clamp(0.9rem, 2vw, 1.55rem);
+  font-weight:950;
+  letter-spacing:0.03em;
+  box-shadow:0 0 18px rgba(251, 191, 36, 0.72);
+  animation:cr-tap-bounce 0.55s ease-in-out infinite alternate;
+}
+@keyframes cr-tap-bounce {
+  from { transform:scale(0.97); }
+  to { transform:scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-frenzy-tap-hint { animation:none; }
+}
 .cr-warning {position:absolute;left:50%;top:1%;transform:translateX(-50%);z-index:10;padding:12px;background:#fff0c9;color:#481727;border-radius:14px;}
 .cr-remote {display:grid;place-items:center;min-height:100dvh;padding:clamp(0px,2vw,26px);background:var(--page)}
 .cr-desk {display:flex;flex-direction:column; color:var(--ink);background:var(--panel);border:1px solid var(--line);

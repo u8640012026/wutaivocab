@@ -174,7 +174,18 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         if (!root.visible) continue;
         if (b.state === 'held') {
           const parts = rig.claws[b.team];
-          root.position.set(parts.root.position.x,parts.head.position.y-JAW_OFFSET,parts.root.position.z);
+          const clawState = state?.claws?.[b.team];
+          const isExtra = clawState?.extraBall === b.id;
+          if (isExtra) {
+            // Staggered behind & slightly offset so both balls read clearly without clipping
+            root.position.set(
+              parts.root.position.x + 0.36,
+              parts.head.position.y - JAW_OFFSET - 0.16,
+              parts.root.position.z - 0.78
+            );
+          } else {
+            root.position.set(parts.root.position.x, parts.head.position.y - JAW_OFFSET, parts.root.position.z);
+          }
         } else {
           const t = inMotion && b.state !== 'enter' ? 0.64 : 1;
           root.position.x += (b.x-root.position.x)*t;

@@ -11,7 +11,7 @@ export const makeToken = () => randomBytes(12).toString('base64url');
 
 function newClaw(team) {
   return { x: team === 'red' ? -2.75 : 2.75, z: -1.95, state: 'idle', start: 0, end: 0,
-    ball: null, axisX: 0, axisZ: 0, lastMove: 0, target: null, coverage: 0, order: 0 };
+    ball: null, extraBall: null, axisX: 0, axisZ: 0, lastMove: 0, target: null, coverage: 0, order: 0 };
 }
 
 import { validateDeck, editDeck, roundOptions } from './claw-options.mjs';
@@ -150,7 +150,10 @@ export class ClawRoom {
     this.cheerCounts = { red: new Map(), blue: new Map() };
     this.cheer = { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } };
     this.playStart = 0;
-    for (const claw of Object.values(this.claws)) claw.threshold = card.threshold;
+    for (const claw of Object.values(this.claws)) {
+      claw.threshold = card.threshold;
+      claw.extraBall = null;
+    }
     this.phase = 'reading';
     this.readStart = this.elapsed;
     this.deadline = this.elapsed + this.readingSeconds * 1000;
@@ -362,6 +365,13 @@ export class ClawRoom {
       const ball = this.balls.find((entry) => entry.id === claw.ball);
       this.touch(now);
       releaseBall(ball, claw, this.elapsed, this.order++);
+      if (claw.extraBall != null) {
+        const extra = this.balls.find((entry) => entry.id === claw.extraBall);
+        if (extra && extra.state === 'held') {
+          releaseBall(extra, { x: claw.x, z: claw.z, ball: extra.id }, this.elapsed, this.order++);
+        }
+        claw.extraBall = null;
+      }
       claw.state = 'idle';
       claw.ball = null;
     }
@@ -432,6 +442,21 @@ export class ClawRoom {
         claw.low = ball.y;
         ball.state = 'held';
         ball.team = team;
+        claw.extraBall = null;
+        // Frenzy + Apex Gold Claw (tier >= 2) allows grabbing a staggered second bonus ball
+        const isFrenzy = Boolean(this.deck[this.index]?.frenzy);
+        if (isFrenzy && (this.cheer?.[team]?.tier ?? 0) >= 2) {
+          const extra = this.balls
+            .filter((entry) => entry.id !== ball.id && entry.state === 'pool')
+            .map((entry) => ({ entry, dist: Math.hypot(entry.x - claw.x, entry.z - claw.z) }))
+            .filter((item) => item.dist <= 1.55)
+            .sort((a, b) => a.dist - b.dist)[0]?.entry;
+          if (extra) {
+            claw.extraBall = extra.id;
+            extra.state = 'held';
+            extra.team = team;
+          }
+        }
       }
       Object.assign(claw, { state: 'lifting', start: claw.end, end: claw.end + LIFT_MS });
     }
