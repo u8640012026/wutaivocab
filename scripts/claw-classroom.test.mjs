@@ -25,12 +25,15 @@ function prepare(options={},count=2) {
   return {room,teacher,controls,step,send,act,drop};
 }
 
-test('Frenzy locks for 3 seconds, keeps counting, and doubles only match points',()=>{
+test('Frenzy shows 2s surprise intro then locks for 3s countdown, keeps counting, and doubles only match points',()=>{
   const {room,teacher,act,controls,drop,step}=prepare({frenzy:true,double:true,buzz:true});
   act('start');
   assert.equal(room.view(teacher).question,null);
+  assert.equal(room.view(teacher).cheerOpen,false);
   assert.equal(room.balls.length,22);
   assert.ok(room.balls.every(b=>!b.label));
+  step(2000);
+  assert.equal(room.view(teacher).cheerOpen,true);
   step(2999);
   assert.equal(room.view(controls[0]).canAct,false);
   step(1);
@@ -54,7 +57,7 @@ test('Frenzy locks for 3 seconds, keeps counting, and doubles only match points'
 
 test('Frenzy tie after deadline, no point for an unreleased ball',()=>{
   const {room,act,drop,step}=prepare({frenzy:true});
-  act('start');step(12980);
+  act('start');step(14980);
   drop(0,room.balls[0]);drop(1,room.balls[1]);step(900);
   assert.deepEqual(room.tally,{red:1,blue:1});
   assert.deepEqual(room.score,{red:0,blue:0});

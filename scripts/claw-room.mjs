@@ -11,7 +11,7 @@ export const makeToken = () => randomBytes(12).toString('base64url');
 
 function newClaw(team) {
   return { x: team === 'red' ? -2.75 : 2.75, z: -1.95, state: 'idle', start: 0, end: 0,
-    ball: null, extraBall: null, axisX: 0, axisZ: 0, lastMove: 0, target: null, coverage: 0, order: 0 };
+    ball: null, axisX: 0, axisZ: 0, lastMove: 0, target: null, coverage: 0, order: 0 };
 }
 
 import { validateDeck, editDeck, roundOptions } from './claw-options.mjs';
@@ -146,17 +146,16 @@ export class ClawRoom {
     this.autoAt = 0;
     this.buzz = card.buzz && !card.frenzy;
     this.duration = card.seconds * 1000;
+    // Frenzy has a 2-second surprise intro (no number) + 3-second charge countdown (T = 3)
     this.readingSeconds = card.frenzy ? 3 : card.read;
+    this.frenzyIntroMs = card.frenzy ? 2000 : 0;
     this.cheerCounts = { red: new Map(), blue: new Map() };
     this.cheer = { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } };
     this.playStart = 0;
-    for (const claw of Object.values(this.claws)) {
-      claw.threshold = card.threshold;
-      claw.extraBall = null;
-    }
+    for (const claw of Object.values(this.claws)) claw.threshold = card.threshold;
     this.phase = 'reading';
     this.readStart = this.elapsed;
-    this.deadline = this.elapsed + this.readingSeconds * 1000;
+    this.deadline = this.elapsed + this.frenzyIntroMs + this.readingSeconds * 1000;
     this.paused = false;
   }
 
@@ -175,7 +174,8 @@ export class ClawRoom {
     const tier = ratio >= 1 ? 2 : ratio >= 3.8 / 5 ? 1 : 0;
     this.cheer[team] = { ratio, tier };
     const card = this.deck[this.index];
-    this.claws[team].threshold = tier >= 2 ? 0.36 : card.threshold;
+    // Magnet claw: 0.10 coverage threshold in Frenzy, 0.36 in normal rounds
+    this.claws[team].threshold = tier >= 2 ? (card.frenzy ? 0.10 : 0.36) : card.threshold;
   }
 
   playAt(time) {
@@ -365,13 +365,6 @@ export class ClawRoom {
       const ball = this.balls.find((entry) => entry.id === claw.ball);
       this.touch(now);
       releaseBall(ball, claw, this.elapsed, this.order++);
-      if (claw.extraBall != null) {
-        const extra = this.balls.find((entry) => entry.id === claw.extraBall);
-        if (extra && extra.state === 'held') {
-          releaseBall(extra, { x: claw.x, z: claw.z, ball: extra.id }, this.elapsed, this.order++);
-        }
-        claw.extraBall = null;
-      }
       claw.state = 'idle';
       claw.ball = null;
     }
@@ -442,21 +435,6 @@ export class ClawRoom {
         claw.low = ball.y;
         ball.state = 'held';
         ball.team = team;
-        claw.extraBall = null;
-        // Frenzy + Apex Gold Claw (tier >= 2) allows grabbing a staggered second bonus ball
-        const isFrenzy = Boolean(this.deck[this.index]?.frenzy);
-        if (isFrenzy && (this.cheer?.[team]?.tier ?? 0) >= 2) {
-          const extra = this.balls
-            .filter((entry) => entry.id !== ball.id && entry.state === 'pool')
-            .map((entry) => ({ entry, dist: Math.hypot(entry.x - claw.x, entry.z - claw.z) }))
-            .filter((item) => item.dist <= 1.55)
-            .sort((a, b) => a.dist - b.dist)[0]?.entry;
-          if (extra) {
-            claw.extraBall = extra.id;
-            extra.state = 'held';
-            extra.team = team;
-          }
-        }
       }
       Object.assign(claw, { state: 'lifting', start: claw.end, end: claw.end + LIFT_MS });
     }
@@ -464,7 +442,9 @@ export class ClawRoom {
       const claw = this.claws[team];
       if (claw.state === 'lifting' && this.elapsed >= claw.end) claw.state = claw.ball === null ? 'idle' : 'held';
       if (['idle', 'held'].includes(claw.state) && this.elapsed - claw.lastMove < 140) {
-        const boost = (this.cheer?.[team]?.tier ?? 0) >= 1 ? 1.2 : 1;
+        const isFrenzy = Boolean(this.deck[this.index]?.frenzy);
+        // Frenzy default +20%, cheer tier >= 1 adds another +20%
+        const boost = (isFrenzy ? 1.2 : 1) + ((this.cheer?.[team]?.tier ?? 0) >= 1 ? 0.2 : 0);
         const distance = delta * 0.0033 * boost;
         claw.x = clamp(claw.x + claw.axisX * distance, -FIELD.x + 0.35, FIELD.x - 0.35);
         claw.z = clamp(claw.z + claw.axisZ * distance, -FIELD.z + 0.33, FIELD.z - 0.33);
@@ -480,13 +460,16 @@ export class ClawRoom {
     const chosen = Object.fromEntries(TEAMS.map((team) => [team, lineup[team]?.name || null]));
     const readyTeams = preparing ? Object.values(starters).filter(Boolean).length : 0;
     const card = this.deck[this.index];
+    const readingRemaining = Math.max(0, this.deadline - this.elapsed);
+    const cheerOpen = this.phase === 'reading' && (!card.frenzy || this.elapsed - this.readStart >= (this.frenzyIntroMs || 0));
     const common = { frenzy: card.frenzy, points: card.weight * (card.double ? 2 : 1), tally: this.tally,
       auto: this.auto, autoSeconds: this.autoAt ? Math.max(0,Math.ceil((this.autoAt-this.last)/1000)) : 0,
       code: this.code, phase: this.phase, readyTeams, paused: this.paused, locked: this.locked, serial: this.serial,
       index: this.index, total: this.deck.length, score: this.score, count, chosen, result: this.result,
       readingSeconds: this.readingSeconds || (card.frenzy ? 3 : card.read),
+      cheerOpen,
       cheer: this.cheer || { red: { ratio: 0, tier: 0 }, blue: { ratio: 0, tier: 0 } },
-      remaining: Math.max(0, this.deadline - this.elapsed) };
+      remaining: readingRemaining };
     if (identity.role === 'player') {
       const player = identity.player;
       const team = player.team;

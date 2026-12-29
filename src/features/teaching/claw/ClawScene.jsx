@@ -175,26 +175,7 @@ export function ClawScene({ snapshot, dark, unavailable }) {
         if (!root.visible) continue;
         if (b.state === 'held') {
           const parts = rig.claws[b.team];
-          const clawState = state?.claws?.[b.team];
-          const hasExtra = clawState?.extraBall != null;
-          const isExtra = clawState?.extraBall === b.id;
-          if (hasExtra && isExtra) {
-            // Secondary ball hangs right beneath & slightly right so both read as one double-grab
-            root.position.set(
-              parts.root.position.x + 0.42,
-              parts.head.position.y - JAW_OFFSET - 0.62,
-              parts.root.position.z - 0.18
-            );
-          } else if (hasExtra) {
-            // Shift primary ball slightly left when cradling a second bonus ball
-            root.position.set(
-              parts.root.position.x - 0.22,
-              parts.head.position.y - JAW_OFFSET + 0.04,
-              parts.root.position.z + 0.08
-            );
-          } else {
-            root.position.set(parts.root.position.x, parts.head.position.y - JAW_OFFSET, parts.root.position.z);
-          }
+          root.position.set(parts.root.position.x, parts.head.position.y - JAW_OFFSET, parts.root.position.z);
         } else {
           const t = inMotion && b.state !== 'enter' ? 0.64 : 1;
           root.position.x += (b.x-root.position.x)*t;

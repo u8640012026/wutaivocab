@@ -292,10 +292,18 @@ function Stage({ state, t, english, dark, teacher = false, send, origin, childre
     {state?.frenzy && phase==='reading' && (
       <div className="claw-prompt cr-frenzy-intro">
         <h2>{t('frenzy')}</h2>
-        <p className="cr-frenzy-tap-hint">
-          {english ? 'TAP CHARGE! Gold Arm → Double-Grab Claw!' : '👆 狂按「集氣」！解鎖金臂 → 雙球金爪！'}
-        </p>
-        <strong className="claw-clock heartbeat">{countdown}</strong>
+        {state.cheerOpen ? (
+          <>
+            <p className="cr-frenzy-tap-hint">
+              {english ? 'TAP CHARGE! Boost Speed → Magnet Claw!' : '👆 狂按「集氣」！加速金臂 → 磁力金爪！'}
+            </p>
+            <strong className="claw-clock heartbeat">{Math.min(3, countdown)}</strong>
+          </>
+        ) : (
+          <p className="cr-frenzy-tap-hint">
+            {english ? 'Get Ready — Bonus Speed Round!' : '驚喜狂歡回合 · 準備集氣！'}
+          </p>
+        )}
       </div>
     )}
     {state?.question && <div className="claw-prompt">
@@ -431,7 +439,7 @@ function Controller({ state, t, english, send, status }) {
   const active = status === 'online' && state.canMove;
   const isTurn = Boolean(state.turn && state.phase !== 'finished');
   const isNext = Boolean(!isTurn && state.nextUp && state.phase !== 'finished');
-  const isCheering = Boolean(!state.turn && state.phase === 'reading' && !state.paused);
+  const isCheering = Boolean(!state.turn && state.phase === 'reading' && state.cheerOpen !== false && !state.paused);
   const readingSeconds = Math.max(3, Number(state.readingSeconds) || (state.frenzy ? 3 : 7));
   const maxCheer = Math.round(readingSeconds * 5);
   const cheerRatio = Math.min(1, cheerCount / maxCheer);
@@ -527,8 +535,10 @@ function Controller({ state, t, english, send, status }) {
       </div>
     </div>
     <div className="claw-controller-identity">
-      <h1 aria-live="polite" className={isTurn || isNext || isCheering ? 'claw-turn' : ''}>
-        {state.frenzy && state.turn && state.phase === 'reading' ? t('frenzy') + ' · ' + Math.ceil(state.remaining / 1000) : t(message)}
+      <h1 aria-live="polite" className={isTurn || isNext ? 'claw-turn' : ''}>
+        {state.frenzy && state.turn && state.phase === 'reading'
+          ? (state.cheerOpen ? `${t('frenzy')} · ${Math.min(3, Math.ceil(state.remaining / 1000))}` : t('frenzy'))
+          : t(message)}
       </h1>
       <p className="claw-wait-copy" aria-live="polite">{waitCopy}</p>
       <div><span>{t('position')} <b>{state.position}</b></span><span>{t('ahead')} <b>{aheadCount}</b></span></div>
