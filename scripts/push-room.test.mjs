@@ -269,10 +269,11 @@ test('Savanna symmetrical stampede: rhino bounces & prevents snap, elephant clea
   assert.equal(room.arenas.red.stampede.animal, room.arenas.blue.stampede.animal);
   assert.equal(room.arenas.red.stampede.side, room.arenas.blue.stampede.side);
   assert.equal(room.arenas.red.stampede.lane, room.arenas.blue.stampede.lane);
+  assert.equal(room.arenas.red.stampede.yRatio, room.arenas.blue.stampede.yRatio);
   assert.equal(room.arenas.red.stampede.phase, 'warning');
   assert.equal(room.arenas.blue.stampede.phase, 'warning');
-  assert.equal(room.arenas.red.stampede.y, getStampedeLaneY(room.arenas.red.stampede.animal, room.arenas.red.stampede.lane, 'red'));
-  assert.equal(room.arenas.blue.stampede.y, getStampedeLaneY(room.arenas.blue.stampede.animal, room.arenas.blue.stampede.lane, 'blue'));
+  assert.equal(room.arenas.red.stampede.y, getStampedeLaneY(room.arenas.red.stampede.animal, room.arenas.red.stampede.yRatio, 'red'));
+  assert.equal(room.arenas.blue.stampede.y, getStampedeLaneY(room.arenas.blue.stampede.animal, room.arenas.blue.stampede.yRatio, 'blue'));
 
   // Direct physics test: rhino launches block & bounces off boundary; launched block does NOT snap;
   // player in SUBMIT_ZONE and snapped block are immune!
@@ -609,4 +610,20 @@ test('PushRoom batch rotation (1,2,3 -> 4,5,6), waiting player rejection/minimal
   assert.equal(room.paused, true);
   room.input(newTeacher, { type: 'resume', serial: room.serial }, now);
   assert.equal(room.paused, false);
+});
+
+test('continuous stampede yRatio mirrors exactly between Red and Blue and stays inside safe grass bounds', () => {
+  const redLayout = getArenaLayout('red');
+  const blueLayout = getArenaLayout('blue');
+  for (const [animal, halfH] of [['rhino', RHINO_HALF_H], ['elephant', ELEPHANT_HALF_H]]) {
+    for (const ratio of [0, 0.23, 0.67, 1]) {
+      const yRed = getStampedeLaneY(animal, ratio, 'red');
+      const yBlue = getStampedeLaneY(animal, ratio, 'blue');
+      assert.ok(Math.abs((yRed + yBlue) - ARENA_H) < 0.2, `Expected mirror symmetry for ${animal}@${ratio}: ${yRed} + ${yBlue} != ${ARENA_H}`);
+      assert.ok(yRed - halfH >= redLayout.fieldMinY + 2 - 0.1, `Red ${animal}@${ratio} top edge violated`);
+      assert.ok(yRed + halfH <= redLayout.fieldMaxY - 2 + 0.1, `Red ${animal}@${ratio} bottom edge violated`);
+      assert.ok(yBlue - halfH >= blueLayout.fieldMinY + 2 - 0.1, `Blue ${animal}@${ratio} top edge violated`);
+      assert.ok(yBlue + halfH <= blueLayout.fieldMaxY - 2 + 0.1, `Blue ${animal}@${ratio} bottom edge violated`);
+    }
+  }
 });

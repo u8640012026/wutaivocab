@@ -538,14 +538,15 @@ export default function PushActivity({
           if (!ref.stampedeEvent && ref.nextStampedeMs <= 0) {
             const animal = Math.random() < 0.5 ? 'rhino' : 'elephant';
             const side = Math.random() < 0.5 ? 'left' : 'right';
-            const lanes = ['top', 'mid', 'bottom'];
-            const lane = lanes[Math.floor(Math.random() * lanes.length)];
+            const yRatio = Math.round(Math.random() * 1000) / 1000;
+            const lane = yRatio < 0.34 ? 'top' : yRatio > 0.66 ? 'bottom' : 'mid';
             ref.stampedeSeq += 1;
             ref.stampedeEvent = {
               id: `st-${ref.stampedeSeq}`,
               animal,
               side,
               lane,
+              yRatio,
               warningStart: simNow,
               chargeStart: simNow + STAMPEDE_WARN_MS,
               durationMs: STAMPEDE_WARN_MS + (animal === 'rhino' ? 2500 : 4400),

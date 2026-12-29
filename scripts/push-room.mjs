@@ -789,8 +789,8 @@ export class PushRoom {
           ? (this.rng() < 0.55 ? 'rhino' : 'elephant')
           : (this.rng() < 0.55 ? 'elephant' : 'rhino');
         const side = this.rng() < 0.5 ? 'left' : 'right';
-        const lanes = ['top', 'mid', 'bottom'];
-        const lane = lanes[Math.floor(this.rng() * lanes.length)];
+        const yRatio = Math.round(this.rng() * 1000) / 1000;
+        const lane = yRatio < 0.34 ? 'top' : yRatio > 0.66 ? 'bottom' : 'mid';
         const speed = animal === 'elephant' ? ELEPHANT_SPEED : RHINO_SPEED;
         const chargeDuration = Math.ceil(((STAGE_W + 240) / speed) * 1000);
         this.stampedeSeq += 1;
@@ -799,6 +799,7 @@ export class PushRoom {
           animal,
           side,
           lane,
+          yRatio,
           warningStart: this.elapsed,
           chargeStart: this.elapsed + STAMPEDE_WARN_MS,
           durationMs: STAMPEDE_WARN_MS + chargeDuration,

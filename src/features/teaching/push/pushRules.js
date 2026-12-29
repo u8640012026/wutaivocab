@@ -195,10 +195,19 @@ export function getStampedeHalfH(animal) {
   return animal === 'elephant' ? ELEPHANT_HALF_H : RHINO_HALF_H;
 }
 
-export function getStampedeLaneY(animal, lane = 'mid', team = 'red') {
+export function getStampedeLaneY(animal, laneOrRatio = 'mid', team = 'red') {
   const layout = getArenaLayout(team);
   const halfH = getStampedeHalfH(animal);
-  const rawY = layout.stampedeLanes[lane] ?? layout.stampedeLanes.mid;
+  const minY = layout.fieldMinY + halfH + 2;
+  const maxY = layout.fieldMaxY - halfH - 2;
+  if (typeof laneOrRatio === 'number' && Number.isFinite(laneOrRatio)) {
+    const ratio = clamp(laneOrRatio, 0, 1);
+    const rawY = layout.ejectDirY > 0
+      ? minY + ratio * (maxY - minY)
+      : maxY - ratio * (maxY - minY);
+    return Math.round(clamp(rawY, minY, maxY) * 10) / 10;
+  }
+  const rawY = layout.stampedeLanes[laneOrRatio] ?? layout.stampedeLanes.mid;
   // Clamp strictly inside open field so neither rhino nor elephant ever overlaps answer strip or submit zone
-  return clamp(rawY, layout.fieldMinY + halfH + 2, layout.fieldMaxY - halfH - 2);
+  return clamp(rawY, minY, maxY);
 }

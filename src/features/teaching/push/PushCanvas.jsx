@@ -332,28 +332,6 @@ function drawSavannaBackdrop(ctx, team, bgImg) {
   }
   ctx.restore();
 
-  // 3 Open left/right wildlife dirt trails (NO side fences!) + subtle hoofprints
-  const drawTrail = (yCenter, h) => {
-    const trailGrad = ctx.createLinearGradient(0, yCenter - h / 2, 0, yCenter + h / 2);
-    trailGrad.addColorStop(0, 'rgba(180, 134, 68, 0)');
-    trailGrad.addColorStop(0.22, 'rgba(180, 134, 68, 0.28)');
-    trailGrad.addColorStop(0.78, 'rgba(180, 134, 68, 0.28)');
-    trailGrad.addColorStop(1, 'rgba(180, 134, 68, 0)');
-    ctx.fillStyle = trailGrad;
-    ctx.fillRect(0, yCenter - h / 2, STAGE_W, h);
-
-    ctx.fillStyle = 'rgba(113, 63, 18, 0.14)';
-    for (let hx = 40; hx < STAGE_W - 30; hx += 96) {
-      const hy = yCenter + ((hx / 96) % 2 === 0 ? -7 : 7);
-      ctx.beginPath();
-      ctx.ellipse(hx, hy, 6, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  };
-  drawTrail(layout.stampedeLanes.top, 44);
-  drawTrail(layout.stampedeLanes.mid, 44);
-  drawTrail(layout.stampedeLanes.bottom, 44);
-
   // Tropical fern clusters & small pebbles along open field outer edges
   const fernY = team === 'red' ? 324 : 32;
   drawFernCluster(ctx, 135, fernY, 0.85, 0.1);

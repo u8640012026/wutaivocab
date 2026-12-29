@@ -671,7 +671,8 @@ function stepSubArena(arena, dtMs, stepNow, options) {
   // 5. Savanna symmetrical stampede event
   const ev = options?.stampedeEvent || null;
   if (arena.biome === 'savanna' && arena.effectsEnabled && ev) {
-    const y = getStampedeLaneY(ev.animal, ev.lane, arena.team);
+    const laneOrRatio = typeof ev.yRatio === 'number' && Number.isFinite(ev.yRatio) ? ev.yRatio : ev.lane;
+    const y = getStampedeLaneY(ev.animal, laneOrRatio, arena.team);
     const halfH = getStampedeHalfH(ev.animal);
     const speed = ev.animal === 'elephant' ? ELEPHANT_SPEED : RHINO_SPEED;
     const halfW = ev.animal === 'elephant' ? 48 : 38;
@@ -683,6 +684,7 @@ function stepSubArena(arena, dtMs, stepNow, options) {
         animal: ev.animal,
         side: ev.side,
         lane: ev.lane,
+        yRatio: typeof ev.yRatio === 'number' ? ev.yRatio : undefined,
         phase: 'warning',
         y,
         halfH,
@@ -701,6 +703,7 @@ function stepSubArena(arena, dtMs, stepNow, options) {
           animal: ev.animal,
           side: ev.side,
           lane: ev.lane,
+          yRatio: typeof ev.yRatio === 'number' ? ev.yRatio : undefined,
           phase: 'charging',
           y,
           halfH,
