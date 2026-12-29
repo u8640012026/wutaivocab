@@ -6,6 +6,7 @@ import { PhonicsJumpGame } from './PhonicsJumpGame';
 import { SayTheWordOnBeatGame } from './SayTheWordOnBeatGame';
 
 const ClawPreview = lazy(() => import('./claw/ClawActivity'));
+const WordPushPreview = lazy(() => import('./push/PushActivity'));
 
 const ACTIVITIES = [
   {
@@ -73,6 +74,20 @@ const ACTIVITIES = [
     artworkColor: 'from-rose-100/90 to-rose-50 dark:from-rose-900/55 dark:to-slate-900',
     render: ({ selectedBook, selectedUnit, unitVocab, unitSentences }) => (
       <Suspense fallback={null}><ClawPreview embedded sentences={unitSentences} selectedBook={selectedBook} selectedUnit={selectedUnit} words={unitVocab} /></Suspense>
+    ),
+  },
+  {
+    id: 'word-push',
+    artwork: '/assets/teaching/word_push.png',
+    zh: '極地草原推句大賽',
+    en: 'Word Push',
+    detailZh: '合力推冰磚石頭排句型',
+    detailEn: 'Push word blocks together to build sentences',
+    projectByDefault: true,
+    color: 'from-white to-cyan-50 border-cyan-200/80 hover:border-cyan-400 dark:from-slate-900 dark:to-cyan-950/35 dark:border-cyan-800/60 dark:hover:border-cyan-600',
+    artworkColor: 'from-cyan-100/90 to-sky-50 dark:from-cyan-900/55 dark:to-slate-900',
+    render: ({ selectedBook, selectedUnit, unitVocab, unitSentences }) => (
+      <Suspense fallback={null}><WordPushPreview embedded sentences={unitSentences} selectedBook={selectedBook} selectedUnit={selectedUnit} words={unitVocab} /></Suspense>
     ),
   },
 ];

@@ -58,6 +58,7 @@ import { fetchWordsFromDb } from './services/supabase';
 import { soundEngine } from './services/audio';
 
 const ClawPreview = lazy(() => import('./features/teaching/claw/ClawActivity'));
+const WordPushPreview = lazy(() => import('./features/teaching/push/PushActivity'));
 const WutaiMartGame = lazy(() => import('./games/wutai-mart/WutaiMartGame'));
 
 class ErrorBoundary extends React.Component {
@@ -147,6 +148,7 @@ export function App() {
       if (!target || target === 'home' || target === 'portal') return 'portal';
       if (target === 'vocab' || target === 'lobby') return 'lobby';
       if (ClawPreview && target === 'claw') return 'claw';
+      if (WordPushPreview && target === 'word-push') return 'word-push';
 
       const VALID_VIEWS = [
         'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'say-on-beat', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
@@ -311,6 +313,10 @@ export function App() {
     if (ClawPreview) {
       const params = new URLSearchParams(window.location.search);
       if (params.get('view') === 'claw' && params.has('room') && (params.has('clawJoin') || params.has('screen'))) {
+        setIsLoading(false);
+        return;
+      }
+      if (params.get('view') === 'word-push' && params.has('room') && (params.has('pushJoin') || params.has('pushTeacher') || params.has('screen'))) {
         setIsLoading(false);
         return;
       }
@@ -736,6 +742,9 @@ export function App() {
 
   if (ClawPreview && currentView === 'claw') {
     return <ErrorBoundary><Suspense fallback={null}><ClawPreview words={words} onBack={() => handleNavigate('teaching')} /></Suspense></ErrorBoundary>;
+  }
+  if (WordPushPreview && currentView === 'word-push') {
+    return <ErrorBoundary><Suspense fallback={null}><WordPushPreview words={words} onBack={() => handleNavigate('teaching')} /></Suspense></ErrorBoundary>;
   }
 
   // 當處於單字學習遊戲或大廳且單字尚未同步完成時顯示輕量載入動畫

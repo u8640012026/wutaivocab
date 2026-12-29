@@ -128,6 +128,19 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-29 《極地草原推句大賽 / Word Push》課堂投影活動實作上線（`?view=word-push` / 英語教學館 → 本課活動；A2 大操場版 ＋ 拋物線退磚冰滑）**：
+  - **版面與核心規則（A2 開放大操場）**：為徹底打破「上中下三排」擁擠感，改採 **紅隊作答槽靠上（`y: 15..61`）、藍隊作答槽靠下（`y: 295..341`）鏡像對稱** ＋ 精巧比例（字磚高 `38px`、小人 `44px`、外緣 `SAFE_MARGIN_X=48 / Y=26`），每隊釋放完整 **`256px × 1184px`** 開放大操場（可容納 3 條平行犀牛／大象衝鋒橫道）。常駐比分／倒數／暫停／QR／齒輪／音量／全螢幕浮鈕全面移至**中央分隔中線兩側**，紅藍兩隊整條作答槽、`紅隊`/`藍隊` 徽章與 `送出` 區 100% 零遮蔽。
+  - **拋物線退磚（不輾人）＋ 冰原落地慣性滑行**：手動退磚（右手「推」鍵）或送出答錯彈開時，字磚以 **`280ms` 拋物線飛越人物頭頂**並挑選安全空位落地（空中零碰撞不壓人）；**北極冰原（特效開啟時）落地後再帶動慣性滑行一小段距離**才停下，落地瞬間若遇其他磚／人則自動柔和排斥不疊加。
+  - **架構與檔案**：依 [`docs/PUSH_WORD_CLASSROOM_GAME_SPEC.md`](docs/PUSH_WORD_CLASSROOM_GAME_SPEC.md) 完成共用規則 [`pushRules.js`](src/features/teaching/push/pushRules.js)、純 ES 權威 2D 物理 [`scripts/push-physics.mjs`](scripts/push-physics.mjs)（併推＋串推、字長重量、冰原滑行＋持續右→左極地風、草原開放獸徑與上下對稱犀牛／大象 3 橫道衝鋒、`0.6s` 推出防回吸、`0.4s` 全員送出確認、答錯綠鎖彈錯、純淨教學模式）、房服 [`scripts/push-room.mjs`](scripts/push-room.mjs)、區網預覽 `npm run push:preview`（[`scripts/push-preview.mjs`](scripts/push-preview.mjs)，port `4188`），並於 [`workers/wutai-claw-do/src/index.js`](workers/wutai-claw-do/src/index.js) 新增 `/push-api/*`（與 `/claw-api/*` 共用 `MAX_ROOMS = 2` 上限，原 `/claw-api/*` 未更動）。
+  - **前端介面**：[`PushActivity.jsx`](src/features/teaching/push/PushActivity.jsx)、[`PushCanvas.jsx`](src/features/teaching/push/PushCanvas.jsx)、[`PushTeacherDesk.jsx`](src/features/teaching/push/PushTeacherDesk.jsx)、[`pushQuestions.js`](src/features/teaching/push/pushQuestions.js)、[`pushAudio.js`](src/features/teaching/push/pushAudio.js)、[`push.css`](src/features/teaching/push/push.css)；已接入 [`TeachingToolsStudio.jsx`](src/features/teaching/TeachingToolsStudio.jsx) 與 [`App.jsx`](src/App.jsx)（含開局自動收合頂部 HUD、中線智慧透明題目條、右上角常駐 QR／齒輪／音量／全螢幕浮鈕、本機單機即時試玩模式與手機教師機 `?pushTeacher=` 驗證接手）。
+  - **素材狀態（Banana 3 正式全套 4 張總表已 100% 切圖換裝完畢）**：
+    - 正式 AI 美術資產全數上線於 [`public/assets/teaching/word-push/`](public/assets/teaching/word-push/) 與活動卡 [`word_push.png`](public/assets/teaching/word_push.png)：
+      - **獨立高細節 A2 底圖**：[`bg_arctic.webp`](public/assets/teaching/word-push/bg_arctic.webp)（紅隊靠上微陷粉紅魔冰槽＋水晶送出基座＋小雪人雪緣，藍隊上下鏡像複用）與 [`bg_savanna.webp`](public/assets/teaching/word-push/bg_savanna.webp)（微陷淡黃石框槽＋石頭送出基座＋3 條開放獸徑腳印＋僅底緣木樁繩索圍籬），皆精準裁切對齊 `answerY = 38`。
+      - **短／中／長 3D 字磚貼圖（無字）**：`ice_short/med/long.webp`、`stone_short/med/long.webp`（依字磚寬度自動匹配，鎖定時疊加綠光框）。
+      - **角色 6 色個人辨識套組（同源 HSL 精準換色，0 額外生圖）**：愛斯基摩 `eskimo_red_0..2.webp`／`eskimo_blue_0..2.webp`、非洲小勇士 `savanna_red_0..2.webp`／`savanna_blue_0..2.webp`（暖 3 色正紅／橘紅／紫紅 vs 冷 3 色寶藍／青藍／靛藍，連動大屏光環／暱稱牌／手機手把個人色）。
+      - **野生動物奔跑與漫畫預告頭像**：`rhino_run.webp`／`rhino_portrait.webp`、`elephant_run.webp`（已更新為大幅前後跨步雙格奔跑）／`elephant_portrait.webp`。
+  - **驗證與後續**：`node --test scripts/push-room.test.mjs` **9/9**、`claw-room` + `claw-classroom` **22/22** 通過，並完成無頭 Chrome `1280×720` 北極冰原與非洲草原（含大象漫畫框預告＋紅光警戒帶）實景截圖與 `lint`／`build`／6 階段 `smoke_test.mjs` 驗證。**部署提醒**：正式環境 Cloudflare Worker `workers/wutai-claw-do` 需另行執行 `wrangler deploy` 才會上線 `/push-api/*` 雲端連線開房；本機即時試玩與 `npm run push:preview` 區網預覽立即可用。
+
 - **2026-12-27 3D 倫敦西敏街＋跨西敏橋＋泰晤士河南岸實景上線 ＋「去旅遊」世界旅途入口 ＋ 每日任務／八冊秘典／教師台全站檢修**：
   1. **3D 倫敦三大地標貫通微縮實景（Blender 5.2 ＋ 0 Banana 額度；[`public/assets/world3d/london-bridge-street-v2.glb`](public/assets/world3d/london-bridge-street-v2.glb) / [`londonBuilders3D.js`](src/games/world3d/londonBuilders3D.js) / [`londonWestminsterWorld.js`](src/games/world3d/worlds/londonWestminsterWorld.js)）**：
      - 全程以 Blender 5.2 手工建模搭配本機 `1024×1024` 細緻水彩貼圖、10 組 `512×512` 切線空間法線凹凸圖（Normal Map）與雨後微濕柏油粗糙度貼圖（WebP 82 壓縮、`8.99 MB`、68 draw calls、GPU VRAM 瘦身約 75% 利於筆電與 iPad 順跑）；採 **0 顆即時 PointLight**（改以雙方向光＋半球光＋材質自發光呈現黃金夕陽／皇家藍調雙版）、選擇性大建築投射陰影、`1.5x`（桌機）／`1.25x`（平板）DPR 上限與全區防穿牆碰撞邊界。

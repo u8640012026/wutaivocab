@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
 import { ClawRoom } from '../../../scripts/claw-room.mjs';
+import { PushRoom } from '../../../scripts/push-room.mjs';
 
 const MAX_ROOMS = 2;
 const MAX_PAYLOAD_BYTES = 98304;
@@ -90,13 +91,24 @@ async function verifyTeacherAccess(body, request, env) {
   return false;
 }
 
+function isPushRoom(room) {
+  return room?.kind === 'push';
+}
+
 function publishSocket(session, force = false) {
   const room = session.room;
   if (!room || session.ws.readyState !== 1) return;
-  const snapshot = room.view(session.identity);
+  const needDeck = session.revision !== room.revision || force;
+  const snapshot = isPushRoom(room)
+    ? room.view(session.identity, { includeDeck: needDeck })
+    : room.view(session.identity);
+  if (!snapshot) return;
   if (snapshot.control) {
-    if (session.remote) delete snapshot.scene;
-    if (session.revision !== room.revision || force) {
+    if (session.remote) {
+      delete snapshot.scene;
+      delete snapshot.arenas;
+    }
+    if (needDeck) {
       snapshot.deck = room.deck;
       snapshot.history = room.history;
       session.revision = room.revision;
@@ -152,10 +164,12 @@ export class ClawHub extends DurableObject {
         continue;
       }
       if (session.identity.player && this.frame % 2) continue;
-      if (
-        (session.remote || (session.identity.player && session.room.chosen[session.identity.player.team] !== session.identity.player)) &&
-        this.frame % 6
-      ) continue;
+      const isWaitingPlayer = session.identity.player && (
+        isPushRoom(session.room)
+          ? !session.room.isActivePlayer(session.identity.player)
+          : session.room.chosen[session.identity.player.team] !== session.identity.player
+      );
+      if ((session.remote || isWaitingPlayer) && this.frame % 6) continue;
       publishSocket(session);
     }
     this.stopTickingIfIdle();
@@ -169,7 +183,14 @@ export class ClawHub extends DurableObject {
       return new Response(null, { status: 204, headers: corsHeaders(request, this.env) });
     }
 
-    if (path === '/claw-api/info' && request.method === 'GET') {
+    const apiKind = path.startsWith('/push-api/') ? 'push' : path.startsWith('/claw-api/') ? 'claw' : null;
+    if (!apiKind) {
+      return jsonResponse(request, this.env, 404, { error: 'not_found' });
+    }
+    const subpath = path.slice(apiKind === 'push' ? '/push-api'.length : '/claw-api'.length);
+    const matchesKind = (room) => room && (apiKind === 'push' ? isPushRoom(room) : !isPushRoom(room));
+
+    if (subpath === '/info' && request.method === 'GET') {
       return jsonResponse(request, this.env, 200, {
         mode: 'cloud',
         activeRooms: this.rooms.size,
@@ -178,11 +199,12 @@ export class ClawHub extends DurableObject {
       });
     }
 
-    if (path === '/claw-api/socket') {
+    if (subpath === '/socket') {
       if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
         return jsonResponse(request, this.env, 426, { error: 'upgrade_required' });
       }
-      const room = this.rooms.get(url.searchParams.get('room'));
+      const candidateRoom = this.rooms.get(url.searchParams.get('room'));
+      const room = matchesKind(candidateRoom) ? candidateRoom : null;
       const key = url.searchParams.get('key');
       const now = Date.now();
       const identity = room && room.expires > now && room.identify(key);
@@ -244,11 +266,15 @@ export class ClawHub extends DurableObject {
         if (!msg || typeof msg !== 'object') return;
         const player = session.identity.player;
         if (player) {
-          const isWaitingCheer = msg.type === 'cheer' && !session.room.paused &&
-            (session.room.phase === 'reading' || session.room.phase === 'play');
-          const isActivePlayer = session.room.chosen[player.team] === player && !session.room.paused &&
-            (session.room.phase === 'play' || (session.room.phase === 'reading' && session.room.buzz));
-          if (!isWaitingCheer && !isActivePlayer) return;
+          if (isPushRoom(session.room)) {
+            if (!session.room.isActivePlayer(player) || session.room.paused || session.room.phase !== 'play') return;
+          } else {
+            const isWaitingCheer = msg.type === 'cheer' && !session.room.paused &&
+              (session.room.phase === 'reading' || session.room.phase === 'play');
+            const isActivePlayer = session.room.chosen[player.team] === player && !session.room.paused &&
+              (session.room.phase === 'play' || (session.room.phase === 'reading' && session.room.buzz));
+            if (!isWaitingCheer && !isActivePlayer) return;
+          }
         }
         session.room.input(session.identity, msg, ts);
       });
@@ -287,13 +313,14 @@ export class ClawHub extends DurableObject {
       return jsonResponse(request, this.env, 400, { error: 'request' });
     }
 
-    if (path === '/claw-api/create' || path === '/claw-api/claim') {
+    if (subpath === '/create' || subpath === '/claim') {
       const authorized = await verifyTeacherAccess(body, request, this.env);
       if (!authorized) {
         return jsonResponse(request, this.env, 403, { error: 'pin' });
       }
-      if (path === '/claw-api/claim') {
-        const room = this.rooms.get(body.code);
+      if (subpath === '/claim') {
+        const candidateRoom = this.rooms.get(body.code);
+        const room = matchesKind(candidateRoom) ? candidateRoom : null;
         const key = room?.transfer(body.proof, Date.now());
         if (!key) return jsonResponse(request, this.env, 403, { error: 'join' });
         for (const session of this.sessions) {
@@ -315,7 +342,7 @@ export class ClawHub extends DurableObject {
       if (this.rooms.size >= MAX_ROOMS) {
         return jsonResponse(request, this.env, 429, { error: 'full' });
       }
-      const room = ClawRoom.create(body);
+      const room = apiKind === 'push' ? PushRoom.create(body) : ClawRoom.create(body);
       if (!room) return jsonResponse(request, this.env, 400, { error: 'deck' });
       room.course = {
         book: Number(body.course?.book) || 1,
@@ -331,8 +358,9 @@ export class ClawHub extends DurableObject {
       });
     }
 
-    if (path === '/claw-api/join') {
-      const room = this.rooms.get(body.code);
+    if (subpath === '/join') {
+      const candidateRoom = this.rooms.get(body.code);
+      const room = matchesKind(candidateRoom) ? candidateRoom : null;
       const key = room?.join(body.invite, body.name);
       return key
         ? jsonResponse(request, this.env, 201, { code: room.code, key })
