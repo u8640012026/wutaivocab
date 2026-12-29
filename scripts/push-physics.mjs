@@ -628,8 +628,9 @@ function stepSubArena(arena, dtMs, stepNow, options) {
       b.vy *= decay;
       const minX = SAFE_MARGIN_X + b.w / 2;
       const maxX = STAGE_W - SAFE_MARGIN_X - b.w / 2;
-      const minY = layout.fieldMinY + b.h / 2;
-      const maxY = layout.fieldMaxY - b.h / 2;
+      // Match clampBlockInSafeBounds so stampede-knocked blocks can physically enter edge-anchored answer strips and snap!
+      const minY = SAFE_MARGIN_Y + b.h / 2 - 8;
+      const maxY = ARENA_H - SAFE_MARGIN_Y - b.h / 2 + 8;
       if (b.x < minX) { b.x = minX; b.vx = Math.abs(b.vx) * 0.72; }
       if (b.x > maxX) { b.x = maxX; b.vx = -Math.abs(b.vx) * 0.72; }
       if (b.y < minY) { b.y = minY; b.vy = Math.abs(b.vy) * 0.72; }
@@ -758,9 +759,11 @@ function stepSubArena(arena, dtMs, stepNow, options) {
   resolvePlayersAgainstBlocks(arena.players, arena.blocks);
 
   // 7. Magnetic Snap into empty slots in edge-anchored answer strip
+  // Note: stampede-launched blocks DO snap immediately if knocked into an empty slot;
+  // only player-ejected parabolic arc blocks (b.arc) and their snapCooldownUntil delay re-snap.
   for (const b of arena.blocks) {
     if (b.locked || b.snappedSlot !== null || b.arc) continue;
-    if (stepNow < b.snapCooldownUntil || stepNow < b.launchedUntil) continue;
+    if (stepNow < b.snapCooldownUntil) continue;
     if (Math.abs(b.y - layout.answerY) > ANSWER_H / 2 + 16) continue;
     if (b.x < ANSWER_LEFT - 16 || b.x > ANSWER_RIGHT + 16) continue;
 
@@ -781,6 +784,7 @@ function stepSubArena(arena, dtMs, stepNow, options) {
       b.y = bestSlot.cy;
       b.vx = 0;
       b.vy = 0;
+      b.launchedUntil = 0;
       b.windActive = false;
       b.pushedBy = 0;
       b.snappedSlot = bestSlot.index;

@@ -411,7 +411,7 @@ function drawSavannaBackdrop(ctx, team, bgImg) {
   ctx.restore();
 }
 
-function drawRecessedAnswerStrip(ctx, biome, slots, layout, hasPaintedBg = false) {
+function drawRecessedAnswerStrip(ctx, biome, slots, layout, hasPaintedBg = false, unlockedHints = []) {
   if (!hasPaintedBg) {
     const stripX = ANSWER_LEFT - 12;
     const stripY = layout.answerY - ANSWER_H / 2 - 6;
@@ -450,19 +450,40 @@ function drawRecessedAnswerStrip(ctx, biome, slots, layout, hasPaintedBg = false
 
   // Individual recessed slot pockets
   for (const slot of slots || []) {
+    const hintWord = !slot.blockId && !slot.locked ? String(unlockedHints?.[slot.index] || '') : '';
     drawRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 10);
     if (slot.locked) {
       ctx.fillStyle = 'rgba(16, 185, 129, 0.36)';
       ctx.strokeStyle = '#059669';
+    } else if (hintWord) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+      ctx.strokeStyle = biome === 'arctic' ? 'rgba(2, 132, 199, 0.72)' : 'rgba(21, 128, 61, 0.72)';
     } else {
       ctx.fillStyle = biome === 'arctic' ? 'rgba(157, 23, 77, 0.14)' : 'rgba(120, 53, 15, 0.16)';
       ctx.strokeStyle = biome === 'arctic' ? 'rgba(190, 24, 93, 0.42)' : 'rgba(120, 53, 15, 0.42)';
     }
     ctx.fill();
-    ctx.lineWidth = 2;
+    ctx.lineWidth = hintWord ? 2.4 : 2;
     ctx.setLineDash(slot.locked ? [] : [5, 4]);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    if (hintWord) {
+      ctx.save();
+      let fontSize = 18;
+      ctx.font = `800 ${fontSize}px ui-sans-serif, system-ui, "Segoe UI", sans-serif`;
+      let measured = ctx.measureText(hintWord).width;
+      while (measured > slot.w - 10 && fontSize > 11) {
+        fontSize -= 1;
+        ctx.font = `800 ${fontSize}px ui-sans-serif, system-ui, "Segoe UI", sans-serif`;
+        measured = ctx.measureText(hintWord).width;
+      }
+      ctx.fillStyle = biome === 'arctic' ? 'rgba(12, 35, 64, 0.44)' : 'rgba(41, 28, 20, 0.44)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hintWord, slot.cx, slot.cy + 1);
+      ctx.restore();
+    }
   }
 }
 
@@ -1054,8 +1075,8 @@ export function PushCanvas({ state, isZh = true }) {
             drawSavannaBackdrop(ctx, team, paintedBg);
           }
 
-          // Edge-anchored sunken answer strip
-          drawRecessedAnswerStrip(ctx, biome, arena.slots, layout, Boolean(paintedBg));
+          // Edge-anchored sunken answer strip (with translucent bench-squad consensus hints)
+          drawRecessedAnswerStrip(ctx, biome, arena.slots, layout, Boolean(paintedBg), arena.unlockedHints || []);
 
           // Submit safety zone at right end
           drawSubmitPad(ctx, arena, biome, layout, isZh, t, Boolean(paintedBg));

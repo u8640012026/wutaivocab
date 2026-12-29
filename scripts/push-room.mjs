@@ -8,6 +8,7 @@ import {
   TEAMS,
   clamp,
   isPointInSubmitZone,
+  normalizeToken,
   shuffle,
 } from '../src/features/teaching/push/pushRules.js';
 import {
@@ -82,6 +83,47 @@ export function validatePushDeck(deck) {
 
 function sanitizeBiomeMode(mode) {
   return ['arctic', 'savanna', 'random'].includes(mode) ? mode : 'arctic';
+}
+
+function evaluateWaitingOrder(card, order) {
+  if (!card || !Array.isArray(order) || order.length !== card.tokens.length) return null;
+  const normalizedOrder = order.map((t) => normalizeToken(t));
+  const variants = [card.tokens, ...(Array.isArray(card.acceptedVariants) ? card.acceptedVariants : [])]
+    .filter((v) => Array.isArray(v) && v.length === card.tokens.length);
+  if (!variants.length) return null;
+
+  let bestMask = variants[0].map(() => false);
+  let bestCount = -1;
+  let solved = false;
+  for (const variant of variants) {
+    const mask = variant.map((word, idx) => Boolean(normalizedOrder[idx] && normalizedOrder[idx] === normalizeToken(word)));
+    const count = mask.filter(Boolean).length;
+    if (count === variant.length) {
+      return { correctMask: mask, solved: true };
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      bestMask = mask;
+    }
+  }
+  return { correctMask: bestMask, solved };
+}
+
+function pickWaitingTokens(card, distractorCount, rng) {
+  const tokens = Array.isArray(card?.tokens) ? [...card.tokens] : [];
+  const correctNorm = new Set(tokens.map(normalizeToken));
+  const seenDist = new Set();
+  const distractors = [];
+  const maxDist = Math.max(0, Math.floor(Number(distractorCount) || 0));
+  for (const raw of (card?.distractors || [])) {
+    if (distractors.length >= maxDist) break;
+    const text = cleanString(raw, 36);
+    const norm = normalizeToken(text);
+    if (!text || correctNorm.has(norm) || seenDist.has(norm)) continue;
+    seenDist.add(norm);
+    distractors.push(text);
+  }
+  return shuffle([...tokens, ...distractors], rng);
 }
 
 function serializeArena(arena, hideDistractorFlag = false) {
@@ -168,6 +210,7 @@ export class PushRoom {
 
     this.biomeMode = sanitizeBiomeMode(settings.biomeMode);
     this.effectsEnabled = settings.effectsEnabled !== false;
+    this.waitingAssistEnabled = settings.waitingAssistEnabled !== false;
     this.distractorCount = clamp(Math.floor(Number(settings.distractorCount) || 0), 0, 2);
     this.playersPerTeam = clamp(Math.floor(Number(settings.playersPerTeam) || 3), 1, 3);
     this.duration = clamp(Number(settings.duration) || 90, 30, 180) * 1000;
@@ -189,6 +232,9 @@ export class PushRoom {
     this.queues = { red: [], blue: [] };
     this.active = { red: [], blue: [] };
     this.arenas = { red: null, blue: null };
+    this.waitSubmissions = { red: new Map(), blue: new Map() };
+    this.unlockedHints = { red: [], blue: [] };
+    this.waitPromptTokens = [];
 
     this.currentBiome = this.biomeMode === 'savanna' ? 'savanna' : 'arctic';
     this.stampedeEvent = null;
@@ -282,7 +328,42 @@ export class PushRoom {
     }
     if (this.phase === 'ready') {
       this.active[player.team] = this.pickActiveBatch(player.team);
+    } else if (this.phase === 'play') {
+      this.recomputeWaitingHints(player.team);
     }
+  }
+
+  getWaitingStats(team) {
+    const onlineWaiters = this.queues[team].filter((p) => p.online && !this.isActivePlayer(p));
+    const online = onlineWaiters.length;
+    const required = online > 0 ? Math.ceil(online / 2) : 0;
+    const submitted = onlineWaiters.filter((p) => this.waitSubmissions[team].has(p.id)).length;
+    const unlockedCount = (this.unlockedHints[team] || []).filter(Boolean).length;
+    return { online, submitted, required, unlockedCount, onlineWaiters };
+  }
+
+  recomputeWaitingHints(team) {
+    if (!TEAMS.includes(team)) return;
+    const card = this.deck[this.index];
+    if (!this.waitingAssistEnabled || this.phase !== 'play' || !card) {
+      this.unlockedHints[team] = [];
+      return;
+    }
+    const { online, required, onlineWaiters } = this.getWaitingStats(team);
+    if (online === 0) {
+      this.unlockedHints[team] = [];
+      return;
+    }
+    const submittedEntries = onlineWaiters
+      .map((p) => this.waitSubmissions[team].get(p.id))
+      .filter(Boolean);
+    if (submittedEntries.length < required) {
+      this.unlockedHints[team] = [];
+      return;
+    }
+    this.unlockedHints[team] = card.tokens.map((word, idx) => (
+      submittedEntries.every((entry) => entry.correctMask[idx] === true) ? word : null
+    ));
   }
 
   pickActiveBatch(team) {
@@ -304,6 +385,9 @@ export class PushRoom {
     this.result = null;
     this.stampedeEvent = null;
     this.arenas = { red: null, blue: null };
+    this.waitSubmissions = { red: new Map(), blue: new Map() };
+    this.unlockedHints = { red: [], blue: [] };
+    this.waitPromptTokens = [];
     this.active = {
       red: customBatches?.red
         ? customBatches.red.filter((p) => p && p.online && p.team === 'red').slice(0, this.playersPerTeam)
@@ -339,6 +423,9 @@ export class PushRoom {
     this.stampedeEvent = null;
     this.stampedeSeq = 0;
     this.nextStampedeAt = this.currentBiome === 'savanna' && this.effectsEnabled ? 8000 : Infinity;
+    this.waitSubmissions = { red: new Map(), blue: new Map() };
+    this.unlockedHints = { red: [], blue: [] };
+    this.waitPromptTokens = pickWaitingTokens(card, this.distractorCount, this.rng);
 
     // Seed identical layout options per arena (each arena gets fresh state for its own active players)
     this.arenas = {
@@ -425,6 +512,16 @@ export class PushRoom {
     }
     if (typeof msg.effectsEnabled === 'boolean') {
       this.effectsEnabled = msg.effectsEnabled;
+      changed = true;
+    }
+    if (typeof msg.waitingAssistEnabled === 'boolean') {
+      this.waitingAssistEnabled = msg.waitingAssistEnabled;
+      if (!this.waitingAssistEnabled) {
+        this.unlockedHints = { red: [], blue: [] };
+      } else if (this.phase === 'play') {
+        this.recomputeWaitingHints('red');
+        this.recomputeWaitingHints('blue');
+      }
       changed = true;
     }
     if (msg.distractorCount !== undefined) {
@@ -532,6 +629,9 @@ export class PushRoom {
       if (this.phase === 'ready') {
         this.active.red = this.pickActiveBatch('red');
         this.active.blue = this.pickActiveBatch('blue');
+      } else if (this.phase === 'play') {
+        this.recomputeWaitingHints(fromTeam);
+        this.recomputeWaitingHints(toTeam);
       }
       this.revision++;
       return true;
@@ -594,6 +694,9 @@ export class PushRoom {
       }
       if (this.phase === 'ready') {
         this.active[player.team] = this.pickActiveBatch(player.team);
+      } else if (this.phase === 'play') {
+        this.waitSubmissions[player.team].delete(player.id);
+        this.recomputeWaitingHints(player.team);
       }
       this.revision++;
       return true;
@@ -725,11 +828,26 @@ export class PushRoom {
 
     if (identity.role === 'player') {
       const player = identity.player;
-      // Strict guard: waiting players are silently rejected with 0 state change and do NOT touch idle timer.
-      if (!player?.online || this.phase !== 'play' || this.paused || !this.isActivePlayer(player)) {
+      if (!player?.online || this.phase !== 'play' || this.paused) {
         return;
       }
       if (msg.serial !== undefined && msg.serial !== this.serial) return;
+
+      // Waiting players may ONLY send wait_submit when waitingAssistEnabled is on.
+      // All other inputs (move / eject / disabled) are strictly dropped without touching idle timer.
+      if (!this.isActivePlayer(player)) {
+        if (msg.type !== 'wait_submit' || !this.waitingAssistEnabled) return;
+        const card = this.deck[this.index];
+        if (!card || !Array.isArray(msg.order) || msg.order.length !== card.tokens.length) return;
+        const cleaned = msg.order.map((t) => cleanString(t, 36));
+        const res = evaluateWaitingOrder(card, cleaned);
+        if (!res) return;
+        this.waitSubmissions[player.team].set(player.id, { order: cleaned, ...res });
+        this.recomputeWaitingHints(player.team);
+        this.revision++;
+        this.touch(now);
+        return;
+      }
 
       this.tick(now);
       if (this.phase !== 'play' || this.paused || !this.isActivePlayer(player)) return;
@@ -865,10 +983,33 @@ export class PushRoom {
       const playerInfo = this.getPlayerQueueInfo(player);
 
       if (!isActive) {
-        // Waiting players receive ONLY minimal static metadata — ZERO arena blocks/players/stampede!
+        const ws = this.getWaitingStats(player.team);
+        const myEntry = this.waitSubmissions[player.team].get(player.id);
+        const waitingTask = (this.waitingAssistEnabled && this.phase === 'play' && card)
+          ? {
+              serial: this.serial,
+              index: this.index,
+              biome: this.currentBiome,
+              zh: card.zh,
+              direction: card.direction,
+              hint: card.hint,
+              tokens: [...this.waitPromptTokens],
+              answerTokens: [...card.tokens],
+              acceptedVariants: card.acceptedVariants || [],
+              slotCount: card.tokens.length,
+              teamSubmittedCount: ws.submitted,
+              teamOnlineWaiters: ws.online,
+              teamRequiredCount: ws.required,
+              unlockedCount: ws.unlockedCount,
+              mySolved: Boolean(myEntry?.solved),
+            }
+          : null;
+        // Waiting players receive NO arena block/player/stampede positions.
         return {
           role: 'player',
           isWaiting: true,
+          waitingAssistEnabled: this.waitingAssistEnabled,
+          biome: this.currentBiome,
           code: this.code,
           phase: this.phase,
           paused: this.paused,
@@ -877,7 +1018,8 @@ export class PushRoom {
           total: this.deck.length,
           score: { ...this.score },
           player: playerInfo,
-          timeLeftMs: 0,
+          timeLeftMs: this.phase === 'play' ? Math.ceil(timeLeftMs / 1000) * 1000 : 0,
+          waitingTask,
         };
       }
 
@@ -963,6 +1105,7 @@ export class PushRoom {
       biome: this.currentBiome,
       biomeMode: this.biomeMode,
       effectsEnabled: this.effectsEnabled,
+      waitingAssistEnabled: this.waitingAssistEnabled,
       distractorCount: this.distractorCount,
       playersPerTeam: this.playersPerTeam,
       duration: Math.round(this.duration / 1000),
@@ -978,8 +1121,26 @@ export class PushRoom {
       prompt,
       result: this.result,
       arenas: {
-        red: serializeArena(this.arenas.red, !isControl),
-        blue: serializeArena(this.arenas.blue, !isControl),
+        red: this.arenas.red
+          ? {
+              ...serializeArena(this.arenas.red, !isControl),
+              unlockedHints: [...this.unlockedHints.red],
+              waitingStats: (() => {
+                const { online, submitted, required, unlockedCount } = this.getWaitingStats('red');
+                return { online, submitted, required, unlockedCount };
+              })(),
+            }
+          : null,
+        blue: this.arenas.blue
+          ? {
+              ...serializeArena(this.arenas.blue, !isControl),
+              unlockedHints: [...this.unlockedHints.blue],
+              waitingStats: (() => {
+                const { online, submitted, required, unlockedCount } = this.getWaitingStats('blue');
+                return { online, submitted, required, unlockedCount };
+              })(),
+            }
+          : null,
       },
     };
 

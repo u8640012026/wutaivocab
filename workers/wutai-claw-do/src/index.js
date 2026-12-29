@@ -267,7 +267,10 @@ export class ClawHub extends DurableObject {
         const player = session.identity.player;
         if (player) {
           if (isPushRoom(session.room)) {
-            if (!session.room.isActivePlayer(player) || session.room.paused || session.room.phase !== 'play') return;
+            const isWaitingSubmit = msg.type === 'wait_submit' && session.room.waitingAssistEnabled &&
+              !session.room.paused && session.room.phase === 'play' && !session.room.isActivePlayer(player);
+            const isActivePush = session.room.isActivePlayer(player) && !session.room.paused && session.room.phase === 'play';
+            if (!isWaitingSubmit && !isActivePush) return;
           } else {
             const isWaitingCheer = msg.type === 'cheer' && !session.room.paused &&
               (session.room.phase === 'reading' || session.room.phase === 'play');

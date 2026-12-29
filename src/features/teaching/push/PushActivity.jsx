@@ -30,6 +30,7 @@ import { buildPushQuestionBank, getDemoPushDeck } from './pushQuestions';
 import { pushAudio } from './pushAudio';
 import { PushCanvas } from './PushCanvas';
 import { PushTeacherDesk } from './PushTeacherDesk';
+import PushWaitingPad from './PushWaitingPad';
 import './push.css';
 
 const DEFAULT_PUSH_WORKER_URL = 'https://wutai-claw-do.u8640012026.workers.dev';
@@ -174,7 +175,7 @@ function driveDemoBots(arena, card, userControllingP0) {
   });
 }
 
-function StudentJoystickPad({ state, isZh, onSend, onBack }) {
+function StudentJoystickPad({ state, isZh, isDark, onSend, onBack }) {
   const joyRef = useRef(null);
   const knobRef = useRef(null);
   const activePtrRef = useRef(null);
@@ -230,6 +231,19 @@ function StudentJoystickPad({ state, isZh, onSend, onBack }) {
     window.addEventListener('blur', resetStick);
     return () => window.removeEventListener('blur', resetStick);
   }, [resetStick]);
+
+  // Bench Hint Squad: interactive same-biome finger-drag pad when waiting assist is enabled during play
+  if (isWaiting && state?.waitingAssistEnabled !== false && state?.phase === 'play' && state?.waitingTask) {
+    return (
+      <PushWaitingPad
+        state={state}
+        isZh={isZh}
+        isDark={isDark}
+        onSend={onSend}
+        onBack={onBack}
+      />
+    );
+  }
 
   // Strictly static, dimmed, non-glowing, inactive screen while waiting in queue (0 packets sent!)
   if (isWaiting || !canPlay) {
@@ -350,6 +364,8 @@ export default function PushActivity({
   const joinRoomCode = urlParams.get('room') || '';
   const joinInvite = urlParams.get('pushJoin') || '';
   const teacherProof = urlParams.get('pushTeacher') || '';
+  const waitPreviewParam = urlParams.get('waitPreview') || '';
+  const demoHintsParam = urlParams.get('demoHints') === '1';
   const isStudentEntry = Boolean(joinRoomCode && joinInvite);
   const isTeacherClaimEntry = Boolean(joinRoomCode && teacherProof);
 
@@ -385,10 +401,14 @@ export default function PushActivity({
   const [demoSettings, setDemoSettings] = useState({
     biomeMode: 'arctic',
     effectsEnabled: true,
+    waitingAssistEnabled: true,
     distractorCount: 1,
     playersPerTeam: 3,
     duration: 90,
   });
+  const [waitPreviewSubmitted, setWaitPreviewSubmitted] = useState(0);
+  const [waitPreviewUnlocked, setWaitPreviewUnlocked] = useState(0);
+  const [waitPreviewSolved, setWaitPreviewSolved] = useState(false);
   const [demoIndex, setDemoIndex] = useState(0);
   const [demoPhase, setDemoPhase] = useState('lobby'); // 'lobby' | 'play' | 'result'
   const [demoPaused, setDemoPaused] = useState(false);
@@ -447,6 +467,7 @@ export default function PushActivity({
       biome,
       biomeMode: cfg.biomeMode,
       effectsEnabled: cfg.effectsEnabled,
+      waitingAssistEnabled: cfg.waitingAssistEnabled !== false,
       distractorCount: cfg.distractorCount,
       playersPerTeam: count,
       durationMs: (Number(cfg.duration) || 90) * 1000,
@@ -577,6 +598,9 @@ export default function PushActivity({
         }
       }
 
+      const demoHintList = demoHintsParam && card.tokens?.length
+        ? card.tokens.map((w, idx) => (idx === 0 || idx === card.tokens.length - 1 ? w : null))
+        : [];
       setDemoSnapshot({
         code: 'DEMO',
         control: true,
@@ -585,6 +609,7 @@ export default function PushActivity({
         biome: ref.biome,
         biomeMode: demoSettings.biomeMode,
         effectsEnabled: demoSettings.effectsEnabled,
+        waitingAssistEnabled: demoSettings.waitingAssistEnabled !== false,
         distractorCount: demoSettings.distractorCount,
         playersPerTeam: demoSettings.playersPerTeam,
         durationMs: demoSettings.duration * 1000,
@@ -597,13 +622,13 @@ export default function PushActivity({
         queues: { red: ref.red.players, blue: ref.blue.players },
         activeIds: { red: ref.red.players.map((p) => p.id), blue: ref.blue.players.map((p) => p.id) },
         arenas: {
-          red: { ...ref.red, blocks: [...ref.red.blocks], players: [...ref.red.players], slots: [...ref.red.slots] },
-          blue: { ...ref.blue, blocks: [...ref.blue.blocks], players: [...ref.blue.players], slots: [...ref.blue.slots] },
+          red: { ...ref.red, blocks: [...ref.red.blocks], players: [...ref.red.players], slots: [...ref.red.slots], unlockedHints: demoHintList },
+          blue: { ...ref.blue, blocks: [...ref.blue.blocks], players: [...ref.blue.players], slots: [...ref.blue.slots], unlockedHints: [] },
         },
       });
     }, 33);
     return () => window.clearInterval(timer);
-  }, [appMode, demoAutoSim, demoDeck, demoIndex, demoPaused, demoPhase, demoScore, demoSettings]);
+  }, [appMode, demoAutoSim, demoDeck, demoHintsParam, demoIndex, demoPaused, demoPhase, demoScore, demoSettings]);
 
   // WebSocket room connection
   useEffect(() => {
@@ -855,12 +880,72 @@ export default function PushActivity({
     );
   }
 
+  // Direct preview of the waiting bench drag pad (?view=word-push&waitPreview=1 or =savanna)
+  if (appMode === 'demo' && waitPreviewParam) {
+    const previewBiome = waitPreviewParam === 'savanna' ? 'savanna' : 'arctic';
+    const previewCard = {
+      zh: '現在幾點？',
+      en: 'What time is it?',
+      tokens: ['What', 'time', 'is', 'it?'],
+      acceptedVariants: [],
+      direction: false,
+      hint: '',
+    };
+    const previewState = {
+      role: 'player',
+      isWaiting: true,
+      waitingAssistEnabled: true,
+      biome: previewBiome,
+      phase: 'play',
+      paused: false,
+      timeLeftMs: 75000,
+      score: { red: 1, blue: 0 },
+      player: { id: 'demo-wait', name: '小安', team: 'red', queuePos: 4, ahead: 3, batchSize: 3 },
+      waitingTask: {
+        serial: 1,
+        index: 0,
+        biome: previewBiome,
+        zh: previewCard.zh,
+        direction: false,
+        hint: previewCard.hint,
+        tokens: ['is', 'it?', 'What', 'time'],
+        answerTokens: previewCard.tokens,
+        acceptedVariants: previewCard.acceptedVariants,
+        slotCount: previewCard.tokens.length,
+        teamSubmittedCount: waitPreviewSubmitted,
+        teamOnlineWaiters: 3,
+        teamRequiredCount: 2,
+        unlockedCount: waitPreviewUnlocked,
+        mySolved: waitPreviewSolved,
+      },
+    };
+    return (
+      <PushWaitingPad
+        state={previewState}
+        isZh={isZh}
+        isDark={isDark}
+        onSend={(type, payload) => {
+          if (type === 'wait_submit' && Array.isArray(payload?.order)) {
+            const matched = previewCard.tokens.filter(
+              (w, idx) => normalizeToken(payload.order[idx]) === normalizeToken(w),
+            ).length;
+            setWaitPreviewSubmitted((c) => Math.max(c, 2));
+            setWaitPreviewUnlocked(matched);
+            if (matched === previewCard.tokens.length) setWaitPreviewSolved(true);
+          }
+        }}
+        onBack={onBack}
+      />
+    );
+  }
+
   // Student active/waiting controller
   if (appMode === 'player') {
     return (
       <StudentJoystickPad
         state={roomState}
         isZh={isZh}
+        isDark={isDark}
         onSend={sendRoomCommand}
         onBack={() => { setCreds(null); setAppMode('join'); }}
       />

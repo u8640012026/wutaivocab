@@ -74,6 +74,7 @@ export function PushTeacherDesk({
   const activeIds = state.activeIds || { red: [], blue: [] };
   const biomeMode = state.biomeMode || state.biome || 'arctic';
   const effectsEnabled = state.effectsEnabled !== false;
+  const waitingAssistEnabled = state.waitingAssistEnabled !== false;
   const distractorCount = Number(state.distractorCount) || 0;
   const playersPerTeam = Number(state.playersPerTeam) || 3;
   const durationSec = Math.round(Number(state.duration) || (Number(state.durationMs) || 90000) / 1000);
@@ -289,8 +290,34 @@ export function PushTeacherDesk({
                   aria-label={L('切換場景特效', 'Toggle scene effects')}
                 >
                   <span
-                    className={`absolute top-1 size-6 rounded-full bg-white shadow transition-transform ${
+                    className={`absolute left-0 top-1 size-6 rounded-full bg-white shadow transition-transform ${
                       effectsEnabled ? 'translate-x-7' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Waiting Bench Hint Squad Toggle */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
+                <div>
+                  <p className="font-extrabold">{L('待機智囊團支援（拖曳解鎖大屏提示）', 'Bench Hint Squad (Drag to Unlock Hints)')}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {waitingAssistEnabled
+                      ? L('開啟：待機平板拖曳排句，達半數送出後於該隊凹槽顯示全部答對字槽半透明提示', 'On: Waiting iPads drag sentences; ≥50% submitted unlocks consensus hints on that team’s strip')
+                      : L('已關閉：待機平板維持靜止候場（零互動）', 'Off: Waiting iPads stay in static standby')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCommand('settings', { waitingAssistEnabled: !waitingAssistEnabled })}
+                  className={`relative h-8 w-14 shrink-0 rounded-full transition ${
+                    waitingAssistEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                  aria-label={L('切換待機智囊團支援', 'Toggle bench hint squad')}
+                >
+                  <span
+                    className={`absolute left-0 top-1 size-6 rounded-full bg-white shadow transition-transform ${
+                      waitingAssistEnabled ? 'translate-x-7' : 'translate-x-1'
                     }`}
                   />
                 </button>

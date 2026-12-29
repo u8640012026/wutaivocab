@@ -325,12 +325,23 @@ test('Savanna symmetrical stampede: rhino bounces & prevents snap, elephant clea
   assert.ok(b0.launchedUntil > 1500, 'Block hit by rhino must be launched');
   assert.equal(sawBounce, true, 'Rhino-launched block should bounce off safe boundary');
 
-  // Verify a launched block passing through ANSWER_Y does NOT snap while launchedUntil > now
+  // Verify a stampede-launched block crossing an empty answer slot DOES immediately snap
+  // (and players can pop it back out with ejectBlockForPlayer if it landed in the wrong spot!)
   b0.x = arena.slots[1].cx;
   b0.y = arena.slots[1].cy;
   b0.launchedUntil = t + 500;
+  b0.snapCooldownUntil = 0;
+  b0.arc = null;
   stepArena(arena, 20, t + 20);
-  assert.equal(b0.snappedSlot, null, 'Launched block must not snap while airborne');
+  assert.equal(b0.snappedSlot, 1, 'Stampede-launched block entering empty slot must immediately snap');
+  assert.equal(arena.slots[1].blockId, b0.id);
+  assert.equal(b0.launchedUntil, 0);
+
+  arena.players[0].x = arena.slots[1].cx;
+  arena.players[0].y = arena.slots[1].cy + 40;
+  const poppedBack = ejectBlockForPlayer(arena, arena.players[0], t + 40);
+  assert.equal(poppedBack?.id, b0.id, 'Player must be able to pop out a stampede-snapped block');
+  assert.equal(b0.snappedSlot, null);
 });
 
 test('ejectBlockForPlayer launches parabolic arc over players + Arctic ice landing glide + 0.6s cooldown', () => {
@@ -541,10 +552,10 @@ test('PushRoom batch rotation (1,2,3 -> 4,5,6), waiting player rejection/minimal
   assert.equal('deck' in vView, false);
   assert.equal('en' in vView.prompt, false);
 
-  // Waiting player (R4) receives minimal view with ZERO arena data, and inputs are silently rejected without touching expires
+  // Waiting player (R4) receives waitingTask (no arena coordinates) + timer, and move/eject inputs are silently rejected without touching expires
   const waitView = room.view(reds[3]);
   assert.equal(waitView.isWaiting, true);
-  assert.equal(waitView.timeLeftMs, 0);
+  assert.ok(waitView.timeLeftMs > 0, 'Waiting players see round timer while Bench Hint Squad is active');
   assert.equal('arenas' in waitView, false);
   assert.equal('blocks' in waitView, false);
   assert.equal(waitView.player.queuePos, 4);
@@ -626,4 +637,71 @@ test('continuous stampede yRatio mirrors exactly between Red and Blue and stays 
       assert.ok(yBlue + halfH <= blueLayout.fieldMaxY - 2 + 0.1, `Blue ${animal}@${ratio} bottom edge violated`);
     }
   }
+});
+
+test('Waiting Bench Hint Squad: ≥50% team consensus unlocks translucent hints scoped per team & teacher toggle works', () => {
+  const deck = [{ zh: '現在幾點？', en: 'What time is it?', tokens: ['What', 'time', 'is', 'it?'] }];
+  const room = PushRoom.create({
+    deck,
+    biomeMode: 'arctic',
+    playersPerTeam: 3,
+    waitingAssistEnabled: true,
+    rng: makeSeededRng(11),
+  });
+  const teacher = room.identify(room.teacher);
+
+  const reds = [];
+  for (let i = 1; i <= 6; i++) {
+    const id = room.identify(room.join(room.invites.red, `R${i}`));
+    room.markOnline(id.player, true);
+    reds.push(id);
+  }
+  const blues = [];
+  for (let i = 1; i <= 3; i++) {
+    const id = room.identify(room.join(room.invites.blue, `B${i}`));
+    room.markOnline(id.player, true);
+    blues.push(id);
+  }
+
+  let now = room.last;
+  room.input(teacher, { type: 'start', serial: room.serial }, now);
+
+  // Waiting players (R4, R5, R6) receive waitingTask with biome & NO arena block coordinates
+  const waitView = room.view(reds[3]);
+  assert.equal(waitView.isWaiting, true);
+  assert.equal(waitView.waitingAssistEnabled, true);
+  assert.equal(waitView.waitingTask?.biome, 'arctic');
+  assert.deepEqual(waitView.waitingTask?.answerTokens, ['What', 'time', 'is', 'it?']);
+  assert.equal(waitView.arenas, undefined, 'Waiting view must not leak arena coordinates');
+
+  // Active move/eject inputs from waiting players are STILL strictly ignored
+  const expBefore = room.expires;
+  room.input(reds[3], { type: 'move', x: 1, y: 0, serial: room.serial }, now + 100);
+  assert.equal(room.expires, expBefore);
+  assert.ok(room.arenas.red.players.every((p) => p.axisX === 0));
+
+  // 3 online waiters on Red -> required = ceil(3 / 2) = 2
+  // 1st submission (1/3 < 2) -> hints remain empty
+  room.input(reds[3], { type: 'wait_submit', order: ['What', 'time', 'is', 'it?'], serial: room.serial }, now + 200);
+  assert.deepEqual(room.view(teacher).arenas.red.unlockedHints, []);
+
+  // 2nd submission (2/3 >= 2) with 2 middle words swapped -> unlocks ONLY ['What', null, null, 'it?'] for RED
+  room.input(reds[4], { type: 'wait_submit', order: ['What', 'is', 'time', 'it?'], serial: room.serial }, now + 300);
+  assert.deepEqual(room.view(teacher).arenas.red.unlockedHints, ['What', null, null, 'it?']);
+  assert.deepEqual(room.view(teacher).arenas.blue.unlockedHints, [], 'Blue hints must remain isolated from Red');
+
+  // R5 fixes and resubmits -> unlocks all 4 for RED and marks mySolved=true
+  room.input(reds[4], { type: 'wait_submit', order: ['What', 'time', 'is', 'it?'], serial: room.serial }, now + 400);
+  assert.deepEqual(room.view(teacher).arenas.red.unlockedHints, ['What', 'time', 'is', 'it?']);
+  assert.equal(room.view(reds[4]).waitingTask.mySolved, true);
+
+  // Teacher toggles waitingAssistEnabled OFF -> clears unlocked hints & hides waitingTask & ignores wait_submit
+  room.input(teacher, { type: 'settings', waitingAssistEnabled: false }, now + 500);
+  assert.equal(room.waitingAssistEnabled, false);
+  assert.deepEqual(room.view(teacher).arenas.red.unlockedHints, []);
+  assert.equal(room.view(reds[5]).waitingTask, null);
+  room.input(reds[5], { type: 'wait_submit', order: ['What', 'time', 'is', 'it?'], serial: room.serial }, now + 600);
+  assert.deepEqual(room.view(teacher).arenas.red.unlockedHints, []);
+  // Suppress unused variable lint
+  assert.equal(blues.length, 3);
 });

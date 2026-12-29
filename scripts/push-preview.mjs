@@ -160,7 +160,10 @@ function connect(req, socket, head) {
       if (!message || typeof message !== 'object') return;
       const player = ws.identity.player;
       if (player) {
-        if (!room.isActivePlayer(player) || room.paused || room.phase !== 'play') return;
+        const isWaitingSubmit = message.type === 'wait_submit' && room.waitingAssistEnabled &&
+          !room.paused && room.phase === 'play' && !room.isActivePlayer(player);
+        const isActivePush = room.isActivePlayer(player) && !room.paused && room.phase === 'play';
+        if (!isWaitingSubmit && !isActivePush) return;
       }
       room.input(ws.identity, message, now);
     });
