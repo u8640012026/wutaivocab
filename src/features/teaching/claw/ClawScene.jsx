@@ -177,11 +177,11 @@ export function ClawScene({ snapshot, dark, unavailable }) {
           const clawState = state?.claws?.[b.team];
           const isExtra = clawState?.extraBall === b.id;
           if (isExtra) {
-            // Staggered behind & slightly offset so both balls read clearly without clipping
+            // Diagonal stagger behind & slightly lower/right so both balls read distinctly without clipping
             root.position.set(
-              parts.root.position.x + 0.36,
-              parts.head.position.y - JAW_OFFSET - 0.16,
-              parts.root.position.z - 0.78
+              parts.root.position.x + 0.56,
+              parts.head.position.y - JAW_OFFSET - 0.56,
+              parts.root.position.z - 0.68
             );
           } else {
             root.position.set(parts.root.position.x, parts.head.position.y - JAW_OFFSET, parts.root.position.z);
