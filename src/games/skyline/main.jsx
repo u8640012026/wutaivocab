@@ -41,6 +41,8 @@ function startEngine(canvas, boards, timer, progress, publish) {
   let drive = newDrive(theme);
   const streaks = canvas.parentNode.querySelector('.streaks');
   const dial = canvas.parentNode.querySelector('.dial');
+  const header = timer.closest('header');
+  let headerBottom = 0;
   const readout = dial.querySelector('b'),
     meter = dial.querySelector('output');
   const game = { phase: 'loading', round: newRound(), results: [], index: 0, motion: 'off' };
@@ -178,6 +180,9 @@ function startEngine(canvas, boards, timer, progress, publish) {
 
   function draw(now) {
     if (game.phase === 'error') return;
+    // The timer has a minimum touch height even on short landscape screens.
+    // Cache this layout read so animating signs need no per-frame measurement.
+    if (!headerBottom) headerBottom = header.getBoundingClientRect().bottom;
 
     const dt = Math.max(0, (now - previousTime) / 1000);
     previousTime = now;
@@ -229,16 +234,17 @@ function startEngine(canvas, boards, timer, progress, publish) {
         ? w * (0.255 + approach * 0.055)
         : Math.min(w * 0.151, h * 0.273) * (1 + approach * 0.22);
       const spacing = Math.min((w - 10) / 3, Math.max(natural, minWidth));
-      const size = Math.min(spacing * 0.94, h * 0.39);
+      const slope = follow * Math.atan2(right[1] - left[1], right[0] - left[0]);
+      const rise = Math.abs(spacing * Math.tan(slope));
+      const top = portrait ? h * 0.256 : Math.max(h * 0.125, headerBottom + 6);
+      const bottom = h * (portrait ? 0.505 : 0.438);
+      const size = Math.min(spacing * 0.94, h * 0.39, Math.max(1, bottom - top - 2 * rise) / 0.54);
       const margin = spacing + size / 2 + 4;
       const center = Math.max(margin, Math.min(w - margin, w / 2 + (mid[0] - w / 2) * follow));
-      const slope = follow * Math.atan2(right[1] - left[1], right[0] - left[0]);
-      const clearance = size * 0.27 + Math.abs(spacing * Math.tan(slope));
+      const clearance = size * 0.27 + rise;
       const rest = h * (portrait ? 0.383 : 0.302);
       const y = rest + (mid[1] - rest) * follow;
-      const level = portrait
-        ? Math.max(h * 0.256 + clearance, Math.min(h * 0.505 - clearance, y))
-        : Math.max(h * 0.125 + clearance, Math.min(h * 0.438 - clearance, y));
+      const level = Math.max(top + clearance, Math.min(bottom - clearance, y));
       const rail = boards.lastElementChild;
       rail.style.width = spacing * 3.04 + 'px';
       rail.style.height = size * 0.14 + 'px';
@@ -290,6 +296,7 @@ function startEngine(canvas, boards, timer, progress, publish) {
     if (document.hidden) pause();
   }
   function resized() {
+    headerBottom = 0;
     calibrate(450);
     if (isTall() !== game.tall) {
       pause();
