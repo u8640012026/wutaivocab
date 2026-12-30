@@ -17,7 +17,8 @@ import {
 import { I18nProvider, useI18n } from '../../context/I18nContext';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { createWorld, textures } from './world';
-import { distanceAt, duration, gates, laneWidth, newRound } from './course';
+import { duration, count, laneWidth, newRound } from './course';
+import { newDrive, sunset } from './drive';
 import './style.css';
 
 function screenAngle() {
@@ -36,6 +37,11 @@ function roll({ beta, gamma }) {
 }
 
 function startEngine(canvas, boards, timer, progress, publish) {
+  const theme = sunset;
+  let drive = newDrive(theme);
+  const dial = canvas.parentNode.querySelector('.dial');
+  const readout = dial.querySelector('b'),
+    meter = dial.querySelector('output');
   const game = { phase: 'loading', round: newRound(), results: [], index: 0, motion: 'off' };
   let world,
     frameId,
@@ -49,7 +55,18 @@ function startEngine(canvas, boards, timer, progress, publish) {
     nextStep = 0,
     angle,
     sensorTimer;
+  const isTall = () => canvas.clientHeight >= canvas.clientWidth;
+  game.tall = isTall();
+  game.preferred = game.tall;
   let epoch = 0;
+  let settling = 0,
+    candidate = 0,
+    heldSince = 0;
+  function calibrate(delay) {
+    neutral = null;
+    candidate = direction = 0;
+    settling = performance.now() + delay;
+  }
   function update(values) {
     Object.assign(game, values);
     publish({ ...game });
@@ -62,14 +79,17 @@ function startEngine(canvas, boards, timer, progress, publish) {
     if (game.phase === 'running') update({ phase: 'paused' });
   }
   function play() {
+    if (game.phase === 'finished') game.preferred = isTall();
+    if (game.preferred !== isTall() || game.motion === 'waiting') return;
     if (game.phase === 'finished') {
+      world.reset();
+      drive = newDrive(theme);
       elapsed = 0;
       x = 0;
       lane = 1;
       update({ round: newRound(), index: 0, results: [] });
     }
-    neutral = null;
-    direction = 0;
+    calibrate(0);
     previousTime = performance.now();
     update({ phase: 'running' });
   }
@@ -88,17 +108,31 @@ function startEngine(canvas, boards, timer, progress, publish) {
       clearTimeout(sensorTimer);
       update({ motion: 'on' });
     }
+    const now = performance.now();
     const value = roll(e);
-    if (neutral === null || angle !== screenAngle()) {
-      angle = screenAngle();
+    if (angle !== undefined && angle !== screenAngle()) calibrate(450);
+    angle = screenAngle();
+    if (now < settling) return;
+    if (neutral === null) {
       neutral = value;
       filtered = 0;
-      direction = 0;
+      return;
+    }
+    // A large rotation is an orientation gesture, not a request to cross two lanes.
+    if (Math.abs(value - neutral) > 32) {
+      candidate = direction = 0;
+      filtered = 0;
+      return;
     }
     filtered = 0.7 * filtered + 0.3 * (value - neutral);
     if (Math.abs(filtered) < 4) direction = 0;
-    if (Math.abs(filtered) > 10 && Math.sign(filtered) !== direction) {
-      direction = Math.sign(filtered);
+    const intent = Math.abs(filtered) > 10 ? Math.sign(filtered) : 0;
+    if (intent !== candidate) {
+      candidate = intent;
+      heldSince = now;
+    }
+    if (intent && intent !== direction && now - heldSince >= 110) {
+      direction = intent;
       nextStep = 0;
     }
   }
@@ -130,20 +164,20 @@ function startEngine(canvas, boards, timer, progress, publish) {
     const step = (Math.sign(target - x) * laneWidth) / 0.35;
     const at = (seconds) =>
       x + Math.sign(step) * Math.min(Math.abs(target - x), Math.abs(step) * seconds);
-    const line = gates[game.index];
-    if (line !== undefined && distanceAt(elapsed) >= line) {
-      // Sample the car at the crossing instant even if this frame was delayed.
-      const offset = 8 + 10 * game.index - before;
-      const selected = Math.round(at(offset) / laneWidth) + 1;
+    const laneAt = (time) => Math.round(at(time - before) / laneWidth) + 1;
+    if (game.index < count && elapsed >= drive.gateTime) {
+      const selected = laneAt(drive.gateTime);
+      drive.answer(selected === game.round[game.index].lane, game.index + 1);
       update({ results: [...game.results, selected], index: game.index + 1 });
     }
+    drive.step(elapsed, dt, laneAt);
     x = at(dt);
     if (elapsed >= duration) update({ phase: 'finished' });
   }
 
   function draw(now) {
     if (game.phase === 'error') return;
-    if (canvas.clientHeight >= canvas.clientWidth) pause();
+
     const dt = Math.max(0, (now - previousTime) / 1000);
     previousTime = now;
     if (game.phase === 'running') {
@@ -155,35 +189,61 @@ function startEngine(canvas, boards, timer, progress, publish) {
         remaining -= step;
       }
     }
-    const s = distanceAt(elapsed);
+    const s = drive.s;
+    dial.style.setProperty('--needle', -126 + (drive.speed * 252) / 250 + 'deg');
+    if (!meter.hidden && canvas.dataset.fps) {
+      const reading = canvas.dataset.fps + ' FPS';
+      if (meter.textContent !== reading) meter.textContent = reading;
+    }
+    const speed = String(Math.round(drive.speed));
+    if (readout.textContent !== speed) readout.textContent = speed;
+    const hazard =
+      elapsed < drive.noticeUntil ? 'hit' : drive.obstacle ? String(drive.obstacle.lane) : '';
+    if (dial.dataset.state !== hazard) dial.dataset.state = hazard;
     const steering = Math.tanh(((lane - 1) * laneWidth - x) * 0.9);
-    const projections = world.draw(s, x, steering, game.index);
+    const projections = world.draw(s, x, steering, drive, game.phase === 'running' ? dt : 0);
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    const clock = '0:' + String(Math.ceil(duration - elapsed)).padStart(2, '0');
+    const seconds = Math.ceil(duration - elapsed);
+    const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     if (timer.textContent !== clock) timer.textContent = clock;
     progress.style.transform = 'scaleX(' + elapsed / duration + ')';
-    const gap = gates[game.index] - s;
-    const visible = projections && gap < 88;
+    const gap = drive.gate - s;
+    const visible = projections && gap < 114;
     boards.style.visibility = visible ? 'visible' : 'hidden';
     if (visible) {
       const [left, mid, right] = projections;
       const natural = (right[0] - left[0]) / 2;
-      const spacing = Math.max(natural, Math.min(w * 0.122, h * 0.194) * (1.2 - gap / 235));
+      const portrait = h >= w;
+      const spacing = portrait
+        ? Math.min(w * 0.322, Math.max(natural, w * (0.31 - gap * 0.00075)))
+        : Math.max(natural, Math.min(w * 0.128, h * 0.2) * (1.2 - gap / 300));
       const size = Math.min(spacing * 0.94, h * 0.39);
-      const center = mid[0];
+      const margin = spacing + size / 2 + 4;
+      const center = Math.max(margin, Math.min(w - margin, mid[0]));
       const slope = Math.atan2(right[1] - left[1], right[0] - left[0]);
+      // Keep the outside signs above the question and below the timer on tight bends.
+      const clearance = size * 0.27 + Math.abs(spacing * Math.tan(slope));
+      const level = portrait
+        ? Math.max(h * 0.256 + clearance, Math.min(h * 0.51 - clearance, mid[1]))
+        : Math.max(h * 0.115 + clearance, Math.min(h * 0.44 - clearance, mid[1]));
       const rail = boards.lastElementChild;
       rail.style.width = spacing * 3.04 + 'px';
       rail.style.height = size * 0.14 + 'px';
       rail.style.transform =
-        'translate3d(' + center + 'px,' + mid[1] + 'px,0) translate(-50%,-50%) rotate(' + slope + 'rad)';
-      boards.style.opacity = Math.min(1, (88 - gap) / 20, gap / 2.4);
+        'translate3d(' +
+        center +
+        'px,' +
+        level +
+        'px,0) translate(-50%,-50%) rotate(' +
+        slope +
+        'rad)';
+      boards.style.opacity = Math.min(1, (114 - gap) / 10, gap / 2.4);
       for (let i = 0; i < 3; i++) {
         const panel = boards.children[i];
         if (!panel) continue;
-        const xx = projections[i][0] + (i - 1) * (spacing - natural);
-        const yy = mid[1] + (xx - center) * Math.tan(slope);
+        const xx = center + (i - 1) * spacing;
+        const yy = level + (xx - center) * Math.tan(slope);
         panel.style.transform = 'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)';
         panel.style.width = size + 'px';
         panel.style.fontSize =
@@ -217,13 +277,23 @@ function startEngine(canvas, boards, timer, progress, publish) {
   function hide() {
     if (document.hidden) pause();
   }
-  window.addEventListener('resize', refresh);
+  function resized() {
+    calibrate(450);
+    if (isTall() !== game.tall) {
+      pause();
+      update({ tall: isTall() });
+    }
+    refresh();
+  }
+  window.addEventListener('resize', resized);
+  screen.orientation?.addEventListener?.('change', resized);
+  window.addEventListener('orientationchange', resized);
   window.addEventListener('keydown', key);
   document.addEventListener('visibilitychange', hide);
   canvas.addEventListener('webglcontextlost', () => update({ phase: 'error' }));
   textures()
     .then((maps) => {
-      world = createWorld(canvas, maps);
+      world = createWorld(canvas, maps, theme);
       update({ phase: 'ready' });
     })
     .catch((error) => {
@@ -232,6 +302,9 @@ function startEngine(canvas, boards, timer, progress, publish) {
     });
   return {
     shift,
+    choose(preferred) {
+      update({ preferred });
+    },
     pause,
     toggleMotion,
     refresh,
@@ -242,7 +315,9 @@ function startEngine(canvas, boards, timer, progress, publish) {
     stop() {
       cancelAnimationFrame(frameId);
       clearTimeout(sensorTimer);
-      window.removeEventListener('resize', refresh);
+      window.removeEventListener('resize', resized);
+      screen.orientation?.removeEventListener?.('change', resized);
+      window.removeEventListener('orientationchange', resized);
       window.removeEventListener('keydown', key);
       window.removeEventListener('deviceorientation', motion);
       document.removeEventListener('visibilitychange', hide);
@@ -275,8 +350,10 @@ function Game() {
   }, [phase]);
   const current = round[index];
   const score = results.filter((lane, i) => round[i].lane === lane).length;
+  const mismatch = state.tall !== state.preferred;
   const running = phase === 'running',
     finished = phase === 'finished';
+  const [showFps, setShowFps] = useState(false);
   const [feedback, setFeedback] = useState(false);
   useEffect(() => {
     if (index === 0) {
@@ -293,7 +370,7 @@ function Game() {
     off: zh ? '啟用傾斜' : 'Enable tilt',
     on: zh ? '傾斜已開' : 'Tilt on',
     waiting: zh ? '感應中…' : 'Checking…',
-    unavailable: zh ? '感應不可用，請用方向鍵' : 'Use arrows · tilt unavailable',
+    unavailable: zh ? '改用方向鍵' : 'Use arrows',
   }[motion];
 
   return (
@@ -309,18 +386,56 @@ function Game() {
         ))}
         <div className="rail" />
       </div>
+      <div className="dial">
+        <button
+          className="meterSwitch"
+          aria-label={zh ? '顯示每秒畫格數' : 'Show FPS'}
+          aria-pressed={showFps}
+          onClick={() => setShowFps(!showFps)}
+        />
+        <output hidden={!showFps}>… FPS</output>
+        <svg viewBox="0 0 120 120">
+          {Array.from({ length: 51 }, (_, i) => (
+            <g key={i} transform={'rotate(' + (-126 + i * 5.04) + ' 60 60)'}>
+              <path
+                d={i % 10 ? 'M60 7v4' : 'M60 7v8'}
+                stroke={i >= 40 ? '#ff7947' : '#fff'}
+                strokeWidth={i % 10 ? 1 : 2.5}
+              />
+              {i % 10 === 0 && (
+                <text x="60" y="24" transform={'rotate(' + (126 - i * 5.04) + ' 60 22)'}>
+                  {5 * i}
+                </text>
+              )}
+            </g>
+          ))}
+          <path className="needle" d="M57 61L60 8L63 61Z" fill="#ff643d" />
+          <circle cx="60" cy="60" r="4" fill="#ffeab1" />
+        </svg>
+        <b>60</b>
+        <small>km/h</small>
+        <div className="hazard">
+          <span>⚠</span>
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="impact">{zh ? '撞擊減速' : 'Impact'}</div>
+      </div>
       <header>
         <div className="brand">
-          <i /> SKYLINE <b>RUN</b>
+          <i /> SUNSET <b>CITY</b>
         </div>
         <div className="stats">
           <Timer />
-          <strong ref={timer}>0:30</strong>
+          <strong ref={timer}>
+            {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}
+          </strong>
           <em />
           <Flag />
           <strong>
             {score}
-            <small> / 3</small>
+            <small> / {count}</small>
           </strong>
         </div>
         {running ? (
@@ -343,7 +458,7 @@ function Game() {
       {current && !feedback && (
         <aside>
           <div className="label">
-            {zh ? '第 ' + (index + 1) + ' 題' : 'QUESTION ' + (index + 1)} <span>/ 3</span>
+            {zh ? '第 ' + (index + 1) + ' 題' : 'QUESTION ' + (index + 1)} <span>/ {count}</span>
           </div>
           <div className="sentence">
             {current.question.split(/_+/).map((part, i) => (
@@ -359,7 +474,7 @@ function Game() {
         <aside aria-live="polite" className={correct ? 'right' : 'wrong'}>
           <div className="label">
             {correct ? <Check /> : <X />}
-            {correct ? (zh ? '答對了！' : 'Correct!') : zh ? '正確答案' : 'Answer'}
+            {correct ? (zh ? '答對 +10' : 'Correct +10') : zh ? '正解 · 減速' : 'Answer · Slow'}
           </div>
           <div className="sentence">{previous.answer}</div>
         </aside>
@@ -385,28 +500,60 @@ function Game() {
       {phase === 'paused' && <div className="pauseText">{zh ? '暫停中' : 'Paused'}</div>}
       {(phase === 'ready' || phase === 'paused') && (
         <section className="start">
-          <button className="action" onClick={() => engine.current.play()}>
+          <button
+            className="action"
+            disabled={mismatch || motion === 'waiting'}
+            onClick={() => engine.current.play()}
+          >
             <Play fill="currentColor" />
-            {phase === 'ready' ? (zh ? '開始駕駛' : 'Start race') : zh ? '繼續駕駛' : 'Resume'}
+            {mismatch
+              ? state.preferred
+                ? zh
+                  ? '請轉直向'
+                  : 'Rotate upright'
+                : zh
+                  ? '請轉橫向'
+                  : 'Rotate sideways'
+              : phase === 'ready'
+                ? zh
+                  ? '開始駕駛'
+                  : 'Start race'
+                : zh
+                  ? '繼續駕駛'
+                  : 'Resume'}
             <ChevronRight />
           </button>
           <div className="help">
             {motion === 'on'
               ? zh
-                ? '起跑時拿穩平板，左右傾斜換道'
+                ? '起跑時拿穩裝置，左右傾斜換道'
                 : 'Hold steady at the start, then tilt to steer'
               : zh
-                ? '左右鍵換道，穿過正確答案'
-                : 'Change lanes to pass under the answer'}
+                ? '左右換道，避開路障，穿過正確答案'
+                : 'Dodge barriers and drive under the answer'}
           </div>
-          <button
-            className="tilt"
-            aria-pressed={motion === 'on'}
-            onClick={() => engine.current.toggleMotion()}
-          >
-            <Tablet />
-            {motionText}
-          </button>
+          <div className="setup">
+            <div className="orient">
+              {[true, false].map((tall) => (
+                <button
+                  key={String(tall)}
+                  aria-pressed={state.preferred === tall}
+                  onClick={() => engine.current.choose(tall)}
+                >
+                  <Tablet style={{ transform: tall ? 'none' : 'rotate(90deg)' }} />
+                  {tall ? (zh ? '直向' : 'Portrait') : zh ? '橫向' : 'Landscape'}
+                </button>
+              ))}
+            </div>
+            <button
+              className="tilt"
+              aria-pressed={motion === 'on'}
+              onClick={() => engine.current.toggleMotion()}
+            >
+              <Tablet />
+              {motionText}
+            </button>
+          </div>
         </section>
       )}
       {finished && (
@@ -415,13 +562,17 @@ function Game() {
             <Flag />
             {zh ? '抵達終點' : 'FINISH'}
           </div>
-          <h1>{score} / 3</h1>
-          {round.map((q, i) => (
-            <div className="review" key={i}>
-              {results[i] === q.lane ? <Check color="#47e6be" /> : <X color="#ff806c" />}
-              <div>{q.question.replace(/_+/, q.answer)}</div>
-            </div>
-          ))}
+          <h1>
+            {score} / {count}
+          </h1>
+          <div className="reviews">
+            {round.map((q, i) => (
+              <div className="review" key={i}>
+                {results[i] === q.lane ? <Check color="#47e6be" /> : <X color="#ff806c" />}
+                <div>{q.question.replace(/_+/, q.answer)}</div>
+              </div>
+            ))}
+          </div>
           <button className="action" onClick={() => engine.current.play()}>
             <RotateCcw />
             {zh ? '再跑一次' : 'Race again'}
@@ -435,14 +586,10 @@ function Game() {
               {zh ? '載入失敗，點此重試' : 'Load failed · Retry'}
             </button>
           ) : (
-            'SKYLINE RUN'
+            'SUNSET CITY'
           )}
         </div>
       )}
-      <div className="rotate">
-        <Tablet size={44} />
-        {zh ? '請將平板橫放' : 'Rotate to landscape'}
-      </div>
     </main>
   );
 }

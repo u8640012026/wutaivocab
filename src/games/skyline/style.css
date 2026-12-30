@@ -24,8 +24,7 @@ body {
 canvas,
 .shade,
 .boards,
-.loading,
-.rotate {
+.loading {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -343,8 +342,7 @@ aside {
 .result button {
   margin-top: 2vh;
 }
-.loading,
-.rotate {
+.loading {
   background: #10263c;
   display: flex;
   align-items: center;
@@ -355,16 +353,14 @@ aside {
   color: var(--lime);
   pointer-events: auto;
 }
-.rotate {
-  display: none;
+.steer {
+  -webkit-backdrop-filter: blur(6px) saturate(130%);
+  backdrop-filter: blur(6px) saturate(130%);
 }
-@media (orientation: portrait) {
-  .rotate {
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-    font-size: 5vw;
-  }
+canvas[data-budget='low'] ~ .steer {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: #0c172999;
 }
 @media (max-height: 500px) {
   header {
@@ -388,5 +384,309 @@ aside {
   }
   .review {
     font-size: clamp(12px, 3.3vh, 16px);
+  }
+}
+.dial {
+  position: absolute;
+  right: var(--pad);
+  top: 48%;
+  width: min(17vw, 24vh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    0 8px 22px #270c2340,
+    inset 0 0 0 2px #fff8;
+  background: radial-gradient(circle at 55% 70%, #322138e8, #101327ee);
+  text-align: center;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.dial svg {
+  width: 100%;
+  display: block;
+}
+.dial text {
+  fill: white;
+  font-size: 7px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.needle {
+  transform-origin: center;
+  transform-box: view-box;
+  transform: rotate(var(--needle));
+}
+.dial b,
+.dial small {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+.dial b {
+  top: 55%;
+  font-size: min(3.8vw, 5.35vh);
+  font-style: italic;
+  line-height: 1;
+}
+.dial small {
+  top: 79%;
+  font-size: min(1.5vw, 2vh);
+  font-weight: 700;
+  color: #ffcc85;
+}
+.finished .dial,
+.hazard,
+.impact {
+  display: none;
+}
+.hazard,
+.impact {
+  position: absolute;
+  bottom: 105%;
+  width: 100%;
+  padding: 0.75vh;
+  background: #2c1120ed;
+  border-radius: 1vh;
+  font-size: 2.6vh;
+  font-weight: bold;
+  color: #ffca65;
+}
+.dial[data-state='hit'] .impact {
+  display: block;
+}
+.dial[data-state='0'] .hazard,
+.dial[data-state='1'] .hazard,
+.dial[data-state='2'] .hazard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6vw;
+}
+.hazard i {
+  width: 19%;
+  height: 1.7vh;
+  background: #ffffff55;
+  border-radius: 2px;
+}
+[data-state='0'] i:first-of-type,
+[data-state='1'] i:nth-of-type(2),
+[data-state='2'] i:last-of-type {
+  background: repeating-linear-gradient(-60deg, #ff422a 0 6px, #fff 6px 10px);
+}
+.result {
+  width: min(86vw, 124vh);
+  padding: 3vh;
+  max-height: 86vh;
+  top: 55%;
+}
+.result h1 {
+  font-size: 6vh;
+}
+.reviews {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 3vw;
+  overflow: auto;
+  touch-action: pan-y;
+  width: 100%;
+}
+.review {
+  font-size: 2.35vh;
+  padding: 0.52em 0;
+  gap: 0.4em;
+}
+.result button {
+  flex-shrink: 0;
+}
+.meterSwitch {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  z-index: 1;
+  pointer-events: auto;
+  border-radius: 50%;
+}
+.dial output {
+  position: absolute;
+  top: 102%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.25em 0.6em;
+  font-size: 1.9vh;
+  font-weight: bold;
+  border-radius: 0.5em;
+  background: var(--glass);
+  white-space: nowrap;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .sentence {
+    font-size: min(2.34vw, 3.95dvh);
+  }
+  .review {
+    font-size: 3.25dvh;
+  }
+  .game {
+    --pad: max(2.7vw, env(safe-area-inset-right), env(safe-area-inset-left));
+  }
+  .rightKey {
+    right: max(4.2vw, var(--pad));
+  }
+  .leftKey {
+    left: max(4.2vw, var(--pad));
+  }
+}
+@media (orientation: portrait) {
+  .game {
+    --pad: 3.5vw;
+  }
+  header {
+    top: max(1.8dvh, env(safe-area-inset-top));
+    gap: 1.5vw;
+  }
+  .stats,
+  .mini {
+    font-size: clamp(12px, 3.5vw, 21px);
+    height: clamp(32px, 9vw, 52px);
+  }
+  .stats {
+    padding: 0 0.65em;
+    gap: 0.3em;
+  }
+  .brand {
+    font-size: 4vw;
+  }
+  .brand i {
+    margin-right: 0.72em;
+  }
+  aside {
+    top: max(9dvh, calc(env(safe-area-inset-top) + 11vw));
+    width: 93vw;
+    padding: 1.2dvh 3.4vw;
+    border-radius: 3vw;
+  }
+  .label {
+    font-size: min(3.5vw, 2.25dvh);
+  }
+  .sentence {
+    font-size: min(5.3vw, 3.35dvh);
+    line-height: 1.14;
+    margin-top: 0.3em;
+  }
+  .dial {
+    top: auto;
+    bottom: max(4.2dvh, env(safe-area-inset-bottom));
+    width: min(28vw, 16dvh);
+    right: 50%;
+    transform: translateX(50%);
+  }
+  .dial b {
+    font-size: min(6.25vw, 3.65dvh);
+  }
+  .dial small {
+    font-size: min(2.7vw, 1.55dvh);
+  }
+  .dial output {
+    font-size: 1.45dvh;
+  }
+  .hazard,
+  .impact {
+    font-size: 2dvh;
+  }
+  .ready .dial,
+  .paused .dial,
+  .ready .steer {
+    display: none;
+  }
+  .steer {
+    width: min(21vw, 13dvh);
+    bottom: max(6dvh, env(safe-area-inset-bottom));
+  }
+  .leftKey {
+    left: 7vw;
+  }
+  .rightKey {
+    right: 7vw;
+  }
+  .start {
+    bottom: max(2.8dvh, env(safe-area-inset-bottom));
+  }
+  .help {
+    font-size: min(3.65vw, 1.9dvh);
+  }
+  .action {
+    font-size: 2.65dvh;
+    padding: 0.56em 1.4em;
+  }
+  .result {
+    width: 93vw;
+    padding: 2dvh 4vw;
+    top: 54%;
+    max-height: 85dvh;
+  }
+  .reviews {
+    grid-template-columns: 1fr;
+  }
+  .review {
+    font-size: min(3.85vw, 2.27dvh);
+    padding: 0.52em 0;
+  }
+  .result h1 {
+    font-size: 5dvh;
+  }
+}
+.setup,
+.orient {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5em;
+}
+.orient {
+  gap: 0;
+  border-radius: 2em;
+  overflow: hidden;
+  background: #0c182ae8;
+  border: 1px solid #fff5;
+}
+.orient button,
+.setup .tilt {
+  min-height: 36px;
+  font-size: clamp(12px, 1.9vh, 18px);
+  padding: 0.45em 0.82em;
+  font-weight: 700;
+  gap: 0.38em;
+  white-space: nowrap;
+}
+.orient button {
+  background: none;
+}
+.orient button[aria-pressed='true'] {
+  background: #fff;
+  color: #111f33;
+}
+.orient svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.action:disabled {
+  background: #ffd58c;
+  box-shadow: none;
+}
+@media (orientation: portrait) {
+  .setup {
+    font-size: 3vw;
+  }
+  .orient button,
+  .setup .tilt {
+    font-size: min(3.62vw, 1.87dvh);
+    padding: 0.56em 0.72em;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .orient button,
+  .setup .tilt {
+    min-height: 32px;
+  }
+  .start {
+    gap: 1.9dvh;
   }
 }

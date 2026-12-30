@@ -1,7 +1,9 @@
 import { HERE_WE_GO_MCQ_BANK } from '../../data/hereWeGoMcqBank.js';
 
-export const duration = 30;
-export const gates = [53, 218, 383];
+export const count = 10;
+export const firstGate = 8;
+export const interval = 10;
+export const duration = firstGate + (count - 1) * interval + 4;
 export const laneWidth = 4.6;
 
 // Use self-contained prompts with short, unambiguous distractors from the textbook.
@@ -28,7 +30,7 @@ function sample(items) {
 export function newRound() {
   const available = [...pool];
   let previous = 1;
-  return gates.map(() => {
+  return Array.from({ length: count }, () => {
     const q = sample(available);
     const answer = q.options[q.answer];
     const options = q.options.filter((word) => word !== answer).slice(0, 2);
@@ -39,30 +41,27 @@ export function newRound() {
   });
 }
 
-// A smooth speed burst between the gantries. Integrating speed analytically
-// keeps the nose crossing at 8, 18 and 28 s regardless of frame rate.
-export function distanceAt(time) {
-  const cruise = 53 / 8;
-  if (time <= 8) return cruise * time;
-  const leg = Math.floor((time - 8) / 10);
-  const t = time - 8 - leg * 10;
-  const f = Math.min(1, t / 5);
-  const burst = f - Math.sin(2 * Math.PI * f) / (2 * Math.PI);
-  return gates[leg] + t * cruise + (165 - 10 * cruise) * burst;
+// Each run has a repeatable set of curves and grades. Vary phases independently
+// so the skyline, hills and apexes do not repeat together.
+let bends, hill;
+export function rollCourse() {
+  bends = Array.from({ length: 4 }, () => Math.random() * Math.PI * 2);
+  hill = 36 + Math.random() * 9;
 }
-
+rollCourse();
 export function roadX(s) {
-  return 15 * Math.sin((s - 28) / 52) + 5 * Math.sin((s + 24) / 27);
+  return (
+    13 * Math.sin(s / 60 + bends[0]) +
+    6 * Math.sin(s / 32 + bends[1]) +
+    2 * Math.sin(s / 23 + bends[2])
+  );
 }
-
 export function elevation(s) {
-  return 19 - 0.053 * s - 4.7 * Math.sin((s - 8) / 42);
+  return 11 - 4.6 * Math.sin(s / hill - 0.4) + 2.1 * Math.sin(s / 72 + bends[3]);
 }
-
 export function heading(s) {
   return -Math.atan(roadX(s + 0.5) - roadX(s - 0.5));
 }
-
 export function incline(s) {
   return Math.atan((elevation(s + 0.5) - elevation(s - 0.5)) * Math.cos(heading(s)));
 }

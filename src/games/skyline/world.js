@@ -1,5 +1,7 @@
 import * as T from 'three';
-import { roadX, elevation, heading, incline, gates, laneWidth } from './course';
+import { roadX, elevation, heading, incline, rollCourse, duration, laneWidth } from './course';
+import { evening, roadFurniture } from './scenery';
+import { sunset } from './drive';
 import { makeCar } from './car';
 import skyUrl from './sky.webp';
 import roadUrl from './clean_asphalt.webp';
@@ -33,8 +35,7 @@ const box = new T.BoxGeometry();
 const basic = (color) => new T.MeshBasicMaterial({ color });
 const matte = (color, map = null) => new T.MeshLambertMaterial({ color, map });
 
-function randomSource() {
-  let seed = 8176;
+function randomSource(seed = 8176) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -65,6 +66,18 @@ function facade(random, tint, columns) {
         ctx.globalAlpha = random() * 0.45 + 0.13;
         ctx.fillRect(x, y, pane, 8 + random() * 44);
         ctx.globalAlpha = 1;
+      }
+      // Office lights vary in warmth, width and occupancy across a floor.
+      if (random() < 0.145) {
+        const glow = ctx.createLinearGradient(x, y, x, y + 51);
+        glow.addColorStop(0, '#fff9ce');
+        glow.addColorStop(1, random() > 0.5 ? '#e58755' : '#fbc278');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x + 2, y + 3, pane - 3, 44);
+        ctx.fillStyle = '#523446aa';
+        ctx.fillRect(x + pane * 0.2, y + 41, pane * 0.69, 6);
+        ctx.fillRect(x + pane * 0.49, y + 25, pane * 0.2, 11);
+        ctx.fillRect(x + pane * 0.66, y + 16, 1, 31);
       }
       ctx.fillStyle = '#142733';
       ctx.fillRect(x, y, 2, 64);
@@ -139,15 +152,15 @@ function roadWear() {
 }
 
 function buildCity(scene, maps) {
-  const random = randomSource();
+  const random = randomSource(Math.floor(Math.random() * 4294967296));
   const stone = matte(0xe7e4d9, maps.wall);
   const ivory = matte(0xebe5d9);
   const metal = matte(0x536678);
   const dark = matte(0x213343);
   const orange = matte(0xfa652c);
   const white = matte(0xfdfaf0);
-  const windows = ['#5b9ab6', '#468197', '#6993ab', '#a49b8e', '#557693', '#7a9dbc'].map((tint, i) =>
-    facade(random, tint, 8 + i * 2),
+  const windows = ['#5b9ab6', '#468197', '#6993ab', '#a49b8e', '#557693', '#7a9dbc'].map(
+    (tint, i) => facade(random, tint, 8 + i * 2),
   );
   const batches = new Map();
   const transform = new T.Object3D();
@@ -174,6 +187,7 @@ function buildCity(scene, maps) {
     );
   }
 
+  const rim = basic(0xffbf7e);
   const trim = [ivory, metal, matte(0xbf7850), matte(0xabb8be), matte(0xd1be9e)];
   const landscaping = randomSource();
   const crowns = [];
@@ -183,7 +197,7 @@ function buildCity(scene, maps) {
       const h = 0.6 + landscaping() ** 3 * 2.4;
       const point = new T.Vector3(x, y + h * 0.64, z - length / 2 + i);
       block(dark, point, 0.14, h * 1.25, 0.14);
-      for (let k = 0; k < 6; k++) {
+      for (let k = 0; k < 3; k++) {
         const center = point
           .clone()
           .add(
@@ -196,7 +210,11 @@ function buildCity(scene, maps) {
         crowns.push({
           center,
           radius: 0.56 + landscaping() * 0.75,
-          color: new T.Color().setHSL(0.21 + landscaping() * 0.08, 0.43, 0.23 + landscaping() * 0.21),
+          color: new T.Color().setHSL(
+            0.21 + landscaping() * 0.08,
+            0.43,
+            0.23 + landscaping() * 0.21,
+          ),
         });
       }
     }
@@ -219,6 +237,11 @@ function buildCity(scene, maps) {
       block(skin, point(x, foot + ((k + 0.5) * height) / panels, z), width, height / panels, depth);
     }
     block(frame, point(x, top, z), width + 0.7, 1, depth + 0.7);
+    if (top > 32 && random() < 0.55) {
+      block(rim, point(x, top - 0.7, front + 0.42), width, 0.19, 0.12);
+      block(rim, point(face - corner * 0.45, top - 0.7, z), 0.13, 0.19, depth);
+      block(rim, point(face - corner * 0.45, top - 6, z), 0.14, 11, 0.14);
+    }
     block(metal, point(x - 1, top + 1.8, z), width * 0.63, 3.5, depth * 0.54);
     if (random() < 0.38) block(dark, point(x, top + 6, z), 0.22, 12, 0.22);
     if (!close) {
@@ -260,25 +283,50 @@ function buildCity(scene, maps) {
   }
   for (const side of [-1, 1]) {
     for (let row = 0; row < 3; row++) {
-      for (let s = -22; s < 740; s += 29 + random() * 16) {
-        if (row === 0 && s > 145 && s < 325) continue;
-        if (row === 0 && side > 0 && s < 90) continue;
-        const x = roadX(s) + side * (29 + random() * 9 + row * 40);
+      for (let s = -22; s < 1760; s += 29 + random() * 16) {
+        if (row === 0 && s % 608 > 145 && s % 608 < 325) continue;
+        if (row === 0 && side > 0 && s % 608 < 90) continue;
+        const x = roadX(s) + side * (36 + random() * 9 + row * 40);
         tower(
           x,
           -s,
           16 + random() * 13,
           18 + random() * 10,
-          elevation(s) + 4 + random() * (row ? 94 : 44),
+          elevation(s) + 4 + random() * (row ? 66 : 34),
           row === 0,
         );
       }
     }
   }
+  // Lit observation decks and needle spires punctuate the open river spans.
+  const beacon = basic(0xff6240),
+    gold = basic(0xffcb74);
+  for (const [x, s] of [
+    [-49, 218],
+    [52, 313],
+    [48, 832],
+    [-52, 915],
+    [54, 1420],
+  ]) {
+    const base = elevation(s) + 53;
+    const shaft = (mat, y, w, h) => block(mat, new T.Vector3(x, y, -s), w, h, w, Math.PI / 4);
+    shaft(ivory, base - 49, 4.6, 98);
+    shaft(metal, base + 18, 0.8, 52);
+    for (let i = 0; i < 6; i++) {
+      shaft(i % 2 ? metal : ivory, base + i * 1.45, 10 + i * 1.22, 1.53);
+    }
+    shaft(windows[2], base + 10, 15, 5);
+    shaft(gold, base + 7.7, 16, 0.43);
+    shaft(gold, base + 12.5, 16, 0.45);
+    shaft(metal, base + 13.6, 16, 1.6);
+    shaft(ivory, base + 17, 5, 6);
+    shaft(orange, base + 23, 2, 6);
+    shaft(beacon, base + 44, 0.99, 1.7);
+  }
   // Harbour skyline glimpsed between the spans.
-  for (let i = 0; i < 75; i++) {
+  for (let i = 0; i < 180; i++) {
     const side = i % 2 ? 1 : -1;
-    tower(side * (130 + random() * 180), -random() * 615, 25, 28, 18 + random() ** 2 * 140, false);
+    tower(side * (130 + random() * 180), -random() * 1670, 25, 28, 18 + random() ** 2 * 97, false);
   }
   // Stepped, planted podiums along the exposed side of the viaduct.
   for (const [x, z, top] of [
@@ -290,37 +338,40 @@ function buildCity(scene, maps) {
     const side = Math.sign(x);
     for (let i = 0; i < 3; i++) {
       const y = top - i * 5;
-      const face = x - side * i * 3;
+      const face = roadX(-z) + side * (36 - i * 3);
       block(windows[2], new T.Vector3(face + side * 8, y - 2.5, z), 16, 5, 31);
       garden(face - side * 1.6, y - 0.3, z, 31);
       block(ivory, new T.Vector3(face + side * 8, y, z), 16, 0.55, 31.5);
     }
   }
-  const trees = new T.InstancedMesh(
-    leafCluster(),
-    new T.MeshLambertMaterial({ vertexColors: true }),
-    crowns.length,
-  );
-  crowns.forEach(({ center, radius, color }, i) => {
-    transform.scale.set(radius, radius * 1.24, radius);
-    transform.position.copy(center);
-    transform.rotation.set(i, i * 0.51, 0);
-    transform.updateMatrix();
-    trees.setMatrixAt(i, transform.matrix);
-    trees.setColorAt(i, color);
-  });
-  trees.castShadow = trees.receiveShadow = true;
-  scene.add(trees);
-  block(matte(0x468998), new T.Vector3(0, -34, -260), 1500, 1, 1600);
+  const leaves = leafCluster();
+  const foliage = new T.MeshLambertMaterial({ vertexColors: true });
+  const groves = new Map();
+  for (const crown of crowns) {
+    const id = Math.floor(-crown.center.z / 140);
+    if (!groves.has(id)) groves.set(id, []);
+    groves.get(id).push(crown);
+  }
+  for (const group of groves.values()) {
+    const trees = new T.InstancedMesh(leaves, foliage, group.length);
+    group.forEach(({ center, radius, color }, i) => {
+      transform.scale.set(radius, radius * 1.24, radius);
+      transform.position.copy(center);
+      transform.rotation.set(i, i * 0.51, 0);
+      transform.updateMatrix();
+      trees.setMatrixAt(i, transform.matrix);
+      trees.setColorAt(i, color);
+    });
+    trees.castShadow = trees.receiveShadow = true;
+    scene.add(trees);
+  }
+  block(matte(0x7c627a), new T.Vector3(0, -34, -760), 1500, 1, 2300);
   const amber = basic(0xffca42);
   // Mark the outside of the faster bends with roadside reflectors.
-  for (const [start, side] of [
-    [72, -1],
-    [119, 1],
-    [239, -1],
-    [290, 1],
-    [395, 1],
-  ]) {
+  for (let start = 36; start < 1620; start += 54) {
+    const turn = heading(start + 30) - heading(start);
+    if (Math.abs(turn) < 0.11) continue;
+    const side = Math.sign(turn);
     for (let i = 0; i < 5; i++) {
       const s = start + i * 6;
       const yaw = heading(s) + side * 0.26;
@@ -342,7 +393,7 @@ function buildCity(scene, maps) {
   const light = basic(0xfff7d2);
   const edge = matte(0xa4abb0);
   const steel = matte(0xe0edf2);
-  for (let s = -20; s < 560; s += 4) {
+  for (let s = -20; s < 1660; s += 4) {
     for (const side of [-1, 1]) {
       const point = (x, y) => position(s, x * side, y);
       const part = (mat, x, y, w, h, d) => block(mat, point(x, y), w, h, d, heading(s), incline(s));
@@ -362,13 +413,18 @@ function buildCity(scene, maps) {
         part(light, 5.85, 8.31, 0.91, 0.04, 0.34);
         part(stone, 4.6, -23, 2.1, 44, 2.6);
       }
-      if (s >= 152 && s <= 304 && s % 8 === 0) {
-        const pylon = s < 232 ? 188 : 268;
-        beam(point(8.5, 0), position(pylon, side * 8.5, 45 - Math.abs(pylon - s) * 0.36), 0.13, steel);
+      if (s % 608 >= 152 && s % 608 <= 304 && s % 8 === 0) {
+        const pylon = Math.floor(s / 608) * 608 + (s % 608 < 232 ? 188 : 268);
+        beam(
+          point(8.5, 0),
+          position(pylon, side * 8.5, 45 - Math.abs(pylon - s) * 0.36),
+          0.13,
+          steel,
+        );
       }
     }
   }
-  for (const s of [188, 268]) {
+  for (const s of [188, 268, 796, 876, 1404, 1484]) {
     for (const side of [-1, 1]) {
       block(ivory, position(s, 8.65 * side, 8), 1.65, 76, 2.2, heading(s));
       block(orange, position(s, 8.65 * side, 44), 1.7, 2, 2.25, heading(s));
@@ -381,7 +437,7 @@ function buildCity(scene, maps) {
     const points = [],
       uv = [],
       indices = [];
-    for (let s = -28; s <= 580; s++) {
+    for (let s = -28; s <= 1660; s++) {
       const i = points.length / 3;
       points.push(...position(s, left, bottom).toArray(), ...position(s, right, top).toArray());
       uv.push(0, s / scale, Math.hypot(left - right, top - bottom) / scale, s / scale);
@@ -408,96 +464,156 @@ function buildCity(scene, maps) {
     ribbon(7.52 * sign, 1.55, 7.7 * sign, 1.55, ivory);
   }
 
-  for (const s of gates) {
-    for (const side of [-1, 1]) {
-      block(metal, position(s, side * 7.3, 3.45), 0.26, 6.9, 0.34, heading(s));
-      block(white, position(s, side * 7.3, 1), 0.44, 2, 0.5, heading(s));
-    }
-    block(metal, position(s, 0, 6.3), 15, 0.64, 0.34, heading(s));
-    for (let i = 0; i < 36; i++) {
-      for (let j = 0; j < 2; j++) {
-        block(
-          (i + j) % 2 ? dark : white,
-          position(s, (i - 17.5) * 0.39, 0.023).addScaledVector(
-            new T.Vector3(Math.sin(heading(s)), 0, Math.cos(heading(s))),
-            j * 0.39,
-          ),
-          0.392,
-          0.024,
-          0.39,
-          heading(s),
-          incline(s),
-        );
-      }
-    }
-  }
+  // Spatial batches keep distant geometry out of the tablet's vertex workload.
   for (const [material, matrices] of batches) {
-    const mesh = new T.InstancedMesh(box, material, matrices.length);
-    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-    mesh.castShadow = !material.isMeshBasicMaterial && material !== white;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+    const sections = new Map();
+    for (const matrix of matrices) {
+      const id = Math.floor(-matrix.elements[14] / 190);
+      if (!sections.has(id)) sections.set(id, []);
+      sections.get(id).push(matrix);
+    }
+    for (const chunk of sections.values()) {
+      const mesh = new T.InstancedMesh(box, material, chunk.length);
+      chunk.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.castShadow = !material.isMeshBasicMaterial && material !== white;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
   }
 }
 
-export function createWorld(canvas, maps) {
+export function createWorld(canvas, maps, theme = sunset) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  scene.background = scene.environment = maps.sky;
-  scene.backgroundRotation.y = -1.3;
-  scene.backgroundIntensity = 1.9;
-  scene.environmentIntensity = 0.85;
-  scene.fog = new T.FogExp2(0xc8e7fb, 0.00365);
-  const sun = new T.DirectionalLight(0xffe2bd, 2.25);
-  sun.target.position.set(0, 0, -210);
-  sun.position.set(96, 212, -235);
+  scene.environment = maps.sky;
+  scene.environmentIntensity = 0.49;
+  const dome = evening(maps.sky);
+  scene.add(dome);
+  scene.fog = new T.FogExp2(0xf39a86, 0.005);
+  const sun = new T.DirectionalLight(0xffa15a, 3.15);
+  sun.target.position.set(0, 0, -720);
+  sun.position.set(560, 530, -1030);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, {
-    left: -255,
-    right: 255,
-    top: 235,
-    bottom: -235,
+    left: -820,
+    right: 820,
+    top: 430,
+    bottom: -430,
     near: 1,
-    far: 600,
+    far: 1800,
   });
   sun.shadow.normalBias = 0.16;
   sun.shadow.bias = -0.00015;
-  scene.add(sun, sun.target, new T.HemisphereLight(0xcde6ff, 0xffe6ca, 1.48));
-  buildCity(scene, maps);
-  const car = makeCar();
+  scene.add(sun, sun.target, new T.HemisphereLight(0xd1c6ff, 0xe9968f, 1.32));
+  const city = new T.Group();
+  scene.add(city);
+  buildCity(city, maps);
+  const { gate, barrier } = roadFurniture(scene);
+  const car = makeCar(theme.vehicle);
+  function reset() {
+    const resources = new Set();
+    city.children.forEach((mesh) => {
+      if (mesh.isInstancedMesh) mesh.dispose();
+      if (mesh.geometry !== box) resources.add(mesh.geometry);
+      resources.add(mesh.material);
+      if (mesh.material.map && !Object.values(maps).includes(mesh.material.map))
+        resources.add(mesh.material.map);
+    });
+    city.clear();
+    resources.forEach((r) => r.dispose());
+    rollCourse();
+    buildCity(city, maps);
+    renderer.shadowMap.needsUpdate = true;
+  }
   scene.add(car);
-  const camera = new T.PerspectiveCamera(54, 1, 0.1, 850);
+  const camera = new T.PerspectiveCamera(54, 1, 0.1, 410);
   const projected = new T.Vector3();
-  function draw(s, x, steering, gate) {
+  // Downshift quickly, require three good windows before restoring a tier.
+  const levels = [
+    { pixels: 420000, view: 195, trees: 78 },
+    { pixels: 710000, view: 245, trees: 130 },
+    { pixels: 1200000, view: 315, trees: 185 },
+    { pixels: 1950000, view: 380, trees: 295 },
+  ];
+  let tier = 3,
+    windowTime = 0,
+    frames = 0,
+    good = 0;
+  function draw(s, x, steering, drive, dt) {
+    if (dt > 0 && Number.isFinite(dt)) {
+      frames++;
+      windowTime += dt;
+      if (windowTime >= 2) {
+        const fps = frames / windowTime;
+        canvas.dataset.fps = String(Math.round(fps));
+        good = fps > 52 ? good + 1 : 0;
+        if (fps < 34) tier = Math.max(0, tier - 1);
+        if (good >= 3) {
+          tier = Math.min(3, tier + 1);
+          good = 0;
+        }
+        canvas.dataset.budget = tier <= 1 ? 'low' : 'high';
+        frames = windowTime = 0;
+      }
+    }
+    const { pixels: budget, view, trees } = levels[tier];
+    scene.fog.density += (1.82 / view - scene.fog.density) * 0.04;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const aspect = width / height;
-    const scale = Math.min(devicePixelRatio, 1.65, Math.sqrt(2050000 / (width * height)));
-    if (canvas.width !== Math.floor(width * scale) || canvas.height !== Math.floor(height * scale)) {
+    const scale = Math.min(devicePixelRatio, 1.65, Math.sqrt(budget / (width * height)));
+    if (
+      canvas.width !== Math.floor(width * scale) ||
+      canvas.height !== Math.floor(height * scale)
+    ) {
       renderer.setSize(width * scale, height * scale, false);
       camera.aspect = aspect;
-      camera.fov = Math.max(51, T.MathUtils.radToDeg(2 * Math.atan(0.53 / aspect)));
+      camera.fov = Math.max(
+        51,
+        T.MathUtils.radToDeg(2 * Math.atan((aspect <= 1 ? 0.46 : 0.53) / aspect)),
+      );
       camera.updateProjectionMatrix();
+      if (aspect <= 1) camera.projectionMatrix.elements[9] = 0.13;
     }
     const center = s - 2.1;
+    car.userData.brakes(drive.time < Math.max(drive.brakingUntil, drive.noticeUntil));
     car.position.copy(position(center, x, 0.035));
     car.rotation.set(incline(center), heading(center) - steering * 0.105, -steering * 0.038, 'YXZ');
-    const eye = position(center - 8.55, x * 0.72, 2.74);
+    const eye = position(center - 8.55, x * (aspect <= 1 ? 0.86 : 0.72), aspect <= 1 ? 3.18 : 2.74);
     camera.position.copy(eye);
-    camera.lookAt(position(center + 12, x * 0.59, 0.59));
+    camera.lookAt(position(center + 12, x * (aspect <= 1 ? 0.49 : 0.59), 0.59));
+    dome.position.copy(eye);
+    const target = drive.gate;
+    gate.visible = drive.gateTime <= duration && !drive.obstacle;
+    gate.position.copy(position(target));
+    gate.rotation.set(incline(target), heading(target), 0, 'YXZ');
+    barrier.visible = !!drive.obstacle;
+    if (drive.obstacle) {
+      const { lane, s: where } = drive.obstacle;
+      barrier.position.copy(position(where, (lane - 1) * laneWidth));
+      barrier.rotation.set(incline(where), heading(where), 0, 'YXZ');
+    }
+    // Buildings beyond the fog contribute almost no contrast.
+    for (const mesh of city.children) {
+      if (!mesh.isInstancedMesh) continue;
+      if (!mesh.boundingBox) mesh.computeBoundingBox();
+      mesh.visible =
+        renderer.shadowMap.needsUpdate ||
+        (mesh.boundingBox.max.z >= -s - (mesh.geometry === box ? view : trees) &&
+          mesh.boundingBox.min.z <= -s + 25);
+    }
     renderer.render(scene, camera);
-    const target = gates[gate];
-    if (target === undefined) return null;
+    if (!gate.visible) return null;
     const project = (lateral) => {
       projected.copy(position(target, lateral, 6.3)).project(camera);
       return [((1 + projected.x) * width) / 2, ((1 - projected.y) * height) / 2];
     };
     return [project(-laneWidth), project(0), project(laneWidth)];
   }
-  return { draw };
+  return { draw, reset };
 }
