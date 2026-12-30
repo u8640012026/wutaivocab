@@ -46,18 +46,18 @@ export function newRound() {
 let bends, hill;
 export function rollCourse() {
   bends = Array.from({ length: 4 }, () => Math.random() * Math.PI * 2);
-  hill = 36 + Math.random() * 9;
+  hill = 54 + Math.random() * 12;
 }
 rollCourse();
 export function roadX(s) {
   return (
-    13 * Math.sin(s / 60 + bends[0]) +
-    6 * Math.sin(s / 32 + bends[1]) +
-    2 * Math.sin(s / 23 + bends[2])
+    16 * Math.sin(s / 86 + bends[0]) +
+    7 * Math.sin(s / 46 + bends[1]) +
+    2.5 * Math.sin(s / 34 + bends[2])
   );
 }
 export function elevation(s) {
-  return 11 - 4.6 * Math.sin(s / hill - 0.4) + 2.1 * Math.sin(s / 72 + bends[3]);
+  return 11 - 6.4 * Math.sin(s / hill - 0.4) + 2.8 * Math.sin(s / 102 + bends[3]);
 }
 export function heading(s) {
   return -Math.atan(roadX(s + 0.5) - roadX(s - 0.5));

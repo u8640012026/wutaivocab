@@ -193,7 +193,14 @@ export function makeCar(vehicle) {
     blending: T.AdditiveBlending,
   });
   for (const side of [-1, 1]) add(new T.PlaneGeometry(0.95, 0.46), tail, side * 0.65, 0.695, 2.217);
-  car.userData.brakes = (braking) => {
+  const exhaust = tail.clone();
+  exhaust.color.setHex(0xffba71);
+  const jets = [-0.84, -0.665, 0.665, 0.84].map((x) =>
+    add(new T.PlaneGeometry(0.38, 0.35), exhaust, x, 0.32, 2.24),
+  );
+  car.userData.brakes = (braking, boost) => {
+    exhaust.opacity = boost;
+    for (const jet of jets) jet.visible = boost > 0.04;
     tail.opacity = braking ? 0.98 : 0.34;
     glow.color.setHex(braking ? 0xffffbd : 0xff9782);
   };

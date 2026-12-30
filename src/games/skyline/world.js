@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { roadX, elevation, heading, incline, rollCourse, duration, laneWidth } from './course';
 import { evening, roadFurniture } from './scenery';
-import { sunset } from './drive';
+import { sunset, trackLength, startSpeed, maxSpeed } from './drive';
 import { makeCar } from './car';
 import skyUrl from './sky.webp';
 import roadUrl from './clean_asphalt.webp';
@@ -151,7 +151,7 @@ function roadWear() {
   return new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
 }
 
-function buildCity(scene, maps) {
+function buildCity(scene, maps, length) {
   const random = randomSource(Math.floor(Math.random() * 4294967296));
   const stone = matte(0xe7e4d9, maps.wall);
   const ivory = matte(0xebe5d9);
@@ -283,7 +283,7 @@ function buildCity(scene, maps) {
   }
   for (const side of [-1, 1]) {
     for (let row = 0; row < 3; row++) {
-      for (let s = -22; s < 1760; s += 29 + random() * 16) {
+      for (let s = -22; s < length + 100; s += 29 + random() * 16) {
         if (row === 0 && s % 608 > 145 && s % 608 < 325) continue;
         if (row === 0 && side > 0 && s % 608 < 90) continue;
         const x = roadX(s) + side * (36 + random() * 9 + row * 40);
@@ -301,32 +301,40 @@ function buildCity(scene, maps) {
   // Lit observation decks and needle spires punctuate the open river spans.
   const beacon = basic(0xff6240),
     gold = basic(0xffcb74);
-  for (const [x, s] of [
-    [-49, 218],
-    [52, 313],
-    [48, 832],
-    [-52, 915],
-    [54, 1420],
-  ]) {
-    const base = elevation(s) + 53;
-    const shaft = (mat, y, w, h) => block(mat, new T.Vector3(x, y, -s), w, h, w, Math.PI / 4);
-    shaft(ivory, base - 49, 4.6, 98);
-    shaft(metal, base + 18, 0.8, 52);
-    for (let i = 0; i < 6; i++) {
-      shaft(i % 2 ? metal : ivory, base + i * 1.45, 10 + i * 1.22, 1.53);
+  for (let section = 0; section < length; section += 608) {
+    const x = section % 1216 === 0 ? -50 : 50;
+    for (const [side, offset] of [
+      [x, 218],
+      [-x, 313],
+    ]) {
+      const s = section + offset;
+      const base = elevation(s) + 53;
+      const shaft = (mat, y, w, h) => block(mat, new T.Vector3(side, y, -s), w, h, w, Math.PI / 4);
+      shaft(ivory, base - 49, 4.6, 98);
+      shaft(metal, base + 18, 0.8, 52);
+      for (let i = 0; i < 6; i++) {
+        shaft(i % 2 ? metal : ivory, base + i * 1.45, 10 + i * 1.22, 1.53);
+      }
+      shaft(windows[2], base + 10, 15, 5);
+      shaft(gold, base + 7.7, 16, 0.43);
+      shaft(gold, base + 12.5, 16, 0.45);
+      shaft(metal, base + 13.6, 16, 1.6);
+      shaft(ivory, base + 17, 5, 6);
+      shaft(orange, base + 23, 2, 6);
+      shaft(beacon, base + 44, 0.99, 1.7);
     }
-    shaft(windows[2], base + 10, 15, 5);
-    shaft(gold, base + 7.7, 16, 0.43);
-    shaft(gold, base + 12.5, 16, 0.45);
-    shaft(metal, base + 13.6, 16, 1.6);
-    shaft(ivory, base + 17, 5, 6);
-    shaft(orange, base + 23, 2, 6);
-    shaft(beacon, base + 44, 0.99, 1.7);
   }
   // Harbour skyline glimpsed between the spans.
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < length / 9; i++) {
     const side = i % 2 ? 1 : -1;
-    tower(side * (130 + random() * 180), -random() * 1670, 25, 28, 18 + random() ** 2 * 97, false);
+    tower(
+      side * (130 + random() * 180),
+      -random() * length,
+      25,
+      28,
+      18 + random() ** 2 * 97,
+      false,
+    );
   }
   // Stepped, planted podiums along the exposed side of the viaduct.
   for (const [x, z, top] of [
@@ -365,10 +373,10 @@ function buildCity(scene, maps) {
     trees.castShadow = trees.receiveShadow = true;
     scene.add(trees);
   }
-  block(matte(0x7c627a), new T.Vector3(0, -34, -760), 1500, 1, 2300);
+  block(matte(0x7c627a), new T.Vector3(0, -34, -length / 2), 1500, 1, length + 650);
   const amber = basic(0xffca42);
   // Mark the outside of the faster bends with roadside reflectors.
-  for (let start = 36; start < 1620; start += 54) {
+  for (let start = 36; start < length - 40; start += 54) {
     const turn = heading(start + 30) - heading(start);
     if (Math.abs(turn) < 0.11) continue;
     const side = Math.sign(turn);
@@ -393,7 +401,7 @@ function buildCity(scene, maps) {
   const light = basic(0xfff7d2);
   const edge = matte(0xa4abb0);
   const steel = matte(0xe0edf2);
-  for (let s = -20; s < 1660; s += 4) {
+  for (let s = -20; s < length; s += 4) {
     for (const side of [-1, 1]) {
       const point = (x, y) => position(s, x * side, y);
       const part = (mat, x, y, w, h, d) => block(mat, point(x, y), w, h, d, heading(s), incline(s));
@@ -424,12 +432,14 @@ function buildCity(scene, maps) {
       }
     }
   }
-  for (const s of [188, 268, 796, 876, 1404, 1484]) {
-    for (const side of [-1, 1]) {
-      block(ivory, position(s, 8.65 * side, 8), 1.65, 76, 2.2, heading(s));
-      block(orange, position(s, 8.65 * side, 44), 1.7, 2, 2.25, heading(s));
+  for (let section = 0; section < length; section += 608) {
+    for (const s of [section + 188, section + 268]) {
+      for (const side of [-1, 1]) {
+        block(ivory, position(s, 8.65 * side, 8), 1.65, 76, 2.2, heading(s));
+        block(orange, position(s, 8.65 * side, 44), 1.7, 2, 2.25, heading(s));
+      }
+      block(ivory, position(s, 0, 34), 18, 2, 2, heading(s));
     }
-    block(ivory, position(s, 0, 34), 18, 2, 2, heading(s));
   }
 
   // Continuous ribbons share the exact same sampled cross sections, including bank edges.
@@ -437,7 +447,7 @@ function buildCity(scene, maps) {
     const points = [],
       uv = [],
       indices = [];
-    for (let s = -28; s <= 1660; s++) {
+    for (let s = -28; s <= length; s++) {
       const i = points.length / 3;
       points.push(...position(s, left, bottom).toArray(), ...position(s, right, top).toArray());
       uv.push(0, s / scale, Math.hypot(left - right, top - bottom) / scale, s / scale);
@@ -494,25 +504,27 @@ export function createWorld(canvas, maps, theme = sunset) {
   const dome = evening(maps.sky);
   scene.add(dome);
   scene.fog = new T.FogExp2(0xf39a86, 0.005);
+  const length = trackLength(theme);
   const sun = new T.DirectionalLight(0xffa15a, 3.15);
-  sun.target.position.set(0, 0, -720);
-  sun.position.set(560, 530, -1030);
+  sun.target.position.set(0, 0, -length / 2);
+  sun.position.set(1560, 1480, -length / 2 - 540);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowWidth = Math.min(renderer.capabilities.maxTextureSize, 4096);
+  sun.shadow.mapSize.set(shadowWidth, 1024);
   Object.assign(sun.shadow.camera, {
-    left: -820,
-    right: 820,
-    top: 430,
-    bottom: -430,
+    left: -length / 2 - 150,
+    right: length / 2 + 150,
+    top: 830,
+    bottom: -830,
     near: 1,
-    far: 1800,
+    far: 3800,
   });
   sun.shadow.normalBias = 0.16;
   sun.shadow.bias = -0.00015;
   scene.add(sun, sun.target, new T.HemisphereLight(0xd1c6ff, 0xe9968f, 1.32));
   const city = new T.Group();
   scene.add(city);
-  buildCity(city, maps);
+  buildCity(city, maps, length);
   const { gate, barrier } = roadFurniture(scene);
   const car = makeCar(theme.vehicle);
   function reset() {
@@ -527,7 +539,7 @@ export function createWorld(canvas, maps, theme = sunset) {
     city.clear();
     resources.forEach((r) => r.dispose());
     rollCourse();
-    buildCity(city, maps);
+    buildCity(city, maps, length);
     renderer.shadowMap.needsUpdate = true;
   }
   scene.add(car);
@@ -572,16 +584,20 @@ export function createWorld(canvas, maps, theme = sunset) {
       canvas.height !== Math.floor(height * scale)
     ) {
       renderer.setSize(width * scale, height * scale, false);
+    }
+    const rush = Math.max(0, (drive.speed - startSpeed) / (maxSpeed - startSpeed));
+    const fov =
+      Math.max(51, T.MathUtils.radToDeg(2 * Math.atan((aspect <= 1 ? 0.46 : 0.53) / aspect))) +
+      (aspect <= 1 ? 3 : 6) * rush +
+      drive.boost * 1.6;
+    if (camera.aspect !== aspect || Math.abs(camera.fov - fov) > 0.01) {
       camera.aspect = aspect;
-      camera.fov = Math.max(
-        51,
-        T.MathUtils.radToDeg(2 * Math.atan((aspect <= 1 ? 0.46 : 0.53) / aspect)),
-      );
+      camera.fov = fov;
       camera.updateProjectionMatrix();
       if (aspect <= 1) camera.projectionMatrix.elements[9] = 0.13;
     }
     const center = s - 2.1;
-    car.userData.brakes(drive.time < Math.max(drive.brakingUntil, drive.noticeUntil));
+    car.userData.brakes(drive.time < Math.max(drive.brakingUntil, drive.noticeUntil), drive.boost);
     car.position.copy(position(center, x, 0.035));
     car.rotation.set(incline(center), heading(center) - steering * 0.105, -steering * 0.038, 'YXZ');
     const eye = position(center - 8.55, x * (aspect <= 1 ? 0.86 : 0.72), aspect <= 1 ? 3.18 : 2.74);
@@ -598,9 +614,15 @@ export function createWorld(canvas, maps, theme = sunset) {
       barrier.position.copy(position(where, (lane - 1) * laneWidth));
       barrier.rotation.set(incline(where), heading(where), 0, 'YXZ');
     }
-    // Buildings beyond the fog contribute almost no contrast.
+    // Each ribbon has six indices per unit. Submit only the visible span,
+    // independent of the distance the student has already travelled.
+    const startIndex = Math.max(0, Math.floor(s) - 24 + 28) * 6;
+    const indexCount = (view + 52) * 6;
     for (const mesh of city.children) {
-      if (!mesh.isInstancedMesh) continue;
+      if (!mesh.isInstancedMesh) {
+        mesh.geometry.setDrawRange(startIndex, indexCount);
+        continue;
+      }
       if (!mesh.boundingBox) mesh.computeBoundingBox();
       mesh.visible =
         renderer.shadowMap.needsUpdate ||

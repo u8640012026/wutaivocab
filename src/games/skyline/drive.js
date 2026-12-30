@@ -1,17 +1,35 @@
-import { incline, heading, count, firstGate, interval } from './course';
+import { incline, heading, count, firstGate, interval, duration } from './course.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 export const vehicles = { gt: { label: 'Street GT', paint: 0xff7103 } };
 export const transitions = ['portal', 'jump', 'fog'];
-export const sunset = { pace: 1, vehicle: vehicles.gt, exits: transitions };
+export const sunset = { pace: 2.25, vehicle: vehicles.gt, exits: transitions };
+
+export const startSpeed = 100,
+  maxSpeed = 250,
+  correctGain = 15;
+const surge = 1.09;
+const cruise = (base, theme) => (10.5 + (base - 60) * 0.065) * theme.pace;
+
+// Bound even a perfect run, including the post-gate surge and the far clip plane.
+export function trackLength(theme = sunset) {
+  let distance = firstGate * cruise(startSpeed, theme);
+  for (let i = 1; i <= count; i++) {
+    const seconds = i === count ? duration - firstGate - (count - 1) * interval : interval;
+    const speed = cruise(Math.min(maxSpeed, startSpeed + i * correctGain), theme);
+    distance += speed * (seconds + 0.75 * (surge - 1));
+  }
+  return Math.ceil((distance + 450) / 608) * 608;
+}
 
 // World units per second belong to the scenery. A future space course can
 // choose its own world scale without changing rewards or the question clock.
 export function newDrive(theme = sunset) {
   const car = {
     time: 0,
-    base: 60,
-    speed: 60,
+    base: startSpeed,
+    boost: 0,
+    speed: startSpeed,
     s: 0,
     gateTime: firstGate,
     obstacle: null,
@@ -20,7 +38,7 @@ export function newDrive(theme = sunset) {
   };
   let origin = 0,
     startTime = 0,
-    from = 10.5 * theme.pace,
+    from = cruise(startSpeed, theme),
     to = from;
   const speedAt = (t) => to + (from - to) * Math.exp(-t / 0.75);
   const travel = (t) => to * t + (from - to) * 0.75 * (1 - Math.exp(-t / 0.75));
@@ -28,8 +46,9 @@ export function newDrive(theme = sunset) {
     origin += travel(time - startTime);
     from = speedAt(time - startTime);
     startTime = time;
-    car.base = clamp(car.base + delta, 60, 250);
-    to = (10.5 + (car.base - 60) * 0.065) * theme.pace;
+    car.base = clamp(car.base + delta, 60, maxSpeed);
+    to = cruise(car.base, theme);
+    if (delta > 0) from = to * surge;
     // Apply a short braking impulse, including at the minimum cruise speed.
     if (delta < 0) from *= 0.73;
     car.gate = origin + travel(car.gateTime - time);
@@ -38,7 +57,8 @@ export function newDrive(theme = sunset) {
   car.answer = (correct, number) => {
     const time = car.gateTime;
     car.gateTime += interval;
-    change(time, correct ? 10 : -20);
+    change(time, correct ? correctGain : -20);
+    if (correct) car.boost = 1;
     car.obstacle =
       number < count
         ? {
@@ -51,6 +71,7 @@ export function newDrive(theme = sunset) {
   };
   car.step = (time, dt, offsetAt) => {
     car.time = time;
+    car.boost *= Math.exp(-dt / 0.56);
     const obstacle = car.obstacle;
     if (obstacle && time >= obstacle.time) {
       if (offsetAt(obstacle.time) === obstacle.lane) {
@@ -64,7 +85,7 @@ export function newDrive(theme = sunset) {
     const curve = Math.abs(heading(car.s + 9) - heading(car.s - 4));
     const desired = car.base - 48 * grade - 42 * curve;
     const slowdown = time < car.noticeUntil ? 12 : time < car.brakingUntil ? 9 : 0;
-    const target = clamp(desired - slowdown, 50, 250);
+    const target = clamp(desired - slowdown, 50, maxSpeed);
     car.speed += (target - car.speed) * (1 - Math.exp(-dt / 0.65));
   };
   return car;

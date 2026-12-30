@@ -18,7 +18,7 @@ import { I18nProvider, useI18n } from '../../context/I18nContext';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { createWorld, textures } from './world';
 import { duration, count, laneWidth, newRound } from './course';
-import { newDrive, sunset } from './drive';
+import { newDrive, sunset, startSpeed, maxSpeed, correctGain } from './drive';
 import './style.css';
 
 function screenAngle() {
@@ -39,6 +39,7 @@ function roll({ beta, gamma }) {
 function startEngine(canvas, boards, timer, progress, publish) {
   const theme = sunset;
   let drive = newDrive(theme);
+  const streaks = canvas.parentNode.querySelector('.streaks');
   const dial = canvas.parentNode.querySelector('.dial');
   const readout = dial.querySelector('b'),
     meter = dial.querySelector('output');
@@ -190,7 +191,10 @@ function startEngine(canvas, boards, timer, progress, publish) {
       }
     }
     const s = drive.s;
-    dial.style.setProperty('--needle', -126 + (drive.speed * 252) / 250 + 'deg');
+    dial.style.setProperty('--needle', -126 + (drive.speed * 252) / maxSpeed + 'deg');
+    const rush = Math.max(0, (drive.speed - 155) / (maxSpeed - 155));
+    streaks.style.opacity =
+      game.phase === 'running' ? Math.min(0.55, rush * 0.25 + drive.boost * 0.45) : 0;
     if (!meter.hidden && canvas.dataset.fps) {
       const reading = canvas.dataset.fps + ' FPS';
       if (meter.textContent !== reading) meter.textContent = reading;
@@ -208,25 +212,33 @@ function startEngine(canvas, boards, timer, progress, publish) {
     const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     if (timer.textContent !== clock) timer.textContent = clock;
     progress.style.transform = 'scaleX(' + elapsed / duration + ')';
-    const gap = drive.gate - s;
-    const visible = projections && gap < 114;
+    // Distant gantries can be hidden by hills or behind the next bend.
+    // Give every speed the same reading window, blending into the exact
+    // projected lane centers over the last seconds before the line.
+    const remaining = drive.gateTime - elapsed;
+    const visible = projections && remaining > 0;
     boards.style.visibility = visible ? 'visible' : 'hidden';
     if (visible) {
       const [left, mid, right] = projections;
       const natural = (right[0] - left[0]) / 2;
       const portrait = h >= w;
-      const spacing = portrait
-        ? Math.min(w * 0.322, Math.max(natural, w * (0.31 - gap * 0.00075)))
-        : Math.max(natural, Math.min(w * 0.128, h * 0.2) * (1.2 - gap / 300));
+      const t = Math.min(1, Math.max(0, (4 - remaining) / 3));
+      const follow = t * t * (3 - 2 * t);
+      const approach = 1 - Math.min(1, remaining / 8);
+      const minWidth = portrait
+        ? w * (0.255 + approach * 0.055)
+        : Math.min(w * 0.151, h * 0.273) * (1 + approach * 0.22);
+      const spacing = Math.min((w - 10) / 3, Math.max(natural, minWidth));
       const size = Math.min(spacing * 0.94, h * 0.39);
       const margin = spacing + size / 2 + 4;
-      const center = Math.max(margin, Math.min(w - margin, mid[0]));
-      const slope = Math.atan2(right[1] - left[1], right[0] - left[0]);
-      // Keep the outside signs above the question and below the timer on tight bends.
+      const center = Math.max(margin, Math.min(w - margin, w / 2 + (mid[0] - w / 2) * follow));
+      const slope = follow * Math.atan2(right[1] - left[1], right[0] - left[0]);
       const clearance = size * 0.27 + Math.abs(spacing * Math.tan(slope));
+      const rest = h * (portrait ? 0.383 : 0.302);
+      const y = rest + (mid[1] - rest) * follow;
       const level = portrait
-        ? Math.max(h * 0.256 + clearance, Math.min(h * 0.51 - clearance, mid[1]))
-        : Math.max(h * 0.115 + clearance, Math.min(h * 0.44 - clearance, mid[1]));
+        ? Math.max(h * 0.256 + clearance, Math.min(h * 0.505 - clearance, y))
+        : Math.max(h * 0.125 + clearance, Math.min(h * 0.438 - clearance, y));
       const rail = boards.lastElementChild;
       rail.style.width = spacing * 3.04 + 'px';
       rail.style.height = size * 0.14 + 'px';
@@ -238,7 +250,7 @@ function startEngine(canvas, boards, timer, progress, publish) {
         'px,0) translate(-50%,-50%) rotate(' +
         slope +
         'rad)';
-      boards.style.opacity = Math.min(1, (114 - gap) / 10, gap / 2.4);
+      boards.style.opacity = Math.min(1, remaining / 0.11);
       for (let i = 0; i < 3; i++) {
         const panel = boards.children[i];
         if (!panel) continue;
@@ -247,7 +259,7 @@ function startEngine(canvas, boards, timer, progress, publish) {
         panel.style.transform = 'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)';
         panel.style.width = size + 'px';
         panel.style.fontSize =
-          Math.min(size * 0.23, (size * 1.42) / game.round[game.index].options[i].length) + 'px';
+          Math.min(size * 0.235, (size * 1.44) / game.round[game.index].options[i].length) + 'px';
       }
     }
     if (game.phase === 'running') frameId = requestAnimationFrame(draw);
@@ -377,6 +389,7 @@ function Game() {
     <main className={'game ' + phase}>
       <canvas ref={canvas} />
       <div className="shade" />
+      <div className="streaks" aria-hidden="true" />
       <div ref={boards} className="boards" aria-live="polite">
         {current?.options.map((word, i) => (
           <div key={i} className="sign">
@@ -412,7 +425,7 @@ function Game() {
           <path className="needle" d="M57 61L60 8L63 61Z" fill="#ff643d" />
           <circle cx="60" cy="60" r="4" fill="#ffeab1" />
         </svg>
-        <b>60</b>
+        <b>{startSpeed}</b>
         <small>km/h</small>
         <div className="hazard">
           <span>⚠</span>
@@ -474,7 +487,11 @@ function Game() {
         <aside aria-live="polite" className={correct ? 'right' : 'wrong'}>
           <div className="label">
             {correct ? <Check /> : <X />}
-            {correct ? (zh ? '答對 +10' : 'Correct +10') : zh ? '正解 · 減速' : 'Answer · Slow'}
+            {correct
+              ? (zh ? '答對 +' : 'Correct +') + correctGain
+              : zh
+                ? '正解 · 減速'
+                : 'Answer · Slow'}
           </div>
           <div className="sentence">{previous.answer}</div>
         </aside>

@@ -690,3 +690,31 @@ canvas[data-budget='low'] ~ .steer {
     gap: 1.9dvh;
   }
 }
+/* Keep the speed effect at the periphery and off the type, road and car. */
+.streaks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(
+    from 4deg at 50% 51%,
+    transparent 0deg 6deg,
+    #fff3d48f 6.08deg,
+    transparent 6.3deg 12deg,
+    #ffe3a985 12.1deg,
+    transparent 12.5deg 16deg
+  );
+  mask-image: linear-gradient(90deg, #000, transparent 15%, transparent 85%, #000);
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent 15%, transparent 85%, #000);
+}
+canvas[data-budget='low'] ~ .streaks {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .streaks {
+    display: none;
+  }
+}
+.sign span {
+  white-space: nowrap;
+}
