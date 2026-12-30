@@ -33,7 +33,8 @@ export default defineConfig({
     // 導致 PowerShell 誤判 build 失敗、跳過 smoke test。
     chunkSizeWarningLimit: 3000,
     rollupOptions: {
-      input: ['index.html', 'skyline/index.html'],
+      // Keep both standalone races importable without mounting the main app.
+      input: ['index.html', 'skyline/index.html', 'solar/index.html'],
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {

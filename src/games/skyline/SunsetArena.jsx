@@ -4,6 +4,7 @@ import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
 import { arenaDeck, practiceRound } from './vocabulary';
 import Game from './Game';
+import { cityRace } from './cityRace';
 import css from './style.css?inline';
 
 // Keep the racer's full-screen CSS local, while using the app's actual
@@ -47,7 +48,7 @@ export default function SunsetArena({ settings, words, onBack }) {
           <>
             <style>{css}</style>
             <div className={isDark ? 'dark' : ''}>
-              <Game onBack={onBack} generate={classic ? undefined : round} />
+              <Game race={cityRace} onBack={onBack} generate={classic ? undefined : round} />
             </div>
           </>,
           root,

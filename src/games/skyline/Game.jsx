@@ -17,9 +17,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 
-import { createWorld, textures } from './world';
 import { duration, count, laneWidth, newRound } from './course';
-import { newDrive, sunset, startSpeed, maxSpeed, correctGain } from './drive';
+import { newDrive, startSpeed, maxSpeed, correctGain } from './drive';
 
 function screenAngle() {
   return screen.orientation?.angle ?? window.orientation ?? 0;
@@ -36,8 +35,15 @@ function roll({ beta, gamma }) {
   return Math.asin(Math.max(-1, Math.min(1, side))) / radians;
 }
 
-function startEngine(canvas, boards, timer, progress, publish, generate) {
-  const theme = sunset;
+function startEngine(
+  canvas,
+  boards,
+  timer,
+  progress,
+  publish,
+  generate,
+  { theme, textures, createWorld },
+) {
   let drive = newDrive(theme);
   const streaks = canvas.parentNode.querySelector('.streaks');
   const dial = canvas.parentNode.querySelector('.dial');
@@ -236,13 +242,13 @@ function startEngine(canvas, boards, timer, progress, publish, generate) {
       const spacing = Math.min((w - 10) / 3, Math.max(natural, minWidth));
       const slope = follow * Math.atan2(right[1] - left[1], right[0] - left[0]);
       const rise = Math.abs(spacing * Math.tan(slope));
-      const top = portrait ? h * 0.256 : Math.max(h * 0.125, headerBottom + 6);
+      const top = portrait ? h * (theme.signTop ?? 0.256) : Math.max(h * 0.125, headerBottom + 6);
       const bottom = h * (portrait ? 0.505 : 0.438);
       const size = Math.min(spacing * 0.94, h * 0.39, Math.max(1, bottom - top - 2 * rise) / 0.54);
       const margin = spacing + size / 2 + 4;
       const center = Math.max(margin, Math.min(w - margin, w / 2 + (mid[0] - w / 2) * follow));
       const clearance = size * 0.27 + rise;
-      const rest = h * (portrait ? 0.383 : 0.302);
+      const rest = h * (portrait ? (theme.signRest ?? 0.383) : 0.302);
       const y = rest + (mid[1] - rest) * follow;
       const level = Math.max(top + clearance, Math.min(bottom - clearance, y));
       const rail = boards.lastElementChild;
@@ -365,7 +371,8 @@ function startEngine(canvas, boards, timer, progress, publish, generate) {
   };
 }
 
-export default function Game({ onBack, generate = newRound }) {
+export default function Game({ onBack, generate = newRound, race }) {
+  const { Brand, Credits, theme } = race;
   const { lang, toggleLang } = useI18n();
   const zh = lang === 'zh-TW';
   const [state, publish] = useState({ phase: 'loading', index: 0, results: [], round: [] });
@@ -383,9 +390,10 @@ export default function Game({ onBack, generate = newRound }) {
       progress.current,
       publish,
       generate,
+      race,
     );
     return () => engine.current.stop();
-  }, [generate]);
+  }, [generate, race]);
   useEffect(() => {
     if (phase === 'ready') engine.current.refresh();
   }, [phase]);
@@ -415,7 +423,7 @@ export default function Game({ onBack, generate = newRound }) {
   }[motion];
 
   return (
-    <main className={'game ' + phase}>
+    <main className={'game ' + phase + (theme.className ? ' ' + theme.className : '')}>
       <canvas ref={canvas} />
       <div className="shade" />
       <div className="streaks" aria-hidden="true" />
@@ -455,7 +463,7 @@ export default function Game({ onBack, generate = newRound }) {
           <circle cx="60" cy="60" r="4" fill="#ffeab1" />
         </svg>
         <b>{startSpeed}</b>
-        <small>km/h</small>
+        <small>{theme.unit ?? 'km/h'}</small>
         <div className="hazard">
           <span>⚠</span>
           <i />
@@ -470,6 +478,8 @@ export default function Game({ onBack, generate = newRound }) {
             <ArrowLeftCircle />
             {zh ? '競技殿堂' : 'Arena'}
           </button>
+        ) : Brand ? (
+          <Brand index={Math.min(index, count - 1)} zh={zh} />
         ) : (
           <div className="brand">
             <i /> SUNSET <b>CITY</b>
@@ -581,9 +591,11 @@ export default function Game({ onBack, generate = newRound }) {
               ? zh
                 ? '起跑時拿穩裝置，左右傾斜換道'
                 : 'Hold steady at the start, then tilt to steer'
-              : zh
-                ? '左右換道，避開路障，穿過正確答案'
-                : 'Dodge barriers and drive under the answer'}
+              : theme.instructions
+                ? theme.instructions[zh ? 0 : 1]
+                : zh
+                  ? '左右換道，避開路障，穿過正確答案'
+                  : 'Dodge barriers and drive under the answer'}
           </div>
           <div className="setup">
             <div className="orient">
@@ -609,6 +621,7 @@ export default function Game({ onBack, generate = newRound }) {
           </div>
         </section>
       )}
+      {Credits && (phase === 'ready' || phase === 'paused' || finished) && <Credits zh={zh} />}
       {finished && (
         <section className="result">
           <div className="label">
@@ -639,7 +652,7 @@ export default function Game({ onBack, generate = newRound }) {
               {zh ? '載入失敗，點此重試' : 'Load failed · Retry'}
             </button>
           ) : (
-            'SUNSET CITY'
+            (theme.name ?? 'SUNSET CITY')
           )}
         </div>
       )}
