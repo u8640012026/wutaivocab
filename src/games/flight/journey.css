@@ -1,0 +1,87 @@
+.game .sunGlare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 34%, #fff 0%, #fffef5 30%, #ffedc7 80%, #ffd18f 100%);
+}
+.game.solar[data-stage='city'],
+.game.solar[data-stage='jump'] {
+  --lime: #ffdf86;
+  --glass: #201a2eec;
+}
+.game.solar[data-stage='city'] .sign {
+  border-color: #fff1bc;
+  background: linear-gradient(150deg, #124958f7, #053b40f5 70%, #077265f5);
+  box-shadow:
+    inset 0 0 0.25em #b7fff624,
+    0 0.06em 0.14em #040d21,
+    0 0 0.3em #ffcd734d;
+}
+.game.solar[data-stage='city'] .sign svg,
+.game.solar[data-stage='city'] .wordmark b,
+.game.solar[data-stage='jump'] .wordmark b {
+  color: #ffe8a5;
+}
+.game.solar[data-stage='city'] .action:not(:disabled) {
+  background: linear-gradient(120deg, #fff4b2, #ffb566);
+  box-shadow:
+    0 4px 0 #ad5a25,
+    0 4px 26px #ffbb5044;
+}
+.game.solar[data-stage='city'] .dial small,
+.game.solar[data-stage='jump'] .dial small {
+  font-style: normal;
+  font-size: min(1.5vw, 2vh);
+}
+.game.solar[data-stage='city'] aside {
+  border-left-color: #ffd079;
+}
+.game.solar[data-stage='city'] .brand,
+.game.solar[data-stage='city'] .solarBrand,
+.game.solar[data-stage='jump'] .solarBrand {
+  text-shadow:
+    0 1px 4px #251426,
+    0 1px 12px #261119;
+}
+.game.solar[data-stage='city'] .station,
+.game.solar[data-stage='jump'] .station {
+  letter-spacing: 0.04em;
+}
+.game.solar[data-stage='jump'] .steer,
+.game.solar[data-stage='jump'] .dial {
+  opacity: 0;
+  pointer-events: none;
+}
+.game.solar[data-stage='jump'] .streaks {
+  opacity: 0.42 !important;
+}
+.game.solar[data-stage='jump'] .sound {
+  visibility: hidden;
+}
+.game.solar .steer,
+.game.solar .dial {
+  transition: opacity 0.32s;
+}
+.game.solar .result {
+  max-height: 84dvh;
+}
+.game.solar .reviews {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+@media (orientation: portrait) {
+  .game.solar[data-stage='city'] .dial small,
+  .game.solar[data-stage='jump'] .dial small {
+    font-size: min(2.7vw, 1.55dvh);
+  }
+  .game.solar[data-stage='city'] .station,
+  .game.solar[data-stage='jump'] .station {
+    font-size: 3.1vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game .sunGlare {
+    background: #252744;
+  }
+}

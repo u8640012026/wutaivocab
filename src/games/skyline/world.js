@@ -1,6 +1,16 @@
 import { updateBarrier } from './barrier';
 import * as T from 'three';
-import { roadX, elevation, heading, incline, rollCourse, duration, laneWidth } from './course';
+import {
+  roadX,
+  elevation,
+  heading,
+  incline,
+  rollCourse,
+  duration,
+  laneWidth,
+  setLaunch,
+  rampLength,
+} from './course';
 import { evening, roadFurniture } from './scenery';
 import { sunset, trackLength, startSpeed, maxSpeed } from './drive';
 import { makeCar } from './car';
@@ -461,6 +471,7 @@ function buildCity(scene, maps, length) {
     geo.computeVertexNormals();
     material.side = T.DoubleSide;
     const mesh = new T.Mesh(geo, material);
+    mesh.userData.strip = [left, bottom, right, top];
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
@@ -493,8 +504,8 @@ function buildCity(scene, maps, length) {
   }
 }
 
-export function createWorld(canvas, maps, theme = sunset) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+export function createWorld(canvas, maps, theme = sunset, shared) {
+  const renderer = shared ?? new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -528,7 +539,93 @@ export function createWorld(canvas, maps, theme = sunset) {
   buildCity(city, maps, length);
   const { gate, barrier } = roadFurniture(scene);
   const car = makeCar(theme.vehicle);
+  const contactShadow = car.children.find((m) => m.geometry?.parameters?.width === 4.1);
+  const plumes = new T.Group();
+  for (const x of [-0.75, 0.75]) {
+    for (const core of [false, true]) {
+      const jet = new T.Mesh(
+        new T.ConeGeometry(core ? 0.092 : 0.155, 1, 12, 1, true),
+        new T.MeshBasicMaterial({
+          color: core ? 0xffedb2 : 0xff791a,
+          transparent: true,
+          opacity: core ? 0.85 : 0.38,
+          blending: T.AdditiveBlending,
+          depthWrite: false,
+          side: T.DoubleSide,
+        }),
+      );
+      jet.rotation.x = Math.PI / 2;
+      jet.scale.y = core ? 0.56 : 1;
+      jet.position.set(x, 0, jet.scale.y / 2);
+      plumes.add(jet);
+    }
+  }
+  plumes.position.set(0, 0.32, 2.24);
+  car.add(plumes);
+  let launch;
+  const ramp = new T.Group();
+  scene.add(ramp);
+  const marking = new T.MeshBasicMaterial({ color: 0xffed79 });
+  function prepareJump(where) {
+    launch = Math.floor(where);
+    setLaunch(launch);
+    const end = launch + rampLength;
+    for (const mesh of city.children) {
+      if (mesh.userData.strip) {
+        const [left, bottom, right, top] = mesh.userData.strip;
+        const pos = mesh.geometry.attributes.position;
+        for (let z = launch; z <= end; z++) {
+          const a = position(z, left, bottom),
+            b = position(z, right, top);
+          const index = (z + 28) * 2;
+          pos.setXYZ(index, a.x, a.y, a.z);
+          pos.setXYZ(index + 1, b.x, b.y, b.z);
+        }
+        pos.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+        mesh.frustumCulled = false;
+      } else if (mesh.isInstancedMesh) {
+        // Remove old deck furniture in the actual jump corridor only.
+        const matrix = new T.Matrix4(),
+          removed = new T.Matrix4().makeScale(0, 0, 0);
+        let changed = false;
+        for (let j = 0; j < mesh.count; j++) {
+          mesh.getMatrixAt(j, matrix);
+          const z = -matrix.elements[14];
+          if (z >= launch - 6 && z < end + 380 && Math.abs(matrix.elements[12] - roadX(z)) < 40) {
+            matrix.setPosition(0, -9000, 0);
+            mesh.setMatrixAt(j, removed.copyPosition(matrix));
+            changed = true;
+          }
+        }
+        if (changed) mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    for (let z = launch + 4; z < end - 2; z += 5) {
+      for (const side of [-1, 1]) {
+        const stripe = new T.Mesh(box, marking);
+        stripe.position.copy(position(z, 2.3 * side, 0.045));
+        stripe.rotation.set(incline(z), heading(z), 0, 'YXZ');
+        stripe.scale.set(0.16, 0.05, 3);
+        ramp.add(stripe);
+        if ((z - launch - 4) % 15 === 0) {
+          const holder = new T.Group();
+          holder.position.copy(position(z, 0, 0.08));
+          holder.rotation.copy(stripe.rotation);
+          const chevron = new T.Mesh(box, marking);
+          chevron.rotation.y = -side * 0.52;
+          chevron.scale.set(2.11, 0.04, 0.4);
+          chevron.position.x = side * 0.88;
+          holder.add(chevron);
+          ramp.add(holder);
+        }
+      }
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
   function reset() {
+    ramp.clear();
+    launch = undefined;
     const resources = new Set();
     city.children.forEach((mesh) => {
       if (mesh.isInstancedMesh) mesh.dispose();
@@ -558,6 +655,22 @@ export function createWorld(canvas, maps, theme = sunset) {
     frames = 0,
     good = 0;
   function draw(s, x, steering, drive, dt) {
+    if (
+      theme.takeoff &&
+      launch === undefined &&
+      (drive.launchS != null || (drive.gateTime === theme.takeoff && !drive.obstacle))
+    )
+      prepareJump(drive.launchS ?? drive.gate);
+    const flight = Math.max(0, drive.time - (theme.takeoff ?? Infinity));
+    const takeoff = launch === undefined ? 0 : T.MathUtils.smoothstep(s - launch, 0, rampLength);
+    const climb = launch === undefined ? 0 : Math.max(0, s - launch - rampLength);
+    const soar = T.MathUtils.smoothstep(climb, 0, 145);
+    if (contactShadow) contactShadow.material.opacity = 1 - T.MathUtils.smoothstep(climb, 0, 5);
+    plumes.visible = takeoff > 0.1;
+    plumes.scale.z = takeoff * (1.8 + 0.17 * Math.sin(flight * 27) + soar);
+    dome.material.uniforms.lift.value = takeoff;
+    dome.material.uniforms.approach.value = T.MathUtils.smoothstep(flight, 2.1, 5.25);
+    ramp.visible = launch !== undefined;
     if (dt > 0 && Number.isFinite(dt)) {
       frames++;
       windowTime += dt;
@@ -598,12 +711,19 @@ export function createWorld(canvas, maps, theme = sunset) {
       if (aspect <= 1) camera.projectionMatrix.elements[9] = 0.13;
     }
     const center = s - 2.1;
-    car.userData.brakes(drive.time < Math.max(drive.brakingUntil, drive.noticeUntil), drive.boost);
+    car.userData.brakes(
+      drive.time < Math.max(drive.brakingUntil, drive.noticeUntil),
+      Math.max(drive.boost, takeoff),
+    );
     car.position.copy(position(center, x, 0.035));
     car.rotation.set(incline(center), heading(center) - steering * 0.105, -steering * 0.038, 'YXZ');
-    const eye = position(center - 8.55, x * (aspect <= 1 ? 0.86 : 0.72), aspect <= 1 ? 3.18 : 2.74);
+    const eye = position(
+      center - 8.55 - soar * 3.5,
+      x * (aspect <= 1 ? 0.86 : 0.72),
+      (aspect <= 1 ? 3.18 : 2.74) + soar * 1.1,
+    );
     camera.position.copy(eye);
-    camera.lookAt(position(center + 12, x * (aspect <= 1 ? 0.49 : 0.59), 0.59));
+    camera.lookAt(position(center + 12, x * (aspect <= 1 ? 0.49 : 0.59), 0.59 + soar * 3.2));
     dome.position.copy(eye);
     const target = drive.gate;
     gate.visible = drive.gateTime <= duration && !drive.obstacle;
@@ -619,7 +739,11 @@ export function createWorld(canvas, maps, theme = sunset) {
     const indexCount = (view + 52) * 6;
     for (const mesh of city.children) {
       if (!mesh.isInstancedMesh) {
-        mesh.geometry.setDrawRange(startIndex, indexCount);
+        const available =
+          launch === undefined
+            ? indexCount
+            : Math.max(0, (launch + rampLength + 28) * 6 - startIndex);
+        mesh.geometry.setDrawRange(startIndex, Math.min(indexCount, available));
         continue;
       }
       if (!mesh.boundingBox) mesh.computeBoundingBox();
@@ -637,6 +761,7 @@ export function createWorld(canvas, maps, theme = sunset) {
     return [project(-laneWidth), project(0), project(laneWidth)];
   }
   function dispose() {
+    if (!shared) renderer.dispose();
     const resources = new Set(Object.values(maps));
     scene.traverse((obj) => {
       if (obj.isInstancedMesh) obj.dispose();
@@ -648,7 +773,7 @@ export function createWorld(canvas, maps, theme = sunset) {
     });
     resources.forEach((r) => r.dispose());
     sun.shadow.dispose();
-    renderer.dispose();
+    marking.dispose();
   }
   return { draw, reset, dispose };
 }

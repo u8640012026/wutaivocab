@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { heading, incline, rollCourse, duration, laneWidth } from '../skyline/course';
+import { heading, incline, rollCourse, duration, laneWidth } from './course';
 import { trackLength } from '../skyline/drive';
 import { makeCar } from '../skyline/car';
 import { highway, position } from './highway';
@@ -59,9 +59,9 @@ function lighting(scene) {
   scene.environment.colorSpace = T.SRGBColorSpace;
 }
 
-export function createWorld(canvas, maps, theme) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.autoClear = false;
+export function createWorld(canvas, maps, theme, shared) {
+  const renderer = shared ?? new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  if (!shared) renderer.autoClear = false;
   const adapt = quality(canvas, renderer);
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.1, 245);
@@ -69,7 +69,10 @@ export function createWorld(canvas, maps, theme) {
   const rocks = meteors(scene, maps);
   lighting(scene);
   scene.fog = new T.FogExp2(0x296391, 0.008);
-  const track = highway(scene, trackLength(theme));
+  const track = highway(
+    scene,
+    Math.max(trackLength(theme), Math.ceil(26 * theme.pace * duration + 460)),
+  );
   const car = makeCar(theme.vehicle);
   const gate = new T.Group();
   const bright = new T.MeshBasicMaterial({ color: 0x8effff });
@@ -127,6 +130,7 @@ export function createWorld(canvas, maps, theme) {
     });
   }
   function dispose() {
+    if (!shared) renderer.dispose();
     const resources = new Set([...Object.values(maps), scene.environment]);
     for (const root of [scene, sky.scene])
       root.traverse((o) => {
@@ -138,7 +142,6 @@ export function createWorld(canvas, maps, theme) {
         }
       });
     for (const item of resources) item.dispose();
-    renderer.dispose();
   }
   return { draw, reset, dispose };
 }

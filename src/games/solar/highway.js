@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { roadX, elevation, heading } from '../skyline/course';
+import { roadX, elevation, heading } from './course';
 
 export function position(s, lateral = 0, height = 0) {
   const yaw = heading(s);

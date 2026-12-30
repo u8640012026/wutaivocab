@@ -412,22 +412,40 @@ export function makeSky(maps) {
       if (!group.visible) return;
       const side = portrait || i % 2 === 0 ? 1 : -1;
       const entry = T.MathUtils.smoothstep(age, 0, 2);
-      const exit = i === 9 ? 0 : T.MathUtils.smoothstep(age, 9.55, 12.1);
+      // The world moves past the outside of the chase camera. Preserve a full
+      // establishing view before crossing the frame edge on the near pass.
+      const exit = i === 9 ? 0 : T.MathUtils.smoothstep(age, 9.05, 11.84);
+      const approach = T.MathUtils.smoothstep(age, 2.8, 9.15);
+      const near = i === 9 ? approach * (1 - 0.7 * T.MathUtils.smoothstep(age, 10, 14)) : approach;
       const ringed = i === 6 || i === 7;
       const scale = ringed ? 0.65 : i === 0 ? 1.08 : 1;
-      const radius =
+      const distant =
         (portrait ? aspect * 0.185 : Math.min(0.228, 0.146 * aspect)) *
-        (0.51 + 0.068 * Math.min(10, age)) *
-        entry *
+        (0.54 + 0.068 * Math.min(9, age)) *
         scale;
+      const pass = portrait ? Math.min(0.54 * aspect, 0.43) : Math.min(0.601, 0.42 * aspect);
+      const radius =
+        entry * (distant + near * (pass * (ringed ? 0.72 : i === 0 ? 1.06 : 1) - distant));
       const sideShift = portrait ? 0.292 : i === 6 ? 0.293 : 0.337;
+      const edge = portrait ? 0.498 : i === 6 ? 0.441 : 0.46;
       const x =
-        side * (sideShift + 0.011 * Math.sin(age * 0.69) + 0.65 * exit) * aspect - yaw * 0.021;
-      const y = portrait ? 0.281 : 0.217;
-      group.position.set(x, y - 0.022 * Math.sin(age * 0.7), 0);
+        side *
+          ((1 - near) * sideShift +
+            near * edge +
+            0.009 * Math.sin(age * 0.69) +
+            exit * (ringed ? 1.11 : 0.79)) *
+          aspect -
+        yaw * 0.024;
+      const y = portrait
+        ? 0.281 + near * (0.066 + Math.max(0, aspect - 0.58) * 0.17)
+        : 0.217 + near * 0.08;
+      group.position.set(x, y - 0.018 * Math.sin(age * 0.7) + 0.12 * exit, 0);
       group.scale.setScalar(Math.max(0.0001, radius));
       params.offset.value =
-        (i === 3 ? earthFace : longitude) - 0.25 + (age - 6) * (i === 9 ? 0.002 : 0.007);
+        (i === 3 ? earthFace : longitude) -
+        0.25 +
+        (age - 6) * (i === 9 ? 0.002 : 0.007) +
+        side * 0.035 * near;
       if (i === 9) group.children[0].rotation.x = 0.51;
       params.side.value = side;
       params.clock.value = time;
@@ -435,20 +453,39 @@ export function makeSky(maps) {
       moons.forEach(({ host, peak, size, group: sat, params: satParams, halo: glow }, k) => {
         if (host !== i) return;
         const rel = age - peak;
-        const fade = (1 - T.MathUtils.smoothstep(Math.abs(rel), 1.25, 3.3)) * entry;
+        const jovian = host === 5;
+        const fade =
+          (1 - T.MathUtils.smoothstep(Math.abs(rel), jovian ? 0.74 : 1.25, jovian ? 1.83 : 3.3)) *
+          entry;
         if (fade < 0.01) return;
         sat.visible = true;
         glow.visible = tier > 1;
         satParams.side.value = side;
         satParams.offset.value = 0.25 + rel * 0.017;
         sat.scale.setScalar(size * fade * (portrait ? Math.min(0.87, aspect * 1.15) : 1));
-        if (portrait)
-          sat.position.set(
-            (0.16 + 0.094 * rel) * aspect,
-            0.153 + 0.031 * (k % 2) - 0.012 * Math.abs(rel),
-            0.8,
-          );
-        else
+        if (jovian) {
+          const arc = k % 2 ? 1 : -1;
+          if (portrait) {
+            const spacing = 0.116 * aspect;
+            const dx = rel * spacing;
+            const height = 0.147 + 0.009 * arc;
+            const clearance = radius + 0.096 * aspect;
+            const separation = Math.sqrt(
+              Math.max(0, clearance ** 2 - (group.position.y - 0.156) ** 2),
+            );
+            sat.position.set(Math.min(0.085 * aspect, x - separation - spacing) + dx, height, 0.8);
+          } else
+            sat.position.set(
+              aspect * (0.372 + 0.02 * rel),
+              0.222 + 0.081 * arc + 0.005 * Math.sin(rel),
+              0.8,
+            );
+        } else if (portrait) {
+          const height = 0.15 + 0.017 * (k % 2) - 0.009 * Math.abs(rel);
+          const buffer = radius + sat.scale.x + 0.016;
+          const avoid = Math.sqrt(Math.max(0, buffer * buffer - (group.position.y - height) ** 2));
+          sat.position.set(Math.min((0.12 + 0.088 * rel) * aspect, x - avoid), height, 0.8);
+        } else
           sat.position.set(
             -side * aspect * (0.337 + 0.032 * rel),
             0.246 + 0.066 * Math.sin(rel * 0.58 + k * 2.51),

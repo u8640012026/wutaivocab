@@ -24,12 +24,12 @@ export function trackLength(theme = sunset) {
 
 // World units per second belong to the scenery. A future space course can
 // choose its own world scale without changing rewards or the question clock.
-export function newDrive(theme = sunset) {
+export function newDrive(theme = sunset, previous) {
   const car = {
     time: 0,
-    base: startSpeed,
+    base: previous?.base ?? startSpeed,
     boost: 0,
-    speed: startSpeed,
+    speed: previous?.speed ?? startSpeed,
     s: 0,
     gateTime: firstGate,
     obstacle: null,
@@ -39,7 +39,7 @@ export function newDrive(theme = sunset) {
   };
   let origin = 0,
     startTime = 0,
-    from = cruise(startSpeed, theme),
+    from = cruise(car.base, theme),
     to = from;
   const speedAt = (t) => to + (from - to) * Math.exp(-t / 0.75);
   const travel = (t) => to * t + (from - to) * 0.75 * (1 - Math.exp(-t / 0.75));
@@ -84,8 +84,9 @@ export function newDrive(theme = sunset) {
       car.obstacle = null;
     }
     car.s = origin + travel(time - startTime);
-    const grade = incline(car.s);
-    const curve = Math.abs(heading(car.s + 9) - heading(car.s - 4));
+    const angle = theme.course?.heading ?? heading;
+    const grade = (theme.course?.incline ?? incline)(car.s);
+    const curve = Math.abs(angle(car.s + 9) - angle(car.s - 4));
     const desired = car.base - 48 * grade - 42 * curve;
     const slowdown = time < car.noticeUntil ? 12 : time < car.brakingUntil ? 9 : 0;
     const target = clamp(desired - slowdown, 50, maxSpeed);

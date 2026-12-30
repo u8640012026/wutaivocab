@@ -33,8 +33,8 @@ export default defineConfig({
     // 導致 PowerShell 誤判 build 失敗、跳過 smoke test。
     chunkSizeWarningLimit: 3000,
     rollupOptions: {
-      // Keep both standalone races importable without mounting the main app.
-      input: ['index.html', 'skyline/index.html', 'solar/index.html'],
+      // Standalone races load their graphics and audio independently of the lobby.
+      input: ['index.html', 'skyline/index.html', 'solar/index.html', 'flight/index.html'],
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {

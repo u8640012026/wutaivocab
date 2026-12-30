@@ -1,3 +1,4 @@
+import * as course from './course';
 import { useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Orbit, Info, X } from 'lucide-react';
@@ -95,6 +96,7 @@ const race = {
     name: 'SOLAR RUN',
     className: 'solar',
     unit: 'c',
+    course,
     pace: 2.65,
     vehicle: { paint: 0xd9f4ff },
     signTop: 0.34,

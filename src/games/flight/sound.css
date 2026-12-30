@@ -1,0 +1,44 @@
+.solar .sound {
+  height: clamp(34px, 6.8vh, 68px);
+  aspect-ratio: 1;
+  background: var(--glass);
+  border: 1px solid #ffffff50;
+  border-radius: 50%;
+  padding: 0;
+  flex-shrink: 0;
+}
+.solar .sound svg {
+  width: 52%;
+  height: 52%;
+  color: var(--lime);
+}
+.solar .sound[aria-pressed='false'] svg {
+  color: #e2e5f6;
+}
+@media (orientation: portrait) {
+  .solar .sound {
+    height: clamp(32px, 9vw, 52px);
+  }
+  .solar .station {
+    font-size: 3vw;
+  }
+  .solar .stats {
+    font-size: 3vw;
+    gap: 0.15em;
+    padding: 0 0.44em;
+  }
+  .solar .wordmark {
+    font-size: 3.1vw;
+  }
+  .solar .stats em {
+    margin: 0 0.13em;
+  }
+  .solar .solarBrand {
+    gap: 1.6vw;
+  }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .solar .stats svg {
+    display: none;
+  }
+}

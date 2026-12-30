@@ -1,6 +1,6 @@
 import * as T from 'three';
 import shapes from './rocks.json';
-import { laneWidth, heading, incline } from '../skyline/course';
+import { laneWidth, heading, incline } from './course';
 import { position } from './highway';
 
 export function rockGeometry(key) {

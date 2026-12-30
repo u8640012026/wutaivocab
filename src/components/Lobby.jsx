@@ -1710,10 +1710,15 @@ export const Lobby = ({
 
                   {/* 記憶翻牌專屬：醒目 3D 眾神圖鑑大按鈕 / 其他遊戲：英雄榜上榜資質標牌 */}
                   {selectedGame === 'sunset-city' ? (
+                    <section className="flex flex-wrap items-center gap-2">
+                    <a href="/flight/" className="inline-flex items-center gap-1 rounded-full bg-indigo-700 text-white dark:bg-indigo-300 dark:text-slate-950 font-bold text-xs py-2 px-3 hover:brightness-110">
+                      {lang === 'zh-TW' ? '追日飛行・20 題' : 'Sunset to Space · 20'}
+                    </a>
                     <button type="button" onClick={() => onNavigate('sunset-city', {mode:'classic'})}
                       className="rounded-full border border-orange-400 bg-orange-100 text-orange-950 dark:bg-slate-950 dark:text-orange-200 font-bold text-xs py-1.5 px-3">
                       {lang === 'zh-TW' ? '直接玩經典填空' : 'Play classic cloze'}
                     </button>
+                    </section>
                   ) : selectedGame === 'memory' ? (
                     <button
                       type="button"

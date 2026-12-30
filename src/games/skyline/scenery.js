@@ -6,7 +6,7 @@ export function evening(sky) {
   return new T.Mesh(
     new T.SphereGeometry(390, 32, 20),
     new T.ShaderMaterial({
-      uniforms: { clouds: { value: sky } },
+      uniforms: { clouds: { value: sky }, lift: { value: 0 }, approach: { value: 0 } },
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `
@@ -18,6 +18,7 @@ export function evening(sky) {
       fragmentShader: `
       varying vec3 dir;
       uniform sampler2D clouds;
+      uniform float lift, approach;
       void main(){
         vec3 ray=normalize(dir);
         float y=max(ray.y,0.);
@@ -27,9 +28,11 @@ export function evening(sky) {
         vec3 rgb=mix(vec3(1.,.65,.42), vec3(.94,.36,.42),smoothstep(.03,.26,y));
         rgb=mix(rgb,vec3(.15,.17,.4),smoothstep(.13,.62,y));
         rgb+=vec3(.28,.23,.18)*cloud;
-        float d=length(ray-normalize(vec3(.08,.145,-1.)));
+        float d=length(ray-normalize(vec3(.08*(1.-lift),.145+.392*lift,-1.)));
+        float size=.055+.47*approach;
+        rgb+=vec3(1.,.63,.32)*exp(-max(0.,d-size)*12.)*(.24+approach);
         rgb+=vec3(.48,.34,.09)*exp(-5.*d);
-        rgb=mix(rgb,vec3(1.,1.,.83),1.-smoothstep(.055,.057,d));
+        rgb=mix(rgb,vec3(1.,1.,.83),1.-smoothstep(size,size+.003,d));
         gl_FragColor=vec4(rgb,1.);
       }`,
     }),
