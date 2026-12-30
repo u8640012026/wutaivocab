@@ -1,5 +1,7 @@
 # 霧臺國小自主學習平台（WutaiVocab 2.0）師生操作使用手冊
 
+**[Skyline Run 城市高架試玩](https://wutaivocab.pages.dev/skyline/)**　橫放平板，點「啟用傾斜」並允許感應，拿穩後點「開始駕駛」。左右傾斜可換道，回正可停在該車道。也可直接使用畫面或鍵盤的左右鍵。讀左側英文題目，讓車子從正確答案下方通過，棋盤線處依車身中心所在車道判分。30 秒共三題，結束可看正確例句並重玩。這是單人練習，成績只顯示於當次畫面。
+
 > **正式網站入口**：[https://wutaivocab.pages.dev/](https://wutaivocab.pages.dev/)  
 > **學習扶助練習館直達入口**：[https://wutaivocab.pages.dev/?view=priori](https://wutaivocab.pages.dev/?view=priori)  
 > **學習扶助教師診斷台入口**：[https://wutaivocab.pages.dev/?view=priori&tab=teacher](https://wutaivocab.pages.dev/?view=priori&tab=teacher)  

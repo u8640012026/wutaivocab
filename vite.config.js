@@ -33,6 +33,7 @@ export default defineConfig({
     // 導致 PowerShell 誤判 build 失敗、跳過 smoke test。
     chunkSizeWarningLimit: 3000,
     rollupOptions: {
+      input: ['index.html', 'skyline/index.html'],
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
