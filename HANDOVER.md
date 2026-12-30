@@ -128,7 +128,7 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
-- **2026-12-30 夕陽之城 Sunset City V3**。獨立入口 `/skyline/`，沿用 V2 單機場景。`src/games/skyline/drive.js` 設定起跑 100、答對 +15、答錯 −20、撞擊 −10、基準上限 250 km/h。同表速的巡航場景移動是 V2 的 2.25 倍。`world.js` 依完美通關距離配置道路、分段繪製可見範圍。`main.jsx` 用剩餘時間調整三個路標的位置與大小。Here We Go 每局 10 題，8 秒首題，其後每 10 秒判分，102 秒結束。用 `node scripts/skyline_drive_test.mjs` 檢查里程及時序。單機試玩不接排行榜、金幣、積分、秘典、今日冒險或派發，保留換車及三種轉場設定。小手機橫向依計時列底部留出至少 6px，旋轉時重算。回歸時驗證 568×320 與 320×568，尤其過線前 0.3 秒的路標邊界。四種螢幕方向已用 Chrome 模擬，實機傾斜和 FPS 待測。
+- **2026-12-30 夕陽之城競技殿堂整合**。單字館 → 競技殿堂 → 夕陽之城・單字賽車。主站 `/sunset-city?units=1-1` 使用所選單元，低年級支援 `units=abc&alphaMode=lower`，`?mode=classic` 與獨立 `/skyline/` 使用第三版 Here We Go 填空。沿用全站 React 語系與主題，獨立 CSS、延遲載入，返回 `/vocab?section=speed`。10 題 102 秒，起跑 100、答對 +15、答錯 −20、撞擊 −10、上限 250，前段場景速度較第三版快約 34%。路障為 Blender 生成的十片模型，執行 `scripts/skyline_barrier.py` 可重建。此版限單人練習，不接後端，故不登錄排行榜、教師成績、金幣、探索積分、秘典或今日冒險。回歸測試執行 `node scripts/skyline_drive_test.mjs` 及 `node scripts/skyline_arena_test.mjs`。平板實機傾斜與幀率待驗。
 
 - **2026-12-29 《極地草原推句大賽 / Word Push》課堂投影活動實作上線（`?view=word-push` / 英語教學館 → 本課活動；A2 大操場版 ＋ 拋物線退磚冰滑）**：
   - **版面與核心規則（A2 開放大操場）**：為徹底打破「上中下三排」擁擠感，改採 **紅隊作答槽靠上（`y: 15..61`）、藍隊作答槽靠下（`y: 295..341`）鏡像對稱** ＋ 精巧比例（字磚高 `38px`、小人 `44px`、外緣 `SAFE_MARGIN_X=48 / Y=26`），每隊釋放完整 **`256px × 1184px`** 開放大操場（可容納 3 條平行犀牛／大象衝鋒橫道）。常駐比分／倒數／暫停／QR／齒輪／音量／全螢幕浮鈕全面移至**中央分隔中線兩側**，紅藍兩隊整條作答槽、`紅隊`/`藍隊` 徽章與 `送出` 區 100% 零遮蔽。
@@ -750,7 +750,7 @@
 
 | 項目 | 狀態 | 備註 / 下一步 |
 | :--- | :---: | :--- |
-| **夕陽之城 Sunset City V3** | 單人試玩 | [直接試跑](/skyline/) · 直向與橫向，傾斜操作請用 HTTPS。 |
+| **夕陽之城 Sunset City** | 單人練習 | [競技殿堂](/vocab?section=speed) · [經典填空](/sunset-city?mode=classic) · [獨立入口](/skyline/) |
 | **霧臺 3D 第三批：建築改造＋紙娃娃穿搭＋漫遊 NPC (`Batch 3A / 3B / 3C`)** | 🔄 **3A・3B 已完成・待接力 3C** | **Batch 3A (`d9675b4`) ＋ Batch 3B 已完成**：非格線魯凱石板與菱紋 `CanvasTexture`、9 棟地標強化、5 漫遊村民＋4 貓狗 NPC；**Batch 3B** 抽取 `avatarCatalog.js` + `avatarBuilder3D.js`（4 身形/4 膚色/4 髮色 + 4 免費部位 + 9 單品 + 4 跨館套裝，快取銳利 `NearestFilter` `CanvasTexture` 與共用幾何體），整合至本地主角 `World3DCanvas`、30 人遠端池 `remotePlayers3D` 與 `?view=avatar-preview` 360° 預覽室；待開新空白對話接力 **Batch 3C**（家中更衣室＋2D/3D 共用背包整合＋每日 1 次台灣時間確認穿搭鎖定與同步） |
 | **霧臺英語教學館（Phase 1～3 完整版 ＋ 本機名冊解譯 ＋ 秘典補星 ＋ 課本教具區）** | ✅ **已上線** | 涵蓋拼音／板書／單字／句型／十大文法表／**教具 (`TeachingToolsStudio` 分冊教具區)**、毛玻璃可全屏拖曳課堂工具列與觸控縮小記分板、只傳 6 碼座號之 QR 即時連線室、教師端本機 `localStorage` 名冊一鍵匯入與 `HonorSubmissionCard` 補星修復；教具區現含 **B5 地點動物拉霸機 (`AnimalPlaceSlotMachine`, `?view=slot-machine`)**、**單元單字與句型轉盤 (`UnitSpinnerTool`)**、**`Phonics Jump!` 節拍 TPR 遊戲 (`PhonicsJumpGame`, `?view=phonics-jump`)** 與 **`Say The Word On Beat` 課堂節奏工具 (`SayTheWordOnBeatGame`, `?view=say-on-beat`)**（含 IndexedDB 本機 MP3 節拍持久化） |
 | **檢定館四軌響應式、易錯題、打地鼠/貪食蛇優化 (`d07d91e`)** | ✅ **已上線** | 正式站已具備四軌整合設定頁與自適應錯題流程 |

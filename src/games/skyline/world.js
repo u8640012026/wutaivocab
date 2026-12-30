@@ -1,3 +1,4 @@
+import { updateBarrier } from './barrier';
 import * as T from 'three';
 import { roadX, elevation, heading, incline, rollCourse, duration, laneWidth } from './course';
 import { evening, roadFurniture } from './scenery';
@@ -608,12 +609,10 @@ export function createWorld(canvas, maps, theme = sunset) {
     gate.visible = drive.gateTime <= duration && !drive.obstacle;
     gate.position.copy(position(target));
     gate.rotation.set(incline(target), heading(target), 0, 'YXZ');
-    barrier.visible = !!drive.obstacle;
-    if (drive.obstacle) {
-      const { lane, s: where } = drive.obstacle;
-      barrier.position.copy(position(where, (lane - 1) * laneWidth));
-      barrier.rotation.set(incline(where), heading(where), 0, 'YXZ');
-    }
+    updateBarrier(barrier, drive, (object, lane, where) => {
+      object.position.copy(position(where, (lane - 1) * laneWidth));
+      object.rotation.set(incline(where), heading(where), 0, 'YXZ');
+    });
     // Each ribbon has six indices per unit. Submit only the visible span,
     // independent of the distance the student has already travelled.
     const startIndex = Math.max(0, Math.floor(s) - 24 + 28) * 6;
@@ -637,5 +636,19 @@ export function createWorld(canvas, maps, theme = sunset) {
     };
     return [project(-laneWidth), project(0), project(laneWidth)];
   }
-  return { draw, reset };
+  function dispose() {
+    const resources = new Set(Object.values(maps));
+    scene.traverse((obj) => {
+      if (obj.isInstancedMesh) obj.dispose();
+      if (obj.geometry && obj.geometry !== box) resources.add(obj.geometry);
+      if (obj.material) {
+        resources.add(obj.material);
+        if (obj.material.map) resources.add(obj.material.map);
+      }
+    });
+    resources.forEach((r) => r.dispose());
+    sun.shadow.dispose();
+    renderer.dispose();
+  }
+  return { draw, reset, dispose };
 }

@@ -12,7 +12,7 @@ import {
   parseSelectedSentenceScope
 } from '../data/sentencePatterns';
 import {
-  Home, Trophy, User, ArrowLeft, ArrowRight, Play,
+  Home, Car, Trophy, User, ArrowLeft, ArrowRight, Play,
   KeyRound, Eye, Compass, Puzzle, Flame, Rocket, PenTool,
   Sparkles, Keyboard, BookOpen, Volume2, Swords,
   Store, RotateCcw, Check, CheckCircle2, ChevronRight,
@@ -101,6 +101,7 @@ const GAME_SPOTLIGHT_ART = {
   'castle-war': '/assets/castle-war/background-valley.webp',
   'archery-ranking': '/games/archery-ranking/assets/range.webp',
   soccer: '/games/soccer/assets/stadium_bg.webp',
+  'sunset-city': '/assets/lobby/sunset-city.jpg',
   'wutai-quest': '/assets/covers/cover-wutai-quest.webp'
 };
 
@@ -214,10 +215,10 @@ export const Lobby = ({
   const [step, setStep] = useState('game');
 
   // ── 手風琴選中展開欄位：null (均分 20%) | 'explore' | 'speed' | 'quiz' ──
-  const [activeCol, setActiveCol] = useState(null);
+  const [activeCol, setActiveCol] = useState(() => new URLSearchParams(window.location.search).get('section') === 'speed' ? 'speed' : null);
 
   // ── 當前選中的遊戲 ID ──
-  const [selectedGame, setSelectedGame] = useState('escape');
+  const [selectedGame, setSelectedGame] = useState(activeCol === 'speed' ? 'sunset-city' : 'escape');
 
   // ── 選定的冊次選項 ID (預設對應學生年級；若從教學館跳轉而來則優先套用帶入的冊別) ──
   const [selectedOptionId, setSelectedOptionId] = useState(() => {
@@ -386,7 +387,8 @@ export const Lobby = ({
         { id: 'hoops', name: '籃球神射手', iconComp: Target, iconColor: 'text-orange-400', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: '3D 投籃機' },
         { id: 'castle-war', name: '霧臺城堡戰爭', iconComp: Swords, iconColor: 'text-rose-300', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '射箭攻城' },
         { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', iconComp: Target, iconColor: 'text-emerald-300', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '個人/團賽' },
-        { id: 'soccer', name: '霧臺足球世界盃', iconComp: Trophy, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '1P/世界盃' }
+        { id: 'soccer', name: '霧臺足球世界盃', iconComp: Trophy, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '1P/世界盃' },
+        { id: 'sunset-city', name: lang === 'zh-TW' ? '夕陽之城・單字賽車' : 'Sunset City', iconComp: Car, iconColor: 'text-orange-300', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: lang === 'zh-TW' ? '單人 3D' : '1P 3D' }
       ]
     },
     {
@@ -448,7 +450,7 @@ export const Lobby = ({
       isDirectJump: true,
       jumpTarget: 'town'
     }
-  ], []);
+  ], [lang]);
 
   // ── 當前選中的遊戲資訊 ──
   const currentGameObj = useMemo(() => {
@@ -848,6 +850,12 @@ export const Lobby = ({
       onNavigate('castle-war');
     } else if (selectedGame === 'archery-ranking') {
       onNavigate('archery-ranking');
+    } else if (selectedGame === 'sunset-city') {
+      onNavigate('sunset-city', {
+        units: (settings?.selectedUnits || []).join(','),
+        alphaGrade: settings.alphaGrade,
+        alphaMode: settings.alphaMode,
+      });
     } else if (selectedGame === 'soccer') {
       onNavigate('soccer');
     } else if (selectedGame === 'wutai-quest') {
@@ -1689,7 +1697,7 @@ export const Lobby = ({
               </div>
             ) : (
               /* ═══ 分流 B：全單人通用整備室 ═══ */
-              <div className="relative z-10 w-full h-full p-2.5 sm:p-4 md:p-5 flex flex-col justify-between overflow-y-auto">
+              <div data-sunset-setup={selectedGame === 'sunset-city' || undefined} className="relative z-10 w-full h-full p-2.5 sm:p-4 md:p-5 flex flex-col justify-between overflow-y-auto">
                 
                 {/* 頂部引導題字 */}
                 <div className={`flex items-center justify-between pb-2 border-b shrink-0 ${isDark ? 'border-white/15' : 'border-slate-300/80'}`}>
@@ -1701,7 +1709,12 @@ export const Lobby = ({
                   </div>
 
                   {/* 記憶翻牌專屬：醒目 3D 眾神圖鑑大按鈕 / 其他遊戲：英雄榜上榜資質標牌 */}
-                  {selectedGame === 'memory' ? (
+                  {selectedGame === 'sunset-city' ? (
+                    <button type="button" onClick={() => onNavigate('sunset-city', {mode:'classic'})}
+                      className="rounded-full border border-orange-400 bg-orange-100 text-orange-950 dark:bg-slate-950 dark:text-orange-200 font-bold text-xs py-1.5 px-3">
+                      {lang === 'zh-TW' ? '直接玩經典填空' : 'Play classic cloze'}
+                    </button>
+                  ) : selectedGame === 'memory' ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -2357,7 +2370,12 @@ export const Lobby = ({
                       </span>
                     )}
 
-                    {selectedGame !== 'sentence' && (isWholeBookOnlyGame || (settings.selectedUnits || []).length > 0) && (
+                    {selectedGame === 'sunset-city' && (
+                      <span className="font-bold text-amber-800 dark:text-amber-200">
+                        {lang === 'zh-TW' ? '10 題練習・不上榜' : '10 rounds · Unranked'}
+                      </span>
+                    )}
+                    {selectedGame !== 'sunset-city' && selectedGame !== 'sentence' && (isWholeBookOnlyGame || (settings.selectedUnits || []).length > 0) && (
                       <span className="text-emerald-600 dark:text-emerald-400 font-black hidden sm:inline ml-1">
                         • 英雄榜榮譽資格已啟用
                       </span>
@@ -2395,7 +2413,7 @@ export const Lobby = ({
                               : 'bg-slate-200 text-slate-400 border-slate-300 opacity-50 cursor-not-allowed shadow-none'
                           }`}
                         >
-                          <span>{selectedGame === 'escape' ? '🚪 進入秘境 START' : '⚔️ 開始遊戲 START'}</span>
+                          <span>{selectedGame === 'sunset-city' ? (lang === 'zh-TW' ? '出發 START' : 'Start race') : selectedGame === 'escape' ? '🚪 進入秘境 START' : '⚔️ 開始遊戲 START'}</span>
                           <Play className={`w-4 h-4 ${canStart ? 'fill-stone-950' : isDark ? 'fill-slate-500' : 'fill-slate-400'}`} />
                         </button>
                       );

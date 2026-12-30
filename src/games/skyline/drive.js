@@ -9,7 +9,7 @@ export const startSpeed = 100,
   maxSpeed = 250,
   correctGain = 15;
 const surge = 1.09;
-const cruise = (base, theme) => (10.5 + (base - 60) * 0.065) * theme.pace;
+const cruise = (base, theme) => (17.5 + (base - startSpeed) * 0.052) * theme.pace;
 
 // Bound even a perfect run, including the post-gate surge and the far clip plane.
 export function trackLength(theme = sunset) {
@@ -33,6 +33,7 @@ export function newDrive(theme = sunset) {
     s: 0,
     gateTime: firstGate,
     obstacle: null,
+    impact: null,
     noticeUntil: 0,
     brakingUntil: 0,
   };
@@ -59,6 +60,7 @@ export function newDrive(theme = sunset) {
     car.gateTime += interval;
     change(time, correct ? correctGain : -20);
     if (correct) car.boost = 1;
+    car.impact = null;
     car.obstacle =
       number < count
         ? {
@@ -75,6 +77,7 @@ export function newDrive(theme = sunset) {
     const obstacle = car.obstacle;
     if (obstacle && time >= obstacle.time) {
       if (offsetAt(obstacle.time) === obstacle.lane) {
+        car.impact = obstacle;
         change(obstacle.time, -10);
         car.noticeUntil = time + 1.25;
       }

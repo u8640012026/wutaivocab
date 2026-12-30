@@ -60,6 +60,7 @@ import { soundEngine } from './services/audio';
 const ClawPreview = lazy(() => import('./features/teaching/claw/ClawActivity'));
 const WordPushPreview = lazy(() => import('./features/teaching/push/PushActivity'));
 const WutaiMartGame = lazy(() => import('./games/wutai-mart/WutaiMartGame'));
+const SunsetArena = lazy(() => import('./games/skyline/SunsetArena'));
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -153,7 +154,7 @@ export function App() {
       const VALID_VIEWS = [
         'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'say-on-beat', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory', 'srpg',
-        'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer', 'wutai-quest', 'wutai-mart', 'sentence', 'spelling', 'handwriting',
+        'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer', 'sunset-city', 'wutai-quest', 'wutai-mart', 'sentence', 'spelling', 'handwriting',
         'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
       ];
       if (VALID_VIEWS.includes(target)) return target;
@@ -776,7 +777,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'say-on-beat' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && currentView !== 'hoops' && currentView !== 'srpg' && currentView !== 'castle-war' && currentView !== 'archery-ranking' && currentView !== 'soccer' && currentView !== 'wutai-quest' && currentView !== 'wutai-mart' && (
+      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'say-on-beat' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && currentView !== 'hoops' && currentView !== 'srpg' && currentView !== 'castle-war' && currentView !== 'archery-ranking' && currentView !== 'sunset-city' && currentView !== 'soccer' && currentView !== 'wutai-quest' && currentView !== 'wutai-mart' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -1055,6 +1056,16 @@ export function App() {
               qualifyingBook={qualifyingBook}
               onBack={() => handleNavigate('lobby')}
             />
+          )}
+
+          {currentView === 'sunset-city' && (
+            <Suspense fallback={<div className="fixed inset-0 grid place-items-center bg-slate-950 font-bold text-amber-300">SUNSET CITY</div>}>
+              <SunsetArena
+                words={words}
+                settings={settings}
+                onBack={() => handleNavigate('lobby', { section: 'speed' })}
+              />
+            </Suspense>
           )}
 
           {currentView === 'soccer' && (

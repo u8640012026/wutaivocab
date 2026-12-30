@@ -11,7 +11,7 @@ function checkRace(correct, hit, theme = sunset) {
   assert.equal(drive.gateTime, 8);
   assert.equal(count, 10);
   assert.equal(duration, 102);
-  assert.ok(Math.abs(drive.gate / 8 - 13.1 * theme.pace) < 1e-7);
+  assert.ok(Math.abs(drive.gate / 8 - 17.5 * theme.pace) < 1e-7);
   const round = newRound();
   assert.equal(new Set(round.map((q) => q.question)).size, 10);
   for (const q of round) {
@@ -49,6 +49,7 @@ function checkRace(correct, hit, theme = sunset) {
     assert.equal(obstacle.time, time + 3.25);
     runTo(obstacle.time);
     assert.ok(Math.abs(drive.s - obstacle.s) < 1e-6);
+    assert.equal(drive.impact, hit ? obstacle : null);
     assert.equal(drive.obstacle, null);
     if (hit) expected = Math.max(60, expected - 10);
     assert.equal(drive.base, expected);

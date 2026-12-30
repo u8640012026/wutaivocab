@@ -1,7 +1,9 @@
 * {
   box-sizing: border-box;
 }
-body {
+body,
+:host {
+  line-height: normal;
   font-family: Arial, 'Microsoft JhengHei', sans-serif;
   color: white;
   user-select: none;
@@ -717,4 +719,35 @@ canvas[data-budget='low'] ~ .streaks {
 }
 .sign span {
   white-space: nowrap;
+}
+.backArena {
+  z-index: 2;
+  border: 1px solid #ffffff60;
+  border-radius: 2em;
+  padding: 0.55em 0.85em;
+  background: var(--glass);
+  font-size: clamp(12px, 2.3vmin, 20px);
+  font-weight: bold;
+  white-space: nowrap;
+}
+.backArena svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+.sign span.gloss {
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+  max-width: 96%;
+  line-height: 1.05;
+}
+.sentence,
+.review {
+  overflow-wrap: anywhere;
+}
+@media (orientation: landscape) {
+  aside {
+    max-height: 33%;
+    overflow-y: auto;
+  }
 }
