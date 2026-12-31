@@ -726,7 +726,7 @@ export function createWorld(canvas, maps, theme = sunset, shared) {
     camera.lookAt(position(center + 12, x * (aspect <= 1 ? 0.49 : 0.59), 0.59 + soar * 3.2));
     dome.position.copy(eye);
     const target = drive.gate;
-    gate.visible = drive.gateTime <= duration && !drive.obstacle;
+    gate.visible = drive.gateTime <= (theme.duration ?? duration) && !drive.obstacle;
     gate.position.copy(position(target));
     gate.rotation.set(incline(target), heading(target), 0, 'YXZ');
     updateBarrier(barrier, drive, (object, lane, where) => {

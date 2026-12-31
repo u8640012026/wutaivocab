@@ -745,6 +745,133 @@ canvas[data-budget='low'] ~ .streaks {
 .review {
   overflow-wrap: anywhere;
 }
+/* ── Visual contrast, lane-lock targeting, combo & nitro feedback ── */
+.sign {
+  background: linear-gradient(165deg, #007d65, #00493a);
+  text-shadow:
+    0 0.055em 0 #042019,
+    0 0 0.14em #031b15aa;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+.sign.targeted {
+  z-index: 3;
+  border-color: #fff27a;
+  filter: brightness(1.14);
+  box-shadow:
+    0 0 0 0.07em #ffe44d,
+    0 0 0.45em #d4ff44b8,
+    0 0.15em 0.35em #041522aa;
+}
+.sign.targeted svg {
+  color: #fff27a;
+  animation: targetArrowBounce 0.55s ease-in-out infinite alternate;
+}
+.solar .sign.targeted {
+  border-color: #fff27a;
+  box-shadow:
+    inset 0 0 0.48em #71f4ff99,
+    0 0 0 0.06em #fff27a,
+    0 0 0.55em #53eeffd0;
+}
+@keyframes targetArrowBounce {
+  from {
+    transform: translateY(-4%);
+  }
+  to {
+    transform: translateY(10%);
+  }
+}
+.badgeTag {
+  margin-left: auto;
+  padding: 0.14em 0.52em;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #072033;
+  background: var(--lime);
+  white-space: nowrap;
+}
+.sentence u {
+  display: inline-block;
+  min-width: 1.7em;
+  height: 0.92em;
+  vertical-align: -0.1em;
+  margin: 0 0.12em;
+  border-radius: 0.22em;
+  border: 2px dashed var(--lime);
+  background: #d4ff4420;
+  text-decoration: none;
+}
+.solar .sentence u {
+  background: #71f4ff22;
+}
+.comboPill {
+  position: absolute;
+  top: calc(max(3.1vh, env(safe-area-inset-top)) + clamp(42px, 7.6vh, 76px));
+  right: var(--pad);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.25em 0.72em;
+  border-radius: 999px;
+  font-size: clamp(13px, 2.3vh, 22px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #161004;
+  background: linear-gradient(120deg, #fff176, #ffae34);
+  border: 2px solid #fff9c4;
+  box-shadow: 0 4px 18px #ff980088;
+  animation: comboPop 0.24s cubic-bezier(0.2, 1.4, 0.4, 1);
+  pointer-events: none;
+}
+@keyframes comboPop {
+  from {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.fxFlash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.fxFlash.right {
+  opacity: 1;
+  box-shadow: inset 0 0 85px #47f5b866, inset 0 0 28px #d4ff4455;
+}
+.fxFlash.wrong,
+.fxFlash.hit {
+  opacity: 1;
+  box-shadow: inset 0 0 95px #ff4f3a88;
+}
+.game.fxShake canvas {
+  animation: microShake 0.26s ease-out;
+}
+@keyframes microShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-5px, 2px, 0); }
+  50% { transform: translate3d(5px, -2px, 0); }
+  75% { transform: translate3d(-3px, 1px, 0); }
+}
+.resultScoreRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.8em;
+  margin-top: -0.3em;
+  font-size: clamp(13px, 2.1vh, 18px);
+  color: #ffe89c;
+  font-weight: 800;
+}
 @media (orientation: landscape) {
   aside {
     max-height: 33%;

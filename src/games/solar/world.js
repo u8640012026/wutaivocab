@@ -116,7 +116,7 @@ export function createWorld(canvas, maps, theme, shared) {
     track.draw(s, 1 - T.MathUtils.smoothstep(drive.time, 6, 10));
     rocks(drive, tier);
     const target = drive.gate;
-    gate.visible = drive.gateTime <= duration && !drive.obstacle;
+    gate.visible = drive.gateTime <= (theme.duration ?? duration) && !drive.obstacle;
     gate.position.copy(position(target));
     gate.rotation.set(incline(target), heading(target), 0, 'YXZ');
     renderer.clear();

@@ -107,8 +107,8 @@ export const GRIMOIRE_BOOKS = [
   }
 ];
 
-// 前三大單元學習區域對應之 19 大單人非練習遊戲挑戰（探索 6 款 + 競技殿堂 9 款 + 詞句 4 款）
-// 友善容錯機制：全冊 19 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（每款 +10%，8 冊共 80 項 = 八星大宗師）
+// 前三大單元學習區域對應之 20 大單人非練習遊戲挑戰（探索 6 款 + 競技殿堂 10 款 + 詞句 4 款）
+// 友善容錯機制：全冊 20 款中任選精通 10 款三星即可達到 100% 點亮該冊神印（每款 +10%，8 冊共 80 項 = 八星大宗師）
 export const REQUIRED_MODES_FOR_MASTER = 10;
 
 export const GRIMOIRE_GAME_MODES = [
@@ -120,7 +120,7 @@ export const GRIMOIRE_GAME_MODES = [
   { id: 'srpg', nameZh: '霧臺守護戰棋', icon: '🛡️', category: 'explore' },
   { id: 'wutai-quest', nameZh: '霧臺小鎮任務', icon: '🏘️', category: 'explore' },
 
-  // ── 競技殿堂 (9 款) ──
+  // ── 競技殿堂 (10 款) ──
   { id: 'mole', nameZh: '單字打地鼠', icon: '🔨', category: 'speed' },
   { id: 'swipe', nameZh: '極速是非滑牌', icon: '⚡', category: 'speed' },
   { id: 'meteor', nameZh: '3D 隕石防衛戰', icon: '☄️', category: 'speed' },
@@ -129,6 +129,7 @@ export const GRIMOIRE_GAME_MODES = [
   { id: 'castle-war', nameZh: '霧臺城堡戰爭', icon: '🏰', category: 'speed' },
   { id: 'archery-ranking', nameZh: '霧臺反曲弓射箭賽', icon: '🎯', category: 'speed' },
   { id: 'soccer', nameZh: '霧臺足球世界盃', icon: '⚽', category: 'speed', note: '1P 進攻或世界盃任一三星' },
+  { id: 'sunset-city', nameZh: '3D 極速賽車', icon: '🏎️', category: 'speed', note: '夕陽/太陽系 10 題或追日 20 題任一三星' },
   { id: 'word-arena', nameZh: '單字快打擂台', icon: '⚔️', category: 'speed' },
 
   // ── 詞句試煉 (4 款) ──
@@ -487,6 +488,7 @@ export const mapModeToGrimoireId = (mode) => {
   if (m.startsWith('castle')) return 'castle-war';
   if (m.startsWith('archery')) return 'archery-ranking';
   if (m.startsWith('soccer')) return 'soccer';
+  if (m.startsWith('sunset-')) return 'sunset-city';
   if (m.startsWith('word-arena')) return 'word-arena';
   if (m.startsWith('sentence')) return 'sentence';
   if (m.startsWith('spelling')) return 'spelling';

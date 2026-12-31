@@ -1,7 +1,10 @@
-.solar dialog.mixPanel {
+.game dialog.mixPanel {
   width: min(390px, 91vw);
   padding: clamp(12px, 3dvh, 25px);
   background: linear-gradient(135deg, #132746, #050f25 90%);
+  border: 1px solid #82d9ff55;
+  border-radius: 18px;
+  color: #fff;
   box-shadow:
     0 18px 75px #000b,
     inset 0 1px 0 #9deeff55;
@@ -11,12 +14,12 @@
 .mixPanel::backdrop {
   backdrop-filter: blur(5px);
 }
-.solar .mixPanel button {
+.game .mixPanel button {
   float: none;
   border-radius: 12px;
   min-height: 36px;
   min-width: 36px;
-  background: #7ec5ff13;
+  background: #7ec5ff18;
   color: var(--lime);
 }
 .mixPanel button svg,
@@ -30,7 +33,7 @@
   justify-content: space-between;
   font-size: 19px;
 }
-.solar .mixPanel .audition {
+.game .mixPanel .audition {
   width: 100%;
   margin: 1.5dvh 0 0;
   gap: 0.6em;
@@ -76,9 +79,9 @@
   height: 34px;
   touch-action: none;
 }
-.solar .mixPanel button[aria-pressed='true'] {
+.game .mixPanel button[aria-pressed='true'] {
   color: #ffb29a;
 }
-.solar .sound:has(svg.lucide-volume-x) svg {
+.game .sound:has(svg.lucide-volume-x) svg {
   color: #ffb29a;
 }

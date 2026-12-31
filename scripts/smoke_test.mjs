@@ -140,6 +140,7 @@ const ALL_GAME_IDS = [
   'castle-war',
   'archery-ranking',
   'soccer',
+  'sunset-city',
   'wutai-quest',
   'sentence',
   'quiz-choice',
@@ -1821,6 +1822,42 @@ async function run() {
     }
   }
   console.log('  ✓ Soccer (soccer): Bridge v1.0 iframe + 2-mode lobby + G1/G4/G6 quiz injection verified');
+
+  // 5D-sunset-city. 3D 極速賽車 (sunset-city)：Shadow DOM 掛載 + 三賽道 (city/solar/flight) + G1/G4/G6 題庫驗證
+  for (const raceCase of [
+    { label: 'G1 City 10Q (ABC)', query: 'track=city&units=abc&alphaGrade=1&alphaMode=upper' },
+    { label: 'G4 Solar 10Q (Book 3)', query: 'track=solar&units=3-1,3-2&book=3' },
+    { label: 'G6 Flight 20Q (Book 5)', query: 'track=flight&units=5-1,5-2&book=5' },
+  ]) {
+    client.exceptions = [];
+    await client.send('Page.navigate', { url: `${BASE_URL}/?view=sunset-city&${raceCase.query}` });
+    await waitForAppReady();
+    const raceCheck = await client.evaluate(`
+      (async () => {
+        let host = null, sr = null, canvas = null, soundBtn = null;
+        for (let i = 0; i < 25; i++) {
+          host = document.querySelector('[data-sunset-arena]');
+          sr = host && host.shadowRoot;
+          canvas = sr && sr.querySelector('canvas');
+          soundBtn = sr && sr.querySelector('button.sound');
+          const gameEl = sr && sr.querySelector('main.game');
+          if (canvas && soundBtn && gameEl && !gameEl.classList.contains('loading')) break;
+          await new Promise(r => setTimeout(r, 200));
+        }
+        const txt = document.body.innerText || '';
+        const gameEl = sr && sr.querySelector('main.game');
+        return {
+          ok: !txt.includes('畫面載入遇到小插曲') && Boolean(host && sr && canvas && soundBtn && gameEl && !gameEl.classList.contains('error')),
+          phase: gameEl ? gameEl.className : 'missing',
+          track: host ? host.getAttribute('data-track') : null,
+        };
+      })()
+    `);
+    if (!raceCheck?.ok || client.exceptions.length > 0) {
+      failures.push({ target: `3D Racing (${raceCase.label})`, details: raceCheck, exceptions: client.exceptions });
+    }
+  }
+  console.log('  ✓ 3D Racing (sunset-city): Shadow DOM + City/Solar/Flight tracks + G1/G4/G6 verified');
 
   // 5D-srpg. 霧臺守護戰棋 (srpg) 第一關湖畔草原：桌機開戰/鍵盤走位/20秒答題卡 + 手機直屏版面驗證
   client.exceptions = [];

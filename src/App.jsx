@@ -1063,6 +1063,8 @@ export function App() {
               <SunsetArena
                 words={words}
                 settings={settings}
+                qualifyingBook={qualifyingBook}
+                isWordsLoading={isLoading}
                 onBack={() => handleNavigate('lobby', { section: 'speed' })}
               />
             </Suspense>

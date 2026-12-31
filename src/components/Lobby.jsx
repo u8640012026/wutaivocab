@@ -257,6 +257,10 @@ export const Lobby = ({
   const [swipeMode, setSwipeMode] = useState(() => localStorage.getItem('wutai_swipe_mode') || 'vocab');
   const [wordArenaMode, setWordArenaMode] = useState(() => localStorage.getItem('wutai_word_arena_mode') || '1p');
   const [hoopsVariant, setHoopsVariant] = useState(() => localStorage.getItem('wutai_hoops_variant') || 'classic');
+  const [racingTrack, setRacingTrack] = useState(() => {
+    const saved = localStorage.getItem('wutai_racing_track');
+    return saved === 'solar' || saved === 'flight' ? saved : 'city';
+  });
   const [quizChoiceDirection, setQuizChoiceDirection] = useState(() => localStorage.getItem('wutai_quiz_choice_dir') || 'mixed');
   const [quizListeningSubMode, setQuizListeningSubMode] = useState(() => localStorage.getItem('wutai_quiz_listening_sub') || 'word');
   const [sentenceLevel, setSentenceLevel] = useState(() => {
@@ -388,7 +392,7 @@ export const Lobby = ({
         { id: 'castle-war', name: '霧臺城堡戰爭', iconComp: Swords, iconColor: 'text-rose-300', iconBg: 'bg-rose-500/25 border-rose-400/40', badge: '射箭攻城' },
         { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', iconComp: Target, iconColor: 'text-emerald-300', iconBg: 'bg-emerald-500/25 border-emerald-400/40', badge: '個人/團賽' },
         { id: 'soccer', name: '霧臺足球世界盃', iconComp: Trophy, iconColor: 'text-amber-300', iconBg: 'bg-amber-500/25 border-amber-400/40', badge: '1P/世界盃' },
-        { id: 'sunset-city', name: lang === 'zh-TW' ? '夕陽之城・單字賽車' : 'Sunset City', iconComp: Car, iconColor: 'text-orange-300', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: lang === 'zh-TW' ? '單人 3D' : '1P 3D' }
+        { id: 'sunset-city', name: lang === 'zh-TW' ? '3D 極速賽車' : '3D Word Racing', iconComp: Car, iconColor: 'text-orange-300', iconBg: 'bg-orange-500/25 border-orange-400/40', badge: lang === 'zh-TW' ? '夕陽/太陽系' : 'City/Space' }
       ]
     },
     {
@@ -851,7 +855,11 @@ export const Lobby = ({
     } else if (selectedGame === 'archery-ranking') {
       onNavigate('archery-ranking');
     } else if (selectedGame === 'sunset-city') {
+      try {
+        localStorage.setItem('wutai_racing_track', racingTrack);
+      } catch (e) {}
       onNavigate('sunset-city', {
+        track: racingTrack,
         units: (settings?.selectedUnits || []).join(','),
         alphaGrade: settings.alphaGrade,
         alphaMode: settings.alphaMode,
@@ -1710,15 +1718,36 @@ export const Lobby = ({
 
                   {/* 記憶翻牌專屬：醒目 3D 眾神圖鑑大按鈕 / 其他遊戲：英雄榜上榜資質標牌 */}
                   {selectedGame === 'sunset-city' ? (
-                    <section className="flex flex-wrap items-center gap-2">
-                    <a href="/flight/" className="inline-flex items-center gap-1 rounded-full bg-indigo-700 text-white dark:bg-indigo-300 dark:text-slate-950 font-bold text-xs py-2 px-3 hover:brightness-110">
-                      {lang === 'zh-TW' ? '追日飛行・20 題' : 'Sunset to Space · 20'}
-                    </a>
-                    <button type="button" onClick={() => onNavigate('sunset-city', {mode:'classic'})}
-                      className="rounded-full border border-orange-400 bg-orange-100 text-orange-950 dark:bg-slate-950 dark:text-orange-200 font-bold text-xs py-1.5 px-3">
-                      {lang === 'zh-TW' ? '直接玩經典填空' : 'Play classic cloze'}
-                    </button>
-                    </section>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'city', zh: '🌅 夕陽之城 10題', en: '🌅 City 10Q' },
+                        { id: 'solar', zh: '🪐 太陽系 10題', en: '🪐 Solar 10Q' },
+                        { id: 'flight', zh: '🚀 追日飛行 20題', en: '🚀 Flight 20Q' },
+                      ].map((tr) => {
+                        const active = racingTrack === tr.id;
+                        return (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.click();
+                              setRacingTrack(tr.id);
+                              try { localStorage.setItem('wutai_racing_track', tr.id); } catch (e) {}
+                            }}
+                            aria-pressed={active}
+                            className={`rounded-full font-black text-[11px] sm:text-xs py-1.5 px-2.5 sm:px-3 transition-all cursor-pointer border ${
+                              active
+                                ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-md scale-[1.03]'
+                                : isDark
+                                ? 'bg-slate-900/80 text-slate-200 border-white/20 hover:border-amber-300/60'
+                                : 'bg-white/90 text-slate-700 border-slate-300 hover:border-amber-400'
+                            }`}
+                          >
+                            {lang === 'zh-TW' ? tr.zh : tr.en}
+                          </button>
+                        );
+                      })}
+                    </div>
                   ) : selectedGame === 'memory' ? (
                     <button
                       type="button"
@@ -2376,11 +2405,15 @@ export const Lobby = ({
                     )}
 
                     {selectedGame === 'sunset-city' && (
-                      <span className="font-bold text-amber-800 dark:text-amber-200">
-                        {lang === 'zh-TW' ? '10 題練習・不上榜' : '10 rounds · Unranked'}
+                      <span className="text-amber-600 dark:text-amber-300 font-black hidden sm:inline ml-1">
+                        • {racingTrack === 'flight'
+                          ? (lang === 'zh-TW' ? '🚀 20 題跨賽道（獨立榜）' : '🚀 20Q Marathon')
+                          : racingTrack === 'solar'
+                          ? (lang === 'zh-TW' ? '🪐 太陽系 10 題' : '🪐 Solar 10Q')
+                          : (lang === 'zh-TW' ? '🌅 夕陽之城 10 題' : '🌅 City 10Q')}
                       </span>
                     )}
-                    {selectedGame !== 'sunset-city' && selectedGame !== 'sentence' && (isWholeBookOnlyGame || (settings.selectedUnits || []).length > 0) && (
+                    {selectedGame !== 'sentence' && (isWholeBookOnlyGame || (settings.selectedUnits || []).length > 0) && (
                       <span className="text-emerald-600 dark:text-emerald-400 font-black hidden sm:inline ml-1">
                         • 英雄榜榮譽資格已啟用
                       </span>

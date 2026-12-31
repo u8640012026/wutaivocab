@@ -1,6 +1,6 @@
 # 霧臺國小英語自主學習宇宙 (WutaiVocab 2.0) — 單一現況交接總手冊
 
-> **最後整理**：2026-12-27（3D 倫敦三區貫通實景上線：西敏寺＆皇家衛兵 ↔ 大笨鐘 ↔ 跨西敏橋倫敦眼南岸＋世界旅遊選單／車站對話＋每日任務與八冊秘典全站修復）  
+> **最後整理**：2026-12-31（3D 極速賽車全站正式整合上線：夕陽之城 10 題／太陽系之旅 10 題／追日飛行 20 題三賽道＋低中高分級短答案題庫＋車道鎖定高對比與連擊音效＋排行榜／金幣／八冊秘典／今日冒險 3 題快跑全接通＋獨立「新遊戲全站串接完整檢核清單」上線）  
 > **正式環境**：[https://wutaivocab.pages.dev](https://wutaivocab.pages.dev)（Cloudflare Pages 綁定 `origin/main`）  
 > **Supabase**：帳號 `liguyt@wutps.ptc.edu.tw`｜Project ID `fqkdkmcqjswufzbvkram`｜[後台](https://supabase.com/dashboard/project/fqkdkmcqjswufzbvkram)
 
@@ -126,7 +126,39 @@
 
 ---
 
+## 四之二、 新遊戲全站串接完整檢核清單 (New Game Integration Checklist)
+
+> **強制規則**：每次新增任何遊戲（無論由哪一位 AI 或開發者製作，包含獨立 3D/Canvas/Iframe/Shadow DOM 遊戲），**定稿推送前必須逐條勾核下列 10 大項目**；凡刻意排除不接者（例如純課堂投影或 2P 同機對戰），必須於第五節明確寫出排除理由，嚴禁遺漏。
+
+| # | 串接項目 | 必改／必查檔案 | 關鍵規範與常見地雷 |
+| :---: | :--- | :--- | :--- |
+| **1** | **站內路由與載入防呆** | `src/App.jsx` | 加入 `VALID_VIEWS`、`lazy` 載入、`hideGlobalHeader` 條件，並傳遞 `words`、`settings`、`qualifyingBook`、`isWordsLoading`、`onBack`。直連網址時若 `words` 尚未載入完畢須顯示 loading 或備援 `FALLBACK_WORDS`，嚴禁閃現「無單字」錯誤頁或 `if (queue.length === 0) return onBack()`。 |
+| **2** | **單字館整備室入口** | `src/components/Lobby.jsx` | 新增遊戲卡片、`GAME_SPOTLIGHT_ART` 封面圖、子模式／賽道切換（記憶於 `localStorage`）、`handleStartGame` 帶入 URL 參數，底部顯示真實英雄榜上榜資格（勿殘留「不上榜」假字樣）。 |
+| **3** | **低中高年級分級題庫** | 遊戲題庫模組 / `src/utils/bridgeQuestionEngine.js` | 遵守空值防禦 `(settings?.selectedUnits || [])` 與 `FALLBACK_WORDS` 保底：<br>• **一、二年級 (`abc`)**：一年級大寫、二年級大小寫混合（依遊戲特性採字母認讀／大小寫配對／順序填空，避免無襯線 `I` vs `l` 互擾）。<br>• **三年級（Book 1–2）**：所選單元單字（英選中＋中選英／聽音辨字）。<br>• **四年級（Book 3–4）**：單字（中英雙向）＋辨拼字／找錯字＋輕量短答案克漏字。<br>• **五、六年級（Book 5–8）**：單字＋辨拼字／找錯字＋較高比例句子克漏字（小選項牌遊戲如賽車須過濾短選項 $\le 10$ 字元、中文 $\le 6$ 字）。 |
+| **4** | **成績結算與防作弊** | `src/components/HonorSubmissionCard.jsx` | • 若遊戲使用 **Shadow DOM** 或 **iframe**，`HonorSubmissionCard` 必須掛載在 **外層正常 React DOM**（否則 Tailwind、`dark:` 與 `StudentContext` 會失效）。<br>• **嚴格區分 `score`（排行分數）與 `correctCount`/`totalCount`（真實答對率與八星書評星）**；答對 0 題時 `score` 須為 `0` 防 0 分混上榜。<br>• 短局／長局或不同題數模式（如 10 題 vs 20 題）須分開 `mode` 字串避免混榜；跨冊／教師帳號／每日快跑短局須設 `practiceOnly={true}` 隔離。 |
+| **5** | **金幣與探索積分** | `HonorSubmissionCard.jsx` / `studentIdHelper.js` | 確認字母模式 `mode` 以 `-abc` 結尾（或傳 `book="abc"`），使 `isAlphabetGameMode()` 自動認可一、二年級金幣資格；跨年級自動為純練習不發幣；2P 同機維持零金幣、零積分。 |
+| **6** | **排行榜、教師台與通行證** | `LeaderboardView.jsx`<br>`TeacherHub.jsx`<br>`StudentProfileModal.jsx` | • `LeaderboardView`：於對應館別加入新榜與 `modeKeys`，並加入 `arcadeTrackIds` 計入「遊戲之王」。<br>• `TeacherHub`：於 `GAME_MODES` 補齊所有單字與 `-abc` 模式代碼供教師查核／清理異常成績。<br>• `StudentProfileModal`：補齊戰績圖示對照。 |
+| **7** | **八冊秘典 10% 點亮** | `src/utils/grimoireHelper.js` | 於 `GRIMOIRE_GAME_MODES` 註冊該遊戲，並於 `mapModeToGrimoireId()` 映射其所有子模式前綴（同遊戲之短／長子模式可共用同一個秘典項目，任一達 3 星即點亮 +10%）。 |
+| **8** | **今日冒險與 20–40 秒簡易短局** | `src/utils/dailyAdventureHelper.js` | 於 `DAILY_ADVENTURE_POOL` 新增任務並於 `DAILY_TASK_MODE_PREFIXES` 補齊所有 `mode` 前綴防漏判；遊戲須偵測 `settings?.dailyAdventureQuick` 自動啟動 20–40 秒短局體驗（`practiceOnly={true}` 不汙染正式榜），完賽經 `HonorSubmissionCard` 自動核銷領 +5 金幣（且正常遊玩時若命中當日任務亦自動認列）。 |
+| **9** | **熱門活動 Top 5 權重** | `src/utils/popularActivitiesHelper.js` | 依**單局平均耗時**於 `POPULAR_ACTIVITY_CATALOG` 註冊並補齊 `mapModeToActivityId()`（**並非單人一律為 1**）：<br>• **短局類（30–60 秒）→ 權重 `×1`**（打地鼠、滑牌、隕石、貪蛇、投籃、城堡、射箭等）。<br>• **中局類（約 1.5–3 分鐘）→ 權重 `×3`**（足球、3D 賽車、翻牌、迷宮、找不同、拼字、聽力、手寫等）。<br>• **長局深度類（3–5 分鐘以上）→ 權重 `×5`**（密室逃脫、戰棋、小鎮任務、正式檢定）。 |
+| **10** | **UI 三同步、裝置與防回歸** | `scripts/smoke_test.mjs`<br>`HANDOVER.md`<br>`docs/USER_MANUAL.md` | • 檢查中英雙語 (`I18nContext`)、日夜版 (`ThemeContext`)、手機 `<640px` 與 iPad 橫直向排版、WebAudio 釋放與音量靜音、單檔 `< 25 MiB`。<br>• 加入 `smoke_test.mjs` 的 `ALL_GAME_IDS`（`[6/6]` 4 身分矩陣）與 `[5/6]` E2E 實測，推送前跑過 `npm run lint` → `npm run build` → `node scripts/smoke_test.mjs`，並更新交接與使用手冊。 |
+
+---
+
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
+
+- **2026-12-31 《3D 極速賽車》全站正式串接定稿 ＋ 視覺／音效升級 ＋ 獨立「新遊戲全站串接檢核清單」上線（`sunset-city`）**：
+  - **三賽道站內整合（`SunsetArena.jsx` / `Lobby.jsx` / `App.jsx` / `solarRace.jsx` / `flightRace.jsx`）**：於單字館 → 競技殿堂「3D 極速賽車」整備室直接提供三組賽道切換：**🌅 夕陽之城（10 題・102s）**、**🪐 太陽系之旅（10 題・102s）**、**🚀 追日飛行（20 題・206s 夕陽→飛躍斷橋→太陽系）**，皆於站內完整掛載 `StudentContext`、`words`、`settings` 與 `qualifyingBook`（原 `/flight/`、`/solar/`、`/skyline/` 獨立頁同步保留供書籤相容）；修復直連網址於 `words` 尚未載入完成時閃現無單字頁問題。
+  - **低中高分級小路牌題庫（`src/games/skyline/vocabulary.js`）**：針對高速小答案牌特化（英文選項 $\le 10$ 字元、中文 $\le 6$ 字）：一年級純大寫字母順序填空（`A ___ C`）、二年級大小寫混合字母順序填空（避開 `I`/`l` 互擾）；三年級採中英／英中雙向短單字；四年級採中英雙向單字＋辨拼字／辨錯字＋短答案句子克漏字；五、六年級提高短答案句子克漏字比例（自 `HERE_WE_GO_MCQ_BANK` 各冊 43–90 題短答案克漏字依所選單元／同冊動態抽題）。
+  - **視覺對比與特色音效升級（`skyline/Game.jsx` / `flight/Game.jsx` / `cockpit.js` / `car.js` / `style.css` / `mixer.css` / `sound.css`）**：
+    - 全三條賽道全面接入 `cockpit()` 引擎聲／風切聲／換道立體聲／碰撞碎裂／`Mixer` 獨立音樂與音效混音器（夕陽 10 題播前半段 Afterglow、太陽系 10 題從 104s 切入後半段 Solar Flight、追日 20 題無縫全曲），並新增**連擊漸升五聲音階＋雙層渦輪音**與**抵達終點慶祝號角**。
+    - 視覺新增**當前對準車道答案牌霓虹鎖定框（`.sign.targeted` 微放大＋跳動箭頭）**、高對比深色描邊字體、發光虛線填空槽、題型膠囊標籤（`.badgeTag`）、`🔥 Nx 連擊` 徽章、答對翡翠金光氮氣邊緣特效／答錯撞擊紅框微震動，以及跑車四出排氣管雙色氮氣噴焰強化。
+  - **十項新遊戲串接全綠**：
+    - **結算與防同分公式**：於 Shadow DOM 外層掛載 `HonorSubmissionCard`（保留覆盤與獎盃膠囊自由切換），計分公式採 **`答對題數 × 100 + 終點速度`**（答對 0 題不計分），真實答對率 `correctCount / totalCount` 與排行分數分離。
+    - **雙榜單＋教師台＋通行證**：`LeaderboardView` 新增「`3D 賽車 (10題)`」（`sunset-city` / `sunset-city-abc`，夕陽與太陽系 10 題共用）與「`追日飛行 (20題)`」（`sunset-flight` / `sunset-flight-abc`）並計入遊戲之王；同步補齊 `TeacherHub`（4 模式代碼）與 `StudentProfileModal`。
+    - **金幣、八冊秘典與熱門活動**：完賽自動核發宇宙金幣（含低年級 `-abc` 與本年級防刷）；`grimoireHelper.js` 納入第 20 款單人遊戲（`sunset-city`，10/20 題任一三星即點亮 +10%）；`popularActivitiesHelper.js` 以中局權重 `×3` 註冊。
+    - **每日冒險 3 題快跑**：`dailyAdventureHelper.js` 新增 `adv_game_sunset_city`；`dailyAdventureQuick` 自動啟動 3 題（約 32 秒）快跑體驗（`practiceOnly` 防汙染正式榜，完賽自動核銷領 +5 金幣），且 `skyline/world.js` 與 `solar/world.js` 同步修正終點前門架隱藏時機。
+    - **回歸驗證與交接**：更新 `scripts/skyline_arena_test.mjs`、`scripts/smoke_test.mjs`（`ALL_GAME_IDS` ＋ `5D-sunset-city` 三賽道 E2E）、`AGENTS.md`（指向獨立第四之二節檢核清單）與 `docs/USER_MANUAL.md`。
 
 - **2026-12-31 追日飛行單人試玩**。單字館 → 競技殿堂 → 夕陽之城 → [追日飛行・20 題](/flight/)。獨立 Vite 入口，免登入，保留兩條 10 題賽道。src/games/flight 使用共用渲染器和各自的隨機路線，98 秒後飛躍，104 秒進入太陽系，206 秒結算。Sound 原創 Afterglow 與 Solar Flight 已混成一軌，音效獨立。依單人試玩定位不寫入後端、排行榜、教師成績、金幣、探索積分、秘典或今日冒險。實體 iPad 傾斜及效能待驗。
 

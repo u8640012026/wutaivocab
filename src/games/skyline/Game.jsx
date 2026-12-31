@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import Mixer from '../flight/Mixer';
+import { cockpit } from '../flight/cockpit';
+import '../flight/sound.css';
 
 import {
   ArrowDown,
@@ -8,6 +11,7 @@ import {
   Check,
   ChevronRight,
   Flag,
+  Flame,
   Pause,
   Play,
   RotateCcw,
@@ -17,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 
-import { duration, count, laneWidth, newRound } from './course';
+import { count as defaultCount, firstGate, interval, laneWidth, newRound } from './course';
 import { newDrive, startSpeed, maxSpeed, correctGain } from './drive';
 
 function screenAngle() {
@@ -42,16 +46,35 @@ function startEngine(
   progress,
   publish,
   generate,
-  { theme, textures, createWorld },
+  { theme, textures, createWorld, musicOffset = 0 },
+  runCount,
+  runDuration,
+  onReset,
 ) {
-  let drive = newDrive(theme);
+  const runTheme = { ...theme, duration: runDuration };
+  let drive = newDrive(runTheme);
+  const audio = cockpit();
   const streaks = canvas.parentNode.querySelector('.streaks');
   const dial = canvas.parentNode.querySelector('.dial');
   const header = timer.closest('header');
   let headerBottom = 0;
   const readout = dial.querySelector('b'),
     meter = dial.querySelector('output');
-  const game = { phase: 'loading', round: generate(), results: [], index: 0, motion: 'off' };
+  const game = {
+    phase: 'loading',
+    round: generate(),
+    results: [],
+    index: 0,
+    lane: 1,
+    combo: 0,
+    maxCombo: 0,
+    impacts: 0,
+    finalSpeed: startSpeed,
+    fx: '',
+    fxTick: 0,
+    runId: 1,
+    motion: 'off',
+  };
   let world,
     frameId,
     previousTime,
@@ -77,12 +100,18 @@ function startEngine(
     settling = performance.now() + delay;
   }
   function update(values) {
+    if (values.phase && values.phase !== 'running') audio.stop();
     Object.assign(game, values);
     publish({ ...game });
   }
   function shift(step) {
     if (game.phase !== 'running') return;
-    lane = Math.min(2, Math.max(0, lane + step));
+    const target = Math.min(2, Math.max(0, lane + step));
+    if (target !== lane) {
+      lane = target;
+      audio.shift(step);
+      update({ lane });
+    }
   }
   function pause() {
     if (game.phase === 'running') update({ phase: 'paused' });
@@ -92,14 +121,28 @@ function startEngine(
     if (game.preferred !== isTall() || game.motion === 'waiting') return;
     if (game.phase === 'finished') {
       world.reset();
-      drive = newDrive(theme);
+      drive = newDrive(runTheme);
       elapsed = 0;
       x = 0;
       lane = 1;
-      update({ round: generate(), index: 0, results: [] });
+      nextStep = 0;
+      onReset?.();
+      update({
+        round: generate(),
+        index: 0,
+        results: [],
+        lane: 1,
+        combo: 0,
+        maxCombo: 0,
+        impacts: 0,
+        finalSpeed: startSpeed,
+        fx: '',
+        runId: game.runId + 1,
+      });
     }
     calibrate(0);
     previousTime = performance.now();
+    audio.start(musicOffset + elapsed);
     update({ phase: 'running' });
   }
 
@@ -168,32 +211,55 @@ function startEngine(
       nextStep = elapsed + 0.55;
     }
     const before = elapsed;
-    elapsed = Math.min(duration, elapsed + dt);
+    elapsed = Math.min(runDuration, elapsed + dt);
     const target = (lane - 1) * laneWidth;
     const step = (Math.sign(target - x) * laneWidth) / 0.35;
     const at = (seconds) =>
       x + Math.sign(step) * Math.min(Math.abs(target - x), Math.abs(step) * seconds);
     const laneAt = (time) => Math.round(at(time - before) / laneWidth) + 1;
-    if (game.index < count && elapsed >= drive.gateTime) {
+    if (game.index < runCount && elapsed >= drive.gateTime) {
       const selected = laneAt(drive.gateTime);
-      drive.answer(selected === game.round[game.index].lane, game.index + 1);
-      update({ results: [...game.results, selected], index: game.index + 1 });
+      const isRight = selected === game.round[game.index].lane;
+      const nextCombo = isRight ? game.combo + 1 : 0;
+      const nextMaxCombo = Math.max(game.maxCombo, nextCombo);
+      const isLastQuestion = game.index + 1 >= runCount;
+      // Avoid spawning a new obstacle after the final question
+      drive.answer(isRight, isLastQuestion ? defaultCount : game.index + 1);
+      audio.pass(isRight, nextCombo);
+      update({
+        results: [...game.results, selected],
+        index: game.index + 1,
+        combo: nextCombo,
+        maxCombo: nextMaxCombo,
+        fx: isRight ? 'right' : 'wrong',
+        fxTick: game.fxTick + 1,
+      });
     }
+    const prevImpact = drive.impact;
     drive.step(elapsed, dt, laneAt);
+    if (drive.impact && drive.impact !== prevImpact) {
+      audio.hit();
+      update({
+        impacts: game.impacts + 1,
+        fx: 'hit',
+        fxTick: game.fxTick + 1,
+      });
+    }
     x = at(dt);
-    if (elapsed >= duration) update({ phase: 'finished' });
+    if (elapsed >= runDuration) {
+      const correctCount = game.results.filter((l, i) => game.round[i]?.lane === l).length;
+      audio.finish(correctCount / runCount >= 0.8);
+      update({ phase: 'finished', finalSpeed: Math.round(drive.speed) });
+    }
   }
 
   function draw(now) {
     if (game.phase === 'error') return;
-    // The timer has a minimum touch height even on short landscape screens.
-    // Cache this layout read so animating signs need no per-frame measurement.
     if (!headerBottom) headerBottom = header.getBoundingClientRect().bottom;
 
     const dt = Math.max(0, (now - previousTime) / 1000);
     previousTime = now;
     if (game.phase === 'running') {
-      // Preserve each crossing when the browser misses several frames.
       let remaining = dt;
       while (remaining > 0 && game.phase === 'running') {
         const step = Math.min(remaining, 1);
@@ -202,10 +268,11 @@ function startEngine(
       }
     }
     const s = drive.s;
+    if (game.phase === 'running') audio.speed(drive.speed, drive.boost);
     dial.style.setProperty('--needle', -126 + (drive.speed * 252) / maxSpeed + 'deg');
     const rush = Math.max(0, (drive.speed - 85) / (maxSpeed - 85));
     streaks.style.opacity =
-      game.phase === 'running' ? Math.min(0.55, rush * 0.25 + drive.boost * 0.45) : 0;
+      game.phase === 'running' ? Math.min(0.62, rush * 0.28 + drive.boost * 0.48) : 0;
     if (!meter.hidden && canvas.dataset.fps) {
       const reading = canvas.dataset.fps + ' FPS';
       if (meter.textContent !== reading) meter.textContent = reading;
@@ -219,13 +286,10 @@ function startEngine(
     const projections = world.draw(s, x, steering, drive, game.phase === 'running' ? dt : 0);
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    const seconds = Math.ceil(duration - elapsed);
+    const seconds = Math.ceil(runDuration - elapsed);
     const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     if (timer.textContent !== clock) timer.textContent = clock;
-    progress.style.transform = 'scaleX(' + elapsed / duration + ')';
-    // Distant gantries can be hidden by hills or behind the next bend.
-    // Give every speed the same reading window, blending into the exact
-    // projected lane centers over the last seconds before the line.
+    progress.style.transform = 'scaleX(' + elapsed / runDuration + ')';
     const remaining = drive.gateTime - elapsed;
     const visible = projections && remaining > 0;
     boards.style.visibility = visible ? 'visible' : 'hidden';
@@ -268,17 +332,19 @@ function startEngine(
         if (!panel) continue;
         const xx = center + (i - 1) * spacing;
         const yy = level + (xx - center) * Math.tan(slope);
-        panel.style.transform = 'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)';
+        const lift = i === lane ? ' scale(1.06)' : '';
+        panel.style.transform =
+          'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)' + lift;
         panel.style.width = size + 'px';
-        const word = game.round[game.index].options[i];
+        const word = game.round[game.index]?.options?.[i] || '';
         const chinese = /[\u3400-\u9fff]/.test(word);
         const lines = chinese && word.length > 5 ? 2 : 1;
         panel.style.fontSize = chinese
           ? Math.min(
               size * (lines === 2 ? 0.155 : 0.23),
-              (size * 0.87) / Math.ceil(word.length / lines),
+              (size * 0.87) / Math.max(1, Math.ceil(word.length / lines)),
             ) + 'px'
-          : Math.min(size * 0.235, (size * 1.44) / word.length) + 'px';
+          : Math.min(size * 0.235, (size * 1.44) / Math.max(1, word.length)) + 'px';
       }
     }
     if (game.phase === 'running') frameId = requestAnimationFrame(draw);
@@ -334,7 +400,7 @@ function startEngine(
         Object.values(maps).forEach((map) => map.dispose());
         return;
       }
-      world = createWorld(canvas, maps, theme);
+      world = createWorld(canvas, maps, runTheme);
       update({ phase: 'ready' });
     })
     .catch((error) => {
@@ -349,6 +415,10 @@ function startEngine(
     },
     pause,
     toggleMotion,
+    audio,
+    preview() {
+      audio.start(musicOffset + (elapsed || 22), true);
+    },
     refresh,
     play() {
       play();
@@ -356,6 +426,7 @@ function startEngine(
     },
     stop() {
       stopped = true;
+      audio.dispose();
       epoch++;
       canvas.removeEventListener('webglcontextlost', lost);
       world?.dispose();
@@ -371,17 +442,50 @@ function startEngine(
   };
 }
 
-export default function Game({ onBack, generate = newRound, race }) {
+export default function Game({
+  onBack,
+  generate = newRound,
+  race,
+  questionCount = defaultCount,
+  onFinish,
+  onReset,
+}) {
   const { Brand, Credits, theme } = race;
   const { lang, toggleLang } = useI18n();
   const zh = lang === 'zh-TW';
-  const [state, publish] = useState({ phase: 'loading', index: 0, results: [], round: [] });
-  const { phase, motion, round, index, results } = state;
+  const runCount = Math.max(1, Number(questionCount) || defaultCount);
+  const runDuration = firstGate + (runCount - 1) * interval + 4;
+
+  const [state, publish] = useState({
+    phase: 'loading',
+    index: 0,
+    lane: 1,
+    combo: 0,
+    maxCombo: 0,
+    impacts: 0,
+    finalSpeed: startSpeed,
+    fx: '',
+    fxTick: 0,
+    runId: 1,
+    results: [],
+    round: [],
+  });
+  const { phase, motion, round, index, results, lane, combo, finalSpeed, fx, fxTick, runId } =
+    state;
   const engine = useRef(null),
     canvas = useRef(null),
     boards = useRef(null),
     timer = useRef(null),
     progress = useRef(null);
+  const onFinishRef = useRef(onFinish);
+  const onResetRef = useRef(onReset);
+  const reportedRunRef = useRef(0);
+
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+    onResetRef.current = onReset;
+  }, [onFinish, onReset]);
+
   useEffect(() => {
     engine.current = startEngine(
       canvas.current,
@@ -391,19 +495,48 @@ export default function Game({ onBack, generate = newRound, race }) {
       publish,
       generate,
       race,
+      runCount,
+      runDuration,
+      () => onResetRef.current?.(),
     );
     return () => engine.current.stop();
-  }, [generate, race]);
+  }, [generate, race, runCount, runDuration]);
+
   useEffect(() => {
     if (phase === 'ready') engine.current.refresh();
   }, [phase]);
+
   const current = round[index];
-  const score = results.filter((lane, i) => round[i].lane === lane).length;
+  const score = results.filter((l, i) => round[i]?.lane === l).length;
+  const totalPoints = score > 0 ? score * 100 + Math.round(finalSpeed || 0) : 0;
   const mismatch = state.tall !== state.preferred;
   const running = phase === 'running',
     finished = phase === 'finished';
+
+  useEffect(() => {
+    if (phase !== 'finished' || reportedRunRef.current === runId) return;
+    reportedRunRef.current = runId;
+    const reviewWords = round.map((q, i) => ({
+      en: q.vocabWord?.en || q.question,
+      zh: q.vocabWord?.zh || q.answer,
+      isCorrect: results[i] === q.lane,
+    }));
+    onFinishRef.current?.({
+      correctCount: score,
+      totalCount: runCount,
+      score: totalPoints,
+      finalSpeed: Math.round(finalSpeed || 0),
+      elapsed: Math.round(runDuration),
+      impacts: state.impacts || 0,
+      maxCombo: state.maxCombo || 0,
+      reviewWords,
+    });
+  }, [phase, runId, round, results, score, runCount, totalPoints, finalSpeed, runDuration, state.impacts, state.maxCombo]);
+
   const [showFps, setShowFps] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  const [activeFx, setActiveFx] = useState('');
+
   useEffect(() => {
     if (index === 0) {
       setFeedback(false);
@@ -413,6 +546,14 @@ export default function Game({ onBack, generate = newRound, race }) {
     const id = setTimeout(() => setFeedback(false), 1550);
     return () => clearTimeout(id);
   }, [index]);
+
+  useEffect(() => {
+    if (!fx) return;
+    setActiveFx(fx);
+    const id = setTimeout(() => setActiveFx(''), fx === 'right' ? 460 : 380);
+    return () => clearTimeout(id);
+  }, [fx, fxTick]);
+
   const previous = round[index - 1];
   const correct = previous && previous.lane === results[index - 1];
   const motionText = {
@@ -422,20 +563,36 @@ export default function Game({ onBack, generate = newRound, race }) {
     unavailable: zh ? '改用方向鍵' : 'Use arrows',
   }[motion];
 
+  const badgeText = zh ? current?.badgeZh : current?.badgeEn;
+
   return (
-    <main className={'game ' + phase + (theme.className ? ' ' + theme.className : '')}>
+    <main
+      className={
+        'game ' +
+        phase +
+        (theme.className ? ' ' + theme.className : '') +
+        (activeFx === 'hit' || activeFx === 'wrong' ? ' fxShake' : '')
+      }
+    >
       <canvas ref={canvas} />
       <div className="shade" />
       <div className="streaks" aria-hidden="true" />
+      <div className={'fxFlash' + (activeFx ? ' ' + activeFx : '')} aria-hidden="true" />
       <div ref={boards} className="boards" aria-live="polite">
         {current?.options.map((word, i) => (
-          <div key={i} className="sign">
+          <div key={i} className={'sign' + (i === lane ? ' targeted' : '')}>
             <span className={/[\u3400-\u9fff]/.test(word) ? 'gloss' : ''}>{word}</span>
             <ArrowDown strokeWidth={3.4} />
           </div>
         ))}
         <div className="rail" />
       </div>
+      {running && combo >= 2 && (
+        <div className="comboPill" key={combo}>
+          <Flame size={16} />
+          {combo}x {zh ? '連擊' : 'COMBO'}
+        </div>
+      )}
       <div className="dial">
         <button
           className="meterSwitch"
@@ -479,7 +636,7 @@ export default function Game({ onBack, generate = newRound, race }) {
             {zh ? '競技殿堂' : 'Arena'}
           </button>
         ) : Brand ? (
-          <Brand index={Math.min(index, count - 1)} zh={zh} />
+          <Brand index={Math.min(index, runCount - 1)} zh={zh} />
         ) : (
           <div className="brand">
             <i /> SUNSET <b>CITY</b>
@@ -488,15 +645,21 @@ export default function Game({ onBack, generate = newRound, race }) {
         <div className="stats">
           <Timer />
           <strong ref={timer}>
-            {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}
+            {Math.floor(runDuration / 60)}:{String(runDuration % 60).padStart(2, '0')}
           </strong>
           <em />
           <Flag />
           <strong>
             {score}
-            <small> / {count}</small>
+            <small> / {runCount}</small>
           </strong>
         </div>
+        <Mixer
+          engine={engine}
+          zh={zh}
+          running={running}
+          disabled={phase === 'loading' || phase === 'error'}
+        />
         {running ? (
           <button
             className="mini"
@@ -517,7 +680,8 @@ export default function Game({ onBack, generate = newRound, race }) {
       {current && !feedback && (
         <aside>
           <div className="label">
-            {zh ? '第 ' + (index + 1) + ' 題' : 'QUESTION ' + (index + 1)} <span>/ {count}</span>
+            {zh ? '第 ' + (index + 1) + ' 題' : 'Q' + (index + 1)} <span>/ {runCount}</span>
+            {badgeText && <span className="badgeTag">{badgeText}</span>}
           </div>
           <div className="sentence">
             {current.question.split(/_+/).map((part, i) => (
@@ -629,8 +793,19 @@ export default function Game({ onBack, generate = newRound, race }) {
             {zh ? '抵達終點' : 'FINISH'}
           </div>
           <h1>
-            {score} / {count}
+            {score} / {runCount}
           </h1>
+          <div className="resultScoreRow">
+            <span>
+              {zh ? '總分 ' : 'Score '}
+              {totalPoints}
+            </span>
+            <span>·</span>
+            <span>
+              {zh ? '終點速度 ' : 'Top '}
+              {finalSpeed} {theme.unit ?? 'km/h'}
+            </span>
+          </div>
           <div className="reviews">
             {round.map((q, i) => (
               <div className="review" key={i}>

@@ -11,6 +11,7 @@ import {
   Check,
   ChevronRight,
   Flag,
+  Flame,
   Pause,
   Play,
   RotateCcw,
@@ -29,8 +30,6 @@ function screenAngle() {
   return screen.orientation?.angle ?? window.orientation ?? 0;
 }
 
-// Project the vertical onto the screen's horizontal axis. This works with
-// either end of a tablet pointing left, including landscape-native devices.
 function roll({ beta, gamma }) {
   const radians = Math.PI / 180;
   const rotation = screenAngle() * radians;
@@ -48,6 +47,7 @@ function startEngine(
   publish,
   generate,
   { theme, textures, createWorld },
+  onReset,
 ) {
   let drive = newDrive(theme);
   const audio = cockpit();
@@ -63,6 +63,14 @@ function startEngine(
     round: generate(),
     results: [],
     index: 0,
+    lane: 1,
+    combo: 0,
+    maxCombo: 0,
+    impacts: 0,
+    finalSpeed: startSpeed,
+    fx: '',
+    fxTick: 0,
+    runId: 1,
     motion: 'off',
   };
   let launchS = 0;
@@ -98,8 +106,11 @@ function startEngine(
   function shift(step) {
     if (game.phase !== 'running' || game.stage === 'jump') return;
     const target = Math.min(2, Math.max(0, lane + step));
-    if (target !== lane) audio.shift(step);
-    lane = target;
+    if (target !== lane) {
+      lane = target;
+      audio.shift(step);
+      update({ lane });
+    }
   }
   function pause() {
     if (game.phase === 'running') update({ phase: 'paused' });
@@ -115,7 +126,20 @@ function startEngine(
       lane = 1;
       launchS = 0;
       nextStep = 0;
-      update({ round: generate(), index: 0, results: [], stage: 'city' });
+      onReset?.();
+      update({
+        round: generate(),
+        index: 0,
+        results: [],
+        stage: 'city',
+        lane: 1,
+        combo: 0,
+        maxCombo: 0,
+        impacts: 0,
+        finalSpeed: startSpeed,
+        fx: '',
+        runId: game.runId + 1,
+      });
     }
     calibrate(0);
     previousTime = performance.now();
@@ -147,7 +171,6 @@ function startEngine(
       filtered = 0;
       return;
     }
-    // A large rotation is an orientation gesture, not a request to cross two lanes.
     if (Math.abs(value - neutral) > 32) {
       candidate = direction = 0;
       filtered = 0;
@@ -198,50 +221,64 @@ function startEngine(
       drive = newDrive(spaceTheme, drive);
       calibrate(0);
       nextStep = 0;
-      update({ stage: 'space' });
+      update({ stage: 'space', lane: 1 });
     }
     const localStart = game.stage === 'space' ? solarStart : 0;
     const localTime = elapsed - localStart;
     if (game.stage !== 'jump' && game.index < count && localTime >= drive.gateTime) {
       const selected = laneAt(drive.gateTime + localStart);
-      const correct = selected === game.round[game.index].lane;
+      const isRight = selected === game.round[game.index].lane;
+      const nextCombo = isRight ? game.combo + 1 : 0;
+      const nextMaxCombo = Math.max(game.maxCombo, nextCombo);
       const jump = game.index === lapCount - 1;
       if (jump) drive.launchS = launchS = drive.gate;
-      drive.answer(correct, (game.index % lapCount) + 1);
-      audio.pass(correct);
+      drive.answer(isRight, (game.index % lapCount) + 1);
+      audio.pass(isRight, nextCombo);
       if (jump) lane = 1;
       update({
         results: [...game.results, selected],
         index: game.index + 1,
         stage: jump ? 'jump' : game.stage,
+        lane,
+        combo: nextCombo,
+        maxCombo: nextMaxCombo,
+        fx: isRight ? 'right' : 'wrong',
+        fxTick: game.fxTick + 1,
       });
     }
     const impact = drive.impact;
     drive.step(localTime, dt, (t) => laneAt(t + localStart));
     if (game.stage === 'jump') {
       const t = elapsed - launchTime;
-      // A gradually steepening runway leads to the unsupported ballistic arc.
       const entry = drive.s - launchS;
       drive.s =
         launchS + entry * (1 - Math.min(1, t / 2)) + (37 * t + 7.5 * t * t) * Math.min(1, t / 2);
       drive.boost = Math.min(0.96, t * 0.62);
       if (before < launchTime + 2 && elapsed >= launchTime + 2) audio.launch();
     }
-    if (drive.impact && drive.impact !== impact) audio.hit();
+    if (drive.impact && drive.impact !== impact) {
+      audio.hit();
+      update({
+        impacts: game.impacts + 1,
+        fx: 'hit',
+        fxTick: game.fxTick + 1,
+      });
+    }
     x = at(dt);
-    if (elapsed >= duration) update({ phase: 'finished' });
+    if (elapsed >= duration) {
+      const correctCount = game.results.filter((l, i) => game.round[i]?.lane === l).length;
+      audio.finish(correctCount / count >= 0.8);
+      update({ phase: 'finished', finalSpeed: Math.round(drive.speed) });
+    }
   }
 
   function draw(now) {
     if (game.phase === 'error') return;
-    // The timer has a minimum touch height even on short landscape screens.
-    // Cache this layout read so animating signs need no per-frame measurement.
     if (!headerBottom) headerBottom = header.getBoundingClientRect().bottom;
 
     const dt = Math.max(0, (now - previousTime) / 1000);
     previousTime = now;
     if (game.phase === 'running') {
-      // Preserve each crossing when the browser misses several frames.
       let remaining = dt;
       while (remaining > 0 && game.phase === 'running') {
         const step = Math.min(remaining, 1);
@@ -254,7 +291,7 @@ function startEngine(
     dial.style.setProperty('--needle', -126 + (drive.speed * 252) / maxSpeed + 'deg');
     const rush = Math.max(0, (drive.speed - 85) / (maxSpeed - 85));
     streaks.style.opacity =
-      game.phase === 'running' ? Math.min(0.55, rush * 0.25 + drive.boost * 0.45) : 0;
+      game.phase === 'running' ? Math.min(0.62, rush * 0.28 + drive.boost * 0.48) : 0;
     if (!meter.hidden && canvas.dataset.fps) {
       const reading = canvas.dataset.fps + ' FPS';
       if (meter.textContent !== reading) meter.textContent = reading;
@@ -279,9 +316,6 @@ function startEngine(
     const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     if (timer.textContent !== clock) timer.textContent = clock;
     progress.style.transform = 'scaleX(' + elapsed / duration + ')';
-    // Distant gantries can be hidden by hills or behind the next bend.
-    // Give every speed the same reading window, blending into the exact
-    // projected lane centers over the last seconds before the line.
     const remaining = drive.gateTime - drive.time;
     const visible = game.stage !== 'jump' && projections && remaining > 0;
     boards.style.visibility = visible ? 'visible' : 'hidden';
@@ -324,17 +358,19 @@ function startEngine(
         if (!panel) continue;
         const xx = center + (i - 1) * spacing;
         const yy = level + (xx - center) * Math.tan(slope);
-        panel.style.transform = 'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)';
+        const lift = i === lane ? ' scale(1.06)' : '';
+        panel.style.transform =
+          'translate3d(' + xx + 'px,' + yy + 'px,0) translate(-50%,-50%)' + lift;
         panel.style.width = size + 'px';
-        const word = game.round[game.index].options[i];
+        const word = game.round[game.index]?.options?.[i] || '';
         const chinese = /[\u3400-\u9fff]/.test(word);
         const lines = chinese && word.length > 5 ? 2 : 1;
         panel.style.fontSize = chinese
           ? Math.min(
               size * (lines === 2 ? 0.155 : 0.23),
-              (size * 0.87) / Math.ceil(word.length / lines),
+              (size * 0.87) / Math.max(1, Math.ceil(word.length / lines)),
             ) + 'px'
-          : Math.min(size * 0.235, (size * 1.44) / word.length) + 'px';
+          : Math.min(size * 0.235, (size * 1.44) / Math.max(1, word.length)) + 'px';
       }
     }
     if (game.phase === 'running') frameId = requestAnimationFrame(draw);
@@ -432,18 +468,43 @@ function startEngine(
   };
 }
 
-const generate = () => newRound(count);
-export default function Game({ onBack, race }) {
+const defaultGenerate = () => newRound(count);
+
+export default function Game({ onBack, race, generate = defaultGenerate, onFinish, onReset }) {
   const { Brand, Credits, theme } = race;
   const { lang, toggleLang } = useI18n();
   const zh = lang === 'zh-TW';
-  const [state, publish] = useState({ phase: 'loading', index: 0, results: [], round: [] });
-  const { phase, motion, round, index, results } = state;
+  const [state, publish] = useState({
+    phase: 'loading',
+    stage: 'city',
+    index: 0,
+    lane: 1,
+    combo: 0,
+    maxCombo: 0,
+    impacts: 0,
+    finalSpeed: startSpeed,
+    fx: '',
+    fxTick: 0,
+    runId: 1,
+    results: [],
+    round: [],
+  });
+  const { phase, motion, round, index, results, lane, combo, finalSpeed, fx, fxTick, runId } =
+    state;
   const engine = useRef(null),
     canvas = useRef(null),
     boards = useRef(null),
     timer = useRef(null),
     progress = useRef(null);
+  const onFinishRef = useRef(onFinish);
+  const onResetRef = useRef(onReset);
+  const reportedRunRef = useRef(0);
+
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+    onResetRef.current = onReset;
+  }, [onFinish, onReset]);
+
   useEffect(() => {
     engine.current = startEngine(
       canvas.current,
@@ -453,19 +514,46 @@ export default function Game({ onBack, race }) {
       publish,
       generate,
       race,
+      () => onResetRef.current?.(),
     );
     return () => engine.current.stop();
-  }, [race]);
+  }, [race, generate]);
+
   useEffect(() => {
     if (phase === 'ready') engine.current.refresh();
   }, [phase]);
+
   const current = state.stage === 'jump' ? null : round[index];
-  const score = results.filter((lane, i) => round[i].lane === lane).length;
+  const score = results.filter((l, i) => round[i]?.lane === l).length;
+  const totalPoints = score > 0 ? score * 100 + Math.round(finalSpeed || 0) : 0;
   const mismatch = state.tall !== state.preferred;
   const running = phase === 'running',
     finished = phase === 'finished';
+
+  useEffect(() => {
+    if (phase !== 'finished' || reportedRunRef.current === runId) return;
+    reportedRunRef.current = runId;
+    const reviewWords = round.map((q, i) => ({
+      en: q.vocabWord?.en || q.question,
+      zh: q.vocabWord?.zh || q.answer,
+      isCorrect: results[i] === q.lane,
+    }));
+    onFinishRef.current?.({
+      correctCount: score,
+      totalCount: count,
+      score: totalPoints,
+      finalSpeed: Math.round(finalSpeed || 0),
+      elapsed: Math.round(duration),
+      impacts: state.impacts || 0,
+      maxCombo: state.maxCombo || 0,
+      reviewWords,
+    });
+  }, [phase, runId, round, results, score, totalPoints, finalSpeed, state.impacts, state.maxCombo]);
+
   const [showFps, setShowFps] = useState(false);
   const [feedback, setFeedback] = useState(false);
+  const [activeFx, setActiveFx] = useState('');
+
   useEffect(() => {
     if (index === 0) {
       setFeedback(false);
@@ -475,6 +563,14 @@ export default function Game({ onBack, race }) {
     const id = setTimeout(() => setFeedback(false), 1550);
     return () => clearTimeout(id);
   }, [index]);
+
+  useEffect(() => {
+    if (!fx) return;
+    setActiveFx(fx);
+    const id = setTimeout(() => setActiveFx(''), fx === 'right' ? 460 : 380);
+    return () => clearTimeout(id);
+  }, [fx, fxTick]);
+
   const previous = round[index - 1];
   const correct = previous && previous.lane === results[index - 1];
   const motionText = {
@@ -484,24 +580,38 @@ export default function Game({ onBack, race }) {
     unavailable: zh ? '改用方向鍵' : 'Use arrows',
   }[motion];
 
+  const badgeText = zh ? current?.badgeZh : current?.badgeEn;
+
   return (
     <main
       data-stage={state.stage || 'city'}
-      className={'game ' + phase + (theme.className ? ' ' + theme.className : '')}
+      className={
+        'game ' +
+        phase +
+        (theme.className ? ' ' + theme.className : '') +
+        (activeFx === 'hit' || activeFx === 'wrong' ? ' fxShake' : '')
+      }
     >
       <canvas ref={canvas} />
       <div className="shade" />
       <div className="sunGlare" aria-hidden="true" />
       <div className="streaks" aria-hidden="true" />
+      <div className={'fxFlash' + (activeFx ? ' ' + activeFx : '')} aria-hidden="true" />
       <div ref={boards} className="boards" aria-live="polite">
         {current?.options.map((word, i) => (
-          <div key={i} className="sign">
+          <div key={i} className={'sign' + (i === lane ? ' targeted' : '')}>
             <span className={/[\u3400-\u9fff]/.test(word) ? 'gloss' : ''}>{word}</span>
             <ArrowDown strokeWidth={3.4} />
           </div>
         ))}
         <div className="rail" />
       </div>
+      {running && combo >= 2 && (
+        <div className="comboPill" key={combo}>
+          <Flame size={16} />
+          {combo}x {zh ? '連擊' : 'COMBO'}
+        </div>
+      )}
       <div className="dial">
         <button
           className="meterSwitch"
@@ -589,7 +699,8 @@ export default function Game({ onBack, race }) {
       {current && !feedback && (
         <aside>
           <div className="label">
-            {zh ? '第 ' + (index + 1) + ' 題' : 'QUESTION ' + (index + 1)} <span>/ {count}</span>
+            {zh ? '第 ' + (index + 1) + ' 題' : 'Q' + (index + 1)} <span>/ {count}</span>
+            {badgeText && <span className="badgeTag">{badgeText}</span>}
           </div>
           <div className="sentence">
             {current.question.split(/_+/).map((part, i) => (
@@ -703,6 +814,17 @@ export default function Game({ onBack, race }) {
           <h1>
             {score} / {count}
           </h1>
+          <div className="resultScoreRow">
+            <span>
+              {zh ? '總分 ' : 'Score '}
+              {totalPoints}
+            </span>
+            <span>·</span>
+            <span>
+              {zh ? '終點速度 ' : 'Top '}
+              {finalSpeed} {theme.unit ?? 'c'}
+            </span>
+          </div>
           <div className="reviews">
             {round.map((q, i) => (
               <div className="review" key={i}>
@@ -724,7 +846,7 @@ export default function Game({ onBack, race }) {
               {zh ? '載入失敗，點此重試' : 'Load failed · Retry'}
             </button>
           ) : (
-            (theme.name ?? 'SUNSET CITY')
+            (theme.name ?? 'SUNSET TO SPACE')
           )}
         </div>
       )}

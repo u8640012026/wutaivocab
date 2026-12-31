@@ -165,14 +165,28 @@ export function cockpit() {
       burst(1760, 390, 0.23, 0.26, direction * 0.65);
       burst(290, 185, 0.026, 0.18, direction * 0.42, true);
     },
-    pass(ok) {
+    pass(ok, combo = 1) {
       if (ok) {
-        burst(350, 1050, 0.114, 0.34, 0, true);
-        burst(410, 3400, 0.33, 0.7);
+        // Ascending pentatonic combo chime (C5, D5, E5, G5, A5, C6) + turbo nitro burst
+        const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+        const idx = Math.min(scale.length - 1, Math.max(0, combo - 1));
+        const root = scale[idx];
+        burst(root * 0.75, root, 0.135, 0.28, 0, true);
+        burst(root, root * 1.25, 0.095, 0.34, 0.25, true, 0.07);
+        if (combo >= 3) {
+          burst(root * 1.5, root * 2.0, 0.075, 0.32, -0.35, true, 0.13);
+        }
+        burst(420, 3600, 0.34, 0.68);
       } else {
         burst(240, 79, 0.13, 0.39, 0, true);
         burst(800, 180, 0.16, 0.4);
       }
+    },
+    finish(highAccuracy = false) {
+      const notes = highAccuracy ? [523.25, 659.25, 783.99, 1046.5] : [440, 523.25, 659.25];
+      notes.forEach((f, i) => {
+        burst(f, f * 1.02, 0.13, 0.42, (i % 2 ? 0.3 : -0.3), true, i * 0.095);
+      });
     },
     hit() {
       burst(148, 47, 0.23, 0.36, 0, true);

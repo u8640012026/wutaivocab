@@ -248,6 +248,8 @@ export const StudentProfileModal = () => {
           'archery-ranking': '🎯',
           'soccer-1p': '⚽',
           'soccer-cup': '🏆',
+          'sunset-city': '🏎️',
+          'sunset-flight': '🚀',
           'word-arena': '⚔️',
           quiz: '🎯',
           listening: '🎧',

@@ -20,7 +20,7 @@ import {
   Sparkles, Keyboard, Swords, ChevronRight, ChevronLeft, ChevronDown, Compass, Flame,
   Coins, Award, Users, Crown, Zap, School, KeyRound, Eye, Headphones,
   PenTool, Mic, Volume2, VolumeX, Globe, Sun, Moon, User, CheckCircle2,
-  X, Maximize2, Star, ShieldCheck, Layers, Target, Shield, MapPin
+  X, Maximize2, Star, ShieldCheck, Layers, Target, Shield, MapPin, Car
 } from 'lucide-react';
 import { PopularActivitiesModal } from './PopularActivitiesModal';
 
@@ -176,6 +176,8 @@ export const GAME_KING_CATEGORIES = [
       { id: 'archery-ranking', name: '霧臺反曲弓射箭賽', icon: Target, unit: '分', modeKeys: ['archery-vocab', 'archery-abc', 'archery-ranking'] },
       { id: 'soccer-1p', name: '足球 1P 進攻挑戰', icon: Trophy, unit: '分', modeKeys: ['soccer-1p-vocab', 'soccer-1p-abc', 'soccer-1p'] },
       { id: 'soccer-cup', name: '足球世界盃', icon: Trophy, unit: '分', modeKeys: ['soccer-cup-vocab', 'soccer-cup-abc', 'soccer-cup'] },
+      { id: 'sunset-city', name: '3D 賽車 (10題)', icon: Car, unit: '分', modeKeys: ['sunset-city', 'sunset-city-abc'] },
+      { id: 'sunset-flight', name: '追日飛行 (20題)', icon: Rocket, unit: '分', modeKeys: ['sunset-flight', 'sunset-flight-abc'] },
       { id: 'word-arena', name: '單字快打擂台', icon: Swords, unit: '秒', modeKeys: ['word-arena', 'word-arena-abc'] }
     ]
   },
@@ -657,7 +659,7 @@ export const LeaderboardView = ({ onBack, onOpenTeacherHub, onNavigateActivity }
     // 4. 遊戲之王綜合榜：單字館與詞句遊戲綜合加總加權
     const arcadeTrackIds = [
       'escape', 'spotter', 'maze', 'memory', 'srpg', 'wutai-quest',
-      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer-1p', 'soccer-cup', 'word-arena',
+      'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer-1p', 'soccer-cup', 'sunset-city', 'sunset-flight', 'word-arena',
       'sentence', 'listening', 'spelling', 'handwriting', 'quiz',
       'battle'
     ];

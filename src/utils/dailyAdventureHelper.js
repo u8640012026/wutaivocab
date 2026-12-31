@@ -188,6 +188,18 @@ export const DAILY_ADVENTURE_POOL = [
     shortEn: '1P attack & World Cup'
   },
   {
+    id: 'adv_game_sunset_city',
+    category: 'game',
+    targetView: 'sunset-city',
+    icon: '🏎️',
+    colorTheme: 'amber',
+    weight: 10,
+    titleZh: '3D 極速賽車',
+    titleEn: '3D Word Racing',
+    shortZh: '3 題極速公路衝刺',
+    shortEn: '3-Q 3D highway sprint'
+  },
+  {
     id: 'adv_game_escape',
     category: 'game',
     targetView: 'escape',
@@ -385,6 +397,7 @@ const DAILY_TASK_MODE_PREFIXES = {
   'castle-war': ['castle-war', 'castle-vocab', 'castle-abc', 'castle'],
   'archery-ranking': ['archery-ranking', 'archery-vocab', 'archery-abc', 'archery'],
   soccer: ['soccer', 'soccer-1p', 'soccer-cup'],
+  'sunset-city': ['sunset-city', 'sunset-flight', 'sunset'],
   'wutai-quest': ['wutai-quest'],
   hoops: ['hoops'],
   'word-arena': ['word-arena'],
