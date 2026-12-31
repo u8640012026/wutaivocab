@@ -19,7 +19,7 @@ export const MAX_HEIGHT = 1;
 
 export const LOCAL_STORAGE_KEY = 'wutai_haven_lab_world_v1';
 
-export const WATERCOLOR_SPRITE_KEYS = [
+export const CLAY_MODEL_KEYS = [
   'taro',
   'quinoa',
   'millet',
@@ -29,10 +29,38 @@ export const WATERCOLOR_SPRITE_KEYS = [
   'hearth',
   'lantern',
   'totem',
+  'swing',
+  'granary',
+  'slate_table',
+  'totem_stele',
+  'aiyu_trellis',
+  'coffee_bush',
+  'millet_rack',
+  'fern_rock',
+  'bridge',
+  'bamboo_spout',
 ];
 
+export const WATERCOLOR_SPRITE_KEYS = CLAY_MODEL_KEYS;
+
 export const CROP_TYPES = new Set(['taro', 'quinoa', 'millet']);
-export const PROP_TYPES = new Set(['lily', 'cherry_tree', 'mountain_tree', 'hearth', 'lantern', 'totem']);
+export const PROP_TYPES = new Set([
+  'lily',
+  'cherry_tree',
+  'mountain_tree',
+  'hearth',
+  'lantern',
+  'totem',
+  'swing',
+  'granary',
+  'slate_table',
+  'totem_stele',
+  'aiyu_trellis',
+  'coffee_bush',
+  'millet_rack',
+  'fern_rock',
+  'bamboo_spout',
+]);
 
 export function createEmptyTile(h = 0) {
   return {
@@ -41,9 +69,11 @@ export function createEmptyTile(h = 0) {
     wall: null, // null | 'wall' | 'door' | 'window'
     fence: false,
     crop: null, // null | 'taro' | 'quinoa' | 'millet'
-    prop: null, // null | 'lily' | 'cherry_tree' | 'mountain_tree' | 'hearth' | 'lantern' | 'totem'
+    prop: null, // null | any key in PROP_TYPES
     roofId: null, // string | null
     roofRidge: 'x', // 'x' | 'y'
+    bridge: false, // wooden arch bridge spanning -1 stream tile
+    path: false, // organic clay stepping-stone footpath on meadow
   };
 }
 
@@ -71,7 +101,9 @@ export function isTileOccupied(tile) {
     tile.fence ||
     tile.crop ||
     tile.prop ||
-    tile.roofId
+    tile.roofId ||
+    tile.bridge ||
+    tile.path
   );
 }
 
@@ -187,22 +219,108 @@ export function createDemoVillage(size = GRID_SIZE) {
     nextGrid[cy][cx].crop = crop;
   }
 
-  // Scenic props around courtyard & stream (all cleanly on flat ground!)
+  // Scenic props & authentic Wutai Rukai cultural details (all cleanly on flat ground!)
   nextGrid[5][1].prop = 'lantern';
   nextGrid[5][5].prop = 'totem';
-  nextGrid[6][7].prop = 'hearth';
+  nextGrid[4][6].prop = 'hearth';
+  nextGrid[1][7].prop = 'granary';
   nextGrid[2][7].prop = 'cherry_tree';
-  nextGrid[5][7].prop = 'lily';
   nextGrid[6][1].prop = 'cherry_tree';
-  nextGrid[0][7].prop = 'mountain_tree';
+  nextGrid[8][1].prop = 'millet_rack';
+  nextGrid[0][6].prop = 'mountain_tree';
   nextGrid[12][1].prop = 'mountain_tree';
-  nextGrid[12][8].prop = 'lily';
+  nextGrid[12][4].prop = 'aiyu_trellis';
+  nextGrid[12][6].prop = 'coffee_bush';
+  nextGrid[12][8].prop = 'fern_rock';
+  nextGrid[7][8].prop = 'bamboo_spout';
+
+  // Wooden arch bridge spanning straight across the curved mountain stream at (8,5)
+  // + organic stepping-stone footpath linking front courtyard -> bridge -> east Rukai swing!
+  nextGrid[5][8].bridge = true;
+  nextGrid[5][6].path = true;
+  nextGrid[5][7].path = true;
+  nextGrid[5][9].path = true;
+  nextGrid[5][10].path = true;
+  nextGrid[6][5].path = true;
+  nextGrid[6][6].path = true;
+
+  // East bank Rukai courtyard: traditional wedding swing, slate table, stele & sakura trees!
+  nextGrid[5][11].prop = 'swing';
+  nextGrid[8][12].prop = 'slate_table';
   nextGrid[3][11].prop = 'cherry_tree';
-  nextGrid[6][11].prop = 'mountain_tree';
-  nextGrid[9][12].prop = 'mountain_tree';
+  nextGrid[4][12].prop = 'totem_stele';
+  nextGrid[10][12].prop = 'mountain_tree';
   nextGrid[12][12].prop = 'lily';
+  nextGrid[2][11].prop = 'fern_rock';
+  nextGrid[9][8].prop = 'lily';
 
   return nextGrid;
+}
+
+/**
+ * Determine whether the strolling house cat can walk onto tile (x, y)
+ * WITHOUT EVER clipping through solid walls, windows, fences, unbridged water, or solid props!
+ * Doors (wall === 'door') and wooden bridges (bridge === true) ARE walkable!
+ */
+export function isCatWalkableTile(grid, x, y) {
+  const size = grid.length;
+  if (!inBounds(x, y, size)) return false;
+  const c = grid[y][x];
+  if (isWaterTile(c)) return Boolean(c.bridge);
+  if (c.wall === 'wall' || c.wall === 'window') return false;
+  if (c.fence) return false;
+  if (c.crop) return false;
+  if (c.prop && c.prop !== 'lily') return false;
+  return true;
+}
+
+/**
+ * Shortest orthogonal BFS path between start {x, y} and goal {x, y} across walkable tiles.
+ * Returns array of {x, y} tiles including start & goal, or null if unreachable (never clips walls!).
+ */
+export function findWalkablePath(grid, start, goal) {
+  const size = grid.length;
+  if (!start || !goal) return null;
+  if (!isCatWalkableTile(grid, start.x, start.y) || !isCatWalkableTile(grid, goal.x, goal.y)) {
+    return null;
+  }
+  if (start.x === goal.x && start.y === goal.y) return [{ x: start.x, y: start.y }];
+
+  const visited = Array.from({ length: size }, () => new Uint8Array(size));
+  const parent = new Map();
+  const keyOf = (x, y) => `${x},${y}`;
+  const queue = [start];
+  visited[start.y][start.x] = 1;
+  const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    for (const [dx, dy] of dirs) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      if (!inBounds(nx, ny, size) || visited[ny][nx]) continue;
+      if (!isCatWalkableTile(grid, nx, ny)) continue;
+      // Prevent jumping across steep elevation gaps (>1)
+      if (Math.abs(grid[ny][nx].h - grid[cur.y][cur.x].h) > 1 && !grid[ny][nx].bridge && !grid[cur.y][cur.x].bridge) {
+        continue;
+      }
+      visited[ny][nx] = 1;
+      parent.set(keyOf(nx, ny), cur);
+      if (nx === goal.x && ny === goal.y) {
+        const path = [{ x: nx, y: ny }];
+        let step = cur;
+        while (step) {
+          path.push({ x: step.x, y: step.y });
+          step = parent.get(keyOf(step.x, step.y));
+        }
+        path.reverse();
+        return path;
+      }
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return null;
 }
 
 /**
@@ -666,6 +784,14 @@ export function applyToolAt(grid, x, y, toolId, farmlandSet) {
       cell.prop = null;
       return { ok: true, action: 'removed_prop', grid: next };
     }
+    if (cell.bridge) {
+      cell.bridge = false;
+      return { ok: true, action: 'removed_bridge', grid: next };
+    }
+    if (cell.path) {
+      cell.path = false;
+      return { ok: true, action: 'removed_path', grid: next };
+    }
     if (cell.floor) {
       cell.floor = false;
       return { ok: true, action: 'removed_floor', grid: next };
@@ -678,18 +804,45 @@ export function applyToolAt(grid, x, y, toolId, farmlandSet) {
     return applyRoofAt(grid, x, y);
   }
 
+  // ── 3b. Wooden Arch Bridge (ONLY placeable on -1 water tiles!) ──
+  if (toolId === 'bridge') {
+    if (!isWaterTile(current)) {
+      return { ok: false, reason: 'BRIDGE_NEEDS_WATER', grid };
+    }
+    if (current.bridge) {
+      return { ok: false, reason: 'UNCHANGED', grid };
+    }
+    const next = cloneGrid(grid);
+    next[y][x].bridge = true;
+    return { ok: true, action: 'placed_bridge', grid: next };
+  }
+
   // Water check for land-only placements
   if (isWaterTile(current)) {
     return { ok: false, reason: 'ON_WATER', grid };
   }
 
-  // ── 4. Building Tools (Floor, Wall, Door, Window) ──
+  // ── 4. Building & Path Tools (Floor, Stepping Stones, Wall, Door, Window) ──
+  if (toolId === 'stepping_stone') {
+    if (current.wall || current.fence || current.crop || current.prop) {
+      return { ok: false, reason: 'BLOCKED_BY_STRUCTURE', grid };
+    }
+    if (current.path) {
+      return { ok: false, reason: 'UNCHANGED', grid };
+    }
+    const next = cloneGrid(grid);
+    next[y][x].path = true;
+    next[y][x].floor = false;
+    return { ok: true, action: 'placed_path', grid: next };
+  }
+
   if (toolId === 'floor') {
-    if (current.floor && !current.crop && !current.fence) {
+    if (current.floor && !current.crop && !current.fence && !current.path) {
       return { ok: false, reason: 'UNCHANGED', grid };
     }
     const next = cloneGrid(grid);
     next[y][x].floor = true;
+    next[y][x].path = false;
     next[y][x].crop = null;
     next[y][x].fence = false;
     return { ok: true, action: 'placed_floor', grid: next };
@@ -769,7 +922,7 @@ export function serializeWorld(grid) {
     for (let x = 0; x < size; x++) {
       const c = grid[y][x];
       heights.push(c.h);
-      if (c.floor || c.wall || c.fence || c.crop || c.prop || c.roofId) {
+      if (c.floor || c.wall || c.fence || c.crop || c.prop || c.roofId || c.bridge || c.path) {
         let rid = null;
         if (c.roofId) {
           if (!roofMap.has(c.roofId)) {
@@ -778,7 +931,7 @@ export function serializeWorld(grid) {
           }
           rid = roofMap.get(c.roofId);
         }
-        items.push([
+        const row = [
           x,
           y,
           c.floor ? 1 : 0,
@@ -788,7 +941,11 @@ export function serializeWorld(grid) {
           c.prop || '',
           rid || '',
           c.roofRidge === 'y' ? 1 : 0,
-        ]);
+        ];
+        if (c.bridge || c.path) {
+          row.push(c.bridge ? 1 : 0, c.path ? 1 : 0);
+        }
+        items.push(row);
       }
     }
   }
@@ -811,7 +968,7 @@ export function deserializeWorld(payload) {
   if (Array.isArray(payload.i)) {
     for (const entry of payload.i) {
       if (!Array.isArray(entry) || entry.length < 7) continue;
-      const [x, y, fl, wl, fn, cr, pr, rid, ridge] = entry;
+      const [x, y, fl, wl, fn, cr, pr, rid, ridge, br, pa] = entry;
       if (!inBounds(x, y, size)) continue;
       const cell = grid[y][x];
       cell.floor = Boolean(fl);
@@ -821,6 +978,8 @@ export function deserializeWorld(payload) {
       cell.prop = PROP_TYPES.has(pr) ? pr : null;
       cell.roofId = rid ? String(rid) : null;
       cell.roofRidge = ridge === 1 ? 'y' : 'x';
+      cell.bridge = Boolean(br);
+      cell.path = Boolean(pa);
     }
   }
   return grid;

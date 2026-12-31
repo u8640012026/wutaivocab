@@ -36,6 +36,12 @@ import {
   Lamp,
   Landmark,
   Binoculars,
+  Footprints,
+  Coffee,
+  Droplets,
+  Armchair,
+  Tent,
+  Waves,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -70,40 +76,51 @@ const TOOL_TABS = [
   {
     id: 'build',
     icon: Hammer,
-    zh: '建築積木',
-    en: 'Build',
+    zh: '建築與動線',
+    en: 'Build & Path',
     tools: [
       { id: 'floor', zh: '石地板', en: 'Slate Floor', dot: '#73808D', icon: Grid3x3, descZh: '手鋪圓角魯凱石板地基（臨坡自動長小石階）', descEn: 'Lay clay slate flagstones (auto steps at slopes)' },
       { id: 'wall', zh: '石板牆', en: 'Slate Wall', dot: '#596673', icon: Layers, descZh: '相鄰自動連牆補轉角＋自動補原木直橫樑', descEn: 'Auto-connects walls, corners & timber beams' },
-      { id: 'door', zh: '門口', en: 'Door', dot: '#B9885A', icon: DoorOpen, descZh: '點在牆上開原木大門（自動補門柱橫樑）', descEn: 'Place wooden doorway on walls' },
+      { id: 'door', zh: '門口', en: 'Door', dot: '#B9885A', icon: DoorOpen, descZh: '點在牆上開原木大門（小貓也會從門進出！）', descEn: 'Place wooden doorway on walls (cats walk through!)' },
       { id: 'window', zh: '窗戶', en: 'Window', dot: '#FFCA57', icon: LayoutGrid, descZh: '點在牆上開木百葉窗（傍晚自動發暖黃光）', descEn: 'Place warm glowing window on walls' },
       { id: 'roof', zh: '一鍵屋頂', en: 'Whole Roof', dot: '#6B7987', icon: Home, descZh: '點封閉房間一鍵蓋整座石瓦屋頂（再點移除）', descEn: 'Tap enclosed room to roof whole house' },
+      { id: 'bridge', zh: '跨溪木橋', en: 'Wood Bridge', dot: '#A8784C', icon: Waves, descZh: '點在滴膠溪水上自動架起原木小拱橋', descEn: 'Place arched wooden bridge over stream water' },
+      { id: 'stepping_stone', zh: '踏石小徑', en: 'Stone Path', dot: '#8694A2', icon: Footprints, descZh: '在草地上鋪出自然不規則圓石踏步小路', descEn: 'Lay organic stepping-stone garden footpath' },
     ],
   },
   {
     id: 'farm',
     icon: Sprout,
-    zh: '農田作物',
-    en: 'Farm',
+    zh: '霧臺農林',
+    en: 'Farm & Flora',
     tools: [
       { id: 'fence', zh: '矮木柵欄', en: 'Wood Fence', dot: '#A8784C', icon: Fence, descZh: '圍成封閉區即自動翻耕變成肥沃農地！', descEn: 'Enclose an area to auto-form farmland!' },
       { id: 'taro', zh: '水芋', en: 'Water Taro', dot: '#3F8748', icon: Leaf, descZh: '種在農地上的立體心形黏土水芋葉', descEn: 'Plant sculpted clay water taro on farmland' },
       { id: 'quinoa', zh: '紅藜', en: 'Red Quinoa', dot: '#D9493B', icon: Sparkles, descZh: '種在農地上的紅橘金三色魯凱紅藜果穗', descEn: 'Plant vibrant Formosan red quinoa' },
       { id: 'millet', zh: '小米', en: 'Millet', dot: '#EAB942', icon: Wheat, descZh: '種在農地上的金黃垂穗小米', descEn: 'Plant golden foxtail millet' },
+      { id: 'aiyu_trellis', zh: '愛玉棚架', en: 'Aiyu Trellis', dot: '#68AB54', icon: Trees, descZh: '垂吊翠綠愛玉果的霧臺神山木棚架', descEn: 'Shenshan Aiyu jelly fig pergola' },
+      { id: 'coffee_bush', zh: '高山咖啡', en: 'Coffee Bush', dot: '#C94438', icon: Coffee, descZh: '結滿紅通通咖啡果的霧臺高山咖啡叢', descEn: 'Wutai highland coffee bush with red cherries' },
+      { id: 'millet_rack', zh: '曬小米架', en: 'Millet Rack', dot: '#E0A838', icon: Wheat, descZh: '掛滿金黃曬乾小米束的傳統竹架', descEn: 'Traditional bamboo millet drying rack' },
+      { id: 'cherry_tree', zh: '櫻花樹', en: 'Sakura Tree', dot: '#F4B0C0', icon: Flower2, descZh: '曲幹粉嫩的軟陶霧臺櫻花樹', descEn: 'Fluffy pastel clay cherry blossom tree' },
+      { id: 'mountain_tree', zh: '山林樹', en: 'Forest Tree', dot: '#78A54C', icon: Trees, descZh: '層疊圓瓣的大武山常綠樹', descEn: 'Tiered mountain evergreen clay tree' },
+      { id: 'lily', zh: '野百合', en: 'Wild Lily', dot: '#F5F1E6', icon: Flower2, descZh: '六瓣金蕊的台灣原生野百合', descEn: 'Formosan wild lily cluster' },
+      { id: 'fern_rock', zh: '山蘇苔石', en: 'Fern Rock', dot: '#5B9A4C', icon: Leaf, descZh: '點綴溪岸與樹蔭的苔蘚石與山蘇蕨類', descEn: 'Mossy boulder with Bird-nest fern fronds' },
     ],
   },
   {
     id: 'nature',
-    icon: Trees,
-    zh: '霧臺景觀',
-    en: 'Scenic',
+    icon: Landmark,
+    zh: '魯凱庭院',
+    en: 'Rukai Yard',
     tools: [
-      { id: 'cherry_tree', zh: '櫻花樹', en: 'Sakura Tree', dot: '#F4B0C0', icon: Flower2, descZh: '曲幹粉嫩的軟陶霧臺櫻花樹', descEn: 'Fluffy pastel clay cherry blossom tree' },
-      { id: 'mountain_tree', zh: '山林樹', en: 'Forest Tree', dot: '#78A54C', icon: Trees, descZh: '層疊圓瓣的大武山常綠樹', descEn: 'Tiered mountain evergreen clay tree' },
-      { id: 'lily', zh: '野百合', en: 'Wild Lily', dot: '#F5F1E6', icon: Flower2, descZh: '六瓣金蕊的台灣原生野百合', descEn: 'Formosan wild lily cluster' },
+      { id: 'swing', zh: '傳統大鞦韆', en: 'Rukai Swing', dot: '#B58950', icon: Tent, descZh: '霧臺最具代表性的四柱綁藤高挑婚禮大鞦韆', descEn: 'Iconic tall Rukai bamboo ceremonial swing' },
+      { id: 'granary', zh: '小米穀倉', en: 'Granary', dot: '#9A693E', icon: Home, descZh: '附防鼠圓木板與石板頂的魯凱高腳穀倉', descEn: 'Stilt millet granary with rat-guard discs' },
+      { id: 'slate_table', zh: '石板桌椅', en: 'Slate Table', dot: '#6C7A88', icon: Armchair, descZh: '擺著迷你陶茶壺的圓角石板桌與三張石凳', descEn: 'Courtyard slate table with stone stools' },
+      { id: 'totem_stele', zh: '百步蛇石碑', en: 'Viper Stele', dot: '#5D6B78', icon: Landmark, descZh: '立體菱形百步蛇紋與野百合冠的雕刻石板碑', descEn: 'Carved slate stele with viper diamond motifs' },
+      { id: 'bamboo_spout', zh: '山泉竹管', en: 'Water Spout', dot: '#689F48', icon: Droplets, descZh: '流淌清澈山泉水進小石盆的翠綠竹筒水渠', descEn: 'Bamboo mountain spring spout & stone basin' },
       { id: 'hearth', zh: '石板火塘', en: 'Slate Hearth', dot: '#FF8C2E', icon: Flame, descZh: '會冒煙泡與橘紅火光的石板火塘', descEn: 'Glowing Rukai slate fire pit with smoke' },
       { id: 'lantern', zh: '石板燈籠', en: 'Slate Lantern', dot: '#FFE082', icon: Lamp, descZh: '傍晚點亮周圍草地的溫馨石板燈籠', descEn: 'Warm glowing Rukai slate lantern' },
-      { id: 'totem', zh: '陶壺圖騰柱', en: 'Clay Pot', dot: '#C46745', icon: Landmark, descZh: '原木墩座上的魯凱陶壺擺飾', descEn: 'Rukai terracotta clay pot on wood stump' },
+      { id: 'totem', zh: '陶壺木墩', en: 'Clay Pot', dot: '#C46745', icon: Landmark, descZh: '原木墩座上的魯凱陶壺與小白百合擺飾', descEn: 'Rukai terracotta clay pot on wood stump' },
     ],
   },
 ];
@@ -126,8 +143,12 @@ function getReasonMessage(reason, isEn) {
         : '請先用「石板牆」圍出封閉房間，再點一下就能一鍵蓋上一整座屋頂！';
     case 'ON_WATER':
       return isEn
-        ? 'Cannot place directly on stream water. Use Raise (+1) to fill land first.'
-        : '溪水上不能直接建造，請先用「墊高 +1」填成平地喔！';
+        ? 'Cannot place directly on stream water. Use Bridge or Raise (+1) first.'
+        : '溪水上不能直接蓋建物，請改放「跨溪木橋」或先用「墊高 +1」填成平地喔！';
+    case 'BRIDGE_NEEDS_WATER':
+      return isEn
+        ? 'Wooden bridges must be placed over stream water tiles!'
+        : '「跨溪木橋」要放在藍綠色的滴膠溪水上喔！';
     case 'MAX_HEIGHT':
       return isEn ? 'Already at max hill elevation (+1).' : '這格已經是最高山坡 (+1) 囉！';
     case 'MIN_HEIGHT':

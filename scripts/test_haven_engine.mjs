@@ -6,6 +6,8 @@ import {
   computeFarmlandSet,
   applyToolAt,
   findBuildingFootprint,
+  isCatWalkableTile,
+  findWalkablePath,
   serializeWorld,
   deserializeWorld,
   encodeWorldToUrlParam,
@@ -139,5 +141,47 @@ assert.equal(starter[0].length, GRID_SIZE);
   const decoded = decodeWorldFromUrlParam(encoded);
   assert.ok(decoded);
   assert.equal(decoded[4][2].wall, 'door');
+  assert.equal(decoded[5][8].bridge, true);
+  assert.equal(decoded[5][6].path, true);
+  assert.equal(decoded[5][11].prop, 'swing');
+  assert.equal(decoded[1][7].prop, 'granary');
+  assert.equal(decoded[12][4].prop, 'aiyu_trellis');
+
+  // 6. Bridge only on water + stepping stones + Cat BFS pathfinding NEVER clips walls!
+  {
+    let g = createStarterWorld();
+    const failBridgeLand = applyToolAt(g, 4, 4, 'bridge', new Set());
+    assert.equal(failBridgeLand.ok, false);
+    assert.equal(failBridgeLand.reason, 'BRIDGE_NEEDS_WATER');
+
+    const okBridge = applyToolAt(g, 8, 5, 'bridge', new Set());
+    assert.equal(okBridge.ok, true);
+    assert.equal(okBridge.grid[5][8].bridge, true);
+    // Bridge locks terrain digging until erased
+    const blockedDig = applyToolAt(okBridge.grid, 8, 5, 'raise', new Set());
+    assert.equal(blockedDig.ok, false);
+    assert.equal(blockedDig.reason, 'TERRAIN_OCCUPIED');
+
+    // Cat BFS path from front courtyard (2, 5) into inside room (2, 3) MUST go through door (2, 4)
+    const pathIntoHouse = findWalkablePath(demo, { x: 2, y: 5 }, { x: 2, y: 3 });
+    assert.ok(pathIntoHouse && pathIntoHouse.length >= 3, 'Cat should route into house via door');
+    for (const step of pathIntoHouse) {
+      const tile = demo[step.y][step.x];
+      assert.notEqual(tile.wall, 'wall', 'Cat must NEVER walk through solid wall');
+      assert.notEqual(tile.wall, 'window', 'Cat must NEVER walk through window');
+      assert.equal(isCatWalkableTile(demo, step.x, step.y), true);
+    }
+    assert.ok(pathIntoHouse.some((p) => p.x === 2 && p.y === 4), 'Cat path must pass through doorway (2,4)');
+
+    // Cat BFS path from front patio (4, 5) to east meadow (10, 5) MUST cross wooden bridge (8, 5)
+    const pathAcrossBridge = findWalkablePath(demo, { x: 4, y: 5 }, { x: 10, y: 5 });
+    assert.ok(pathAcrossBridge, 'Cat should route across wooden bridge to east bank');
+    assert.ok(pathAcrossBridge.some((p) => p.x === 8 && p.y === 5), 'Cat path must cross bridge (8,5)');
+    for (const step of pathAcrossBridge) {
+      const tile = demo[step.y][step.x];
+      assert.ok(tile.h >= 0 || tile.bridge, 'Cat must NEVER walk on unbridged water');
+    }
+  }
+
   console.log(`All Wutai Haven engine tests passed! (Demo JSON size: ${jsonBytes} bytes)`);
 }

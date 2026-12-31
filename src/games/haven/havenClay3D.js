@@ -20,7 +20,9 @@ import {
   isWaterTile,
   getNeighborMask,
   collectRoofGroups,
-  WATERCOLOR_SPRITE_KEYS,
+  isCatWalkableTile,
+  findWalkablePath,
+  CLAY_MODEL_KEYS,
 } from './havenEngine';
 
 export const CELL_SIZE = 1.0;
@@ -431,12 +433,12 @@ export class WutaiClayDioramaController {
   }
 
   /**
-   * Load all 9 Blender 5.2 sculpted polymer-clay GLB models from /assets/haven3d/*.glb
+   * Load all 19 Blender 5.2 sculpted polymer-clay GLB models from /assets/haven3d/*.glb
    * and apply shared handmade clay bump & soft shadows cleanly.
    */
   loadBlenderClayModels() {
     const loader = new GLTFLoader();
-    let remaining = WATERCOLOR_SPRITE_KEYS.length;
+    let remaining = CLAY_MODEL_KEYS.length;
     const onSettled = () => {
       remaining -= 1;
       if (remaining === 0 && this.lastGrid && this.lastFarmlandSet) {
@@ -444,7 +446,7 @@ export class WutaiClayDioramaController {
       }
     };
 
-    for (const key of WATERCOLOR_SPRITE_KEYS) {
+    for (const key of CLAY_MODEL_KEYS) {
       loader.load(
         `/assets/haven3d/${key}.glb`,
         (gltf) => {
@@ -527,8 +529,10 @@ export class WutaiClayDioramaController {
       color = '#EF4444';
     } else if (toolId === 'taro' || toolId === 'quinoa' || toolId === 'millet') {
       color = farmlandSet && farmlandSet.has(`${x},${y}`) ? '#10B981' : '#EF4444';
+    } else if (toolId === 'bridge') {
+      color = isWaterTile(cell) ? '#10B981' : '#EF4444';
     } else if (toolId === 'raise' || toolId === 'lower' || toolId === 'level') {
-      const blocked = Boolean(cell.floor || cell.wall || cell.fence || cell.crop || cell.prop || cell.roofId);
+      const blocked = Boolean(cell.floor || cell.wall || cell.fence || cell.crop || cell.prop || cell.roofId || cell.bridge || cell.path);
       color = blocked ? '#EF4444' : '#38BDF8';
     } else if (isWaterTile(cell) && toolId !== 'roof') {
       color = '#EF4444';
@@ -1200,7 +1204,7 @@ export class WutaiClayDioramaController {
         }
 
         // Lush multi-blade dark-green clay grass tufts & tiny meadow wildflowers on empty grass tiles!
-        if (!isWaterTile(cell) && !cell.floor && !cell.wall && !cell.fence && !cell.crop && !cell.prop && !farmlandSet.has(`${x},${y}`)) {
+        if (!isWaterTile(cell) && !cell.floor && !cell.path && !cell.wall && !cell.fence && !cell.crop && !cell.prop && !farmlandSet.has(`${x},${y}`)) {
           const tuftClusters = hash(x, y, 220) > 0.30 ? (hash(x, y, 221) > 0.55 ? 2 : 1) : 0;
           for (let tc = 0; tc < tuftClusters; tc++) {
             const ox = jitter(x, y, 222 + tc * 5, 0.34);
@@ -1341,6 +1345,57 @@ export class WutaiClayDioramaController {
                 new THREE.Color(floorPalette[Math.floor(hash(x * 2 + fx, y * 2 + fy, 16) * floorPalette.length)])
               );
             }
+          }
+        }
+
+        // ── Organic Irregular Clay Stepping-Stone Footpath (圓石踏步小徑) ──
+        if (cell.path && !cell.floor) {
+          const stones = [
+            [-0.22, -0.18, 0.62],
+            [0.20, -0.06, 0.70],
+            [-0.08, 0.22, 0.64],
+          ];
+          stones.forEach(([sx, sz, sScale], idx) => {
+            const m = new THREE.Matrix4();
+            const q = new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(0, hash(x, y, 70 + idx) * Math.PI, 0)
+            );
+            const rx = sx + jitter(x, y, 75 + idx, 0.05);
+            const rz = sz + jitter(x, y, 80 + idx, 0.05);
+            m.compose(
+              new THREE.Vector3(wp.x + rx, baseY + 0.03, wp.z + rz),
+              q,
+              new THREE.Vector3(sScale, 0.85, sScale * (0.85 + hash(x, y, 85 + idx) * 0.25))
+            );
+            floorMatrices.push(m);
+            floorColors.push(
+              new THREE.Color(floorPalette[Math.floor(hash(x, y, 90 + idx) * floorPalette.length)])
+            );
+          });
+        }
+
+        // ── Arched Wooden Stream Bridge spanning -1 water tiles (auto-oriented across banks!) ──
+        if (cell.bridge && isWaterTile(cell)) {
+          const waterNS =
+            (y > 0 && isWaterTile(grid[y - 1][x])) ||
+            (y < size - 1 && isWaterTile(grid[y + 1][x]));
+          const waterEW =
+            (x > 0 && isWaterTile(grid[y][x - 1])) ||
+            (x < size - 1 && isWaterTile(grid[y][x + 1]));
+          const spanNS = waterEW && !waterNS;
+          const bTpl = this.glbTemplates.get('bridge');
+          if (bTpl) {
+            const br = bTpl.clone(true);
+            br.position.set(wp.x, -0.14, wp.z);
+            br.rotation.y = spanNS ? Math.PI * 0.5 : 0;
+            br.scale.setScalar(1.06);
+            this.worldGroup.add(br);
+          } else {
+            const fallback = new THREE.Mesh(createClayRoundedBox(1.18, 0.14, 0.72, 0.04, 1), this.mats.woodLight);
+            fallback.position.set(wp.x, 0.04, wp.z);
+            fallback.rotation.y = spanNS ? Math.PI * 0.5 : 0;
+            fallback.castShadow = true;
+            this.worldGroup.add(fallback);
           }
         }
 
@@ -1648,12 +1703,38 @@ export class WutaiClayDioramaController {
               hearth: 1.12,
               lantern: 1.06,
               totem: 1.08,
+              swing: 1.15,
+              granary: 1.18,
+              slate_table: 1.12,
+              totem_stele: 1.12,
+              aiyu_trellis: 1.16,
+              coffee_bush: 1.12,
+              millet_rack: 1.14,
+              fern_rock: 1.12,
+              bamboo_spout: 1.12,
             };
             const baseSc = scaleMap[cell.prop] || 1.0;
-            const jitterSc = (cell.prop === 'cherry_tree' || cell.prop === 'mountain_tree' || cell.prop === 'lily')
+            const organicJitterProps = new Set(['cherry_tree', 'mountain_tree', 'lily', 'coffee_bush', 'fern_rock']);
+            const jitterSc = organicJitterProps.has(cell.prop)
               ? (0.92 + hash(x, y, 451) * 0.16)
               : 1.0;
             g.scale.setScalar(baseSc * jitterSc);
+
+            // Slight natural orientation for outdoor Rukai structures (face stream / front cleanly)
+            if (cell.prop === 'bamboo_spout') {
+              // Auto-face stream if adjacent to water!
+              const wMask = getNeighborMask(grid, x, y, (nb) => isWaterTile(nb));
+              if (wMask & 2) g.rotation.y = 0;
+              else if (wMask & 4) g.rotation.y = -Math.PI * 0.5;
+              else if (wMask & 8) g.rotation.y = Math.PI;
+              else if (wMask & 1) g.rotation.y = Math.PI * 0.5;
+            } else if (cell.prop === 'swing' || cell.prop === 'millet_rack') {
+              this.animatedSway.push({
+                obj: g,
+                phase: hash(x, y, 458) * Math.PI * 2,
+                amp: cell.prop === 'swing' ? 0.022 : 0.016,
+              });
+            }
 
             // Attach warm 3D point lights + rising clay smoke puffs to Blender-sculpted hearth & lantern!
             if (cell.prop === 'hearth') {
@@ -1680,7 +1761,7 @@ export class WutaiClayDioramaController {
             }
           }
 
-          if (cell.prop === 'cherry_tree' || cell.prop === 'mountain_tree' || cell.prop === 'lily') {
+          if (cell.prop === 'cherry_tree' || cell.prop === 'mountain_tree' || cell.prop === 'lily' || cell.prop === 'coffee_bush' || cell.prop === 'fern_rock') {
             g.rotation.y = hash(x, y, 450) * Math.PI * 2;
             if (!tpl) {
               const sc = 0.92 + hash(x, y, 451) * 0.16;
@@ -1689,7 +1770,7 @@ export class WutaiClayDioramaController {
             this.animatedSway.push({
               obj: g,
               phase: hash(x, y, 452) * Math.PI * 2,
-              amp: cell.prop === 'lily' ? 0.038 : 0.018,
+              amp: cell.prop === 'lily' || cell.prop === 'fern_rock' ? 0.032 : 0.018,
             });
           }
           this.worldGroup.add(g);
@@ -2311,81 +2392,144 @@ export class WutaiClayDioramaController {
       }
     }
 
-    // ── D. Cozy House Cat near Buildings (rests/naps 75% of the time, occasionally strolls!) ──
+    // ── D. Cozy House Cat with REAL BFS Pathfinding (walks through doors & bridges, NEVER clips walls!) ──
     if (hasHouse && houseYardSpots.length >= 2) {
-      const spots = [];
-      const stride = Math.max(1, Math.floor(houseYardSpots.length / 4));
-      for (let i = 0; i < houseYardSpots.length && spots.length < 4; i += stride) {
-        spots.push(houseYardSpots[i]);
+      // Collect candidate cozy resting spots: patio, doorway-adjacent yard, indoor floor (if reachable via door!), & footpaths
+      const candidates = [];
+      for (const sp of houseYardSpots) {
+        if (isCatWalkableTile(grid, sp.x, sp.y) && grid[sp.y][sp.x].wall !== 'door') {
+          candidates.push({ x: sp.x, y: sp.y });
+        }
+      }
+      // Also include any stepping-stone path tiles nearby so the cat loves strolling the path & bridge!
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (grid[y][x].path && isCatWalkableTile(grid, x, y)) {
+            candidates.push({ x, y });
+          }
+        }
       }
 
-      const cat = new THREE.Group();
-      const furMain = this.clayMat('#E89A52', { roughness: 0.82 }); // cozy ginger tabby clay!
-      const furCream = this.clayMat('#FAF4E8', { roughness: 0.80 });
-      const earInner = this.clayMat('#F2B6B6', { roughness: 0.78 });
-      const eyeMat = new THREE.MeshStandardMaterial({ color: '#222222', roughness: 0.25 });
+      // Deduplicate and pick up to 5 mutually reachable spots via real BFS!
+      const unique = [];
+      const seen = new Set();
+      for (const pt of candidates) {
+        const k = `${pt.x},${pt.y}`;
+        if (!seen.has(k)) { seen.add(k); unique.push(pt); }
+      }
 
-      const bodyGroup = new THREE.Group();
-      // Plump cat loaf / body
-      const body = new THREE.Mesh(this.geos.sphereLow, furMain);
-      body.scale.set(0.145, 0.125, 0.21);
-      body.position.set(0, 0.15, 0);
-      body.castShadow = true;
+      const toWorldPoint = (gx, gy) => {
+        const cell = grid[gy][gx];
+        const wp = gridToWorldXZ(gx + 0.5, gy + 0.5, size);
+        let wy;
+        if (cell.bridge) {
+          wy = 0.24; // Walk smoothly over the arched wooden bridge deck!
+        } else if (cell.floor || cell.wall === 'door') {
+          wy = cell.h * ELEV_STEP + 0.08;
+        } else {
+          wy = sampleCornerHeight(corners, gx + 0.5, gy + 0.5, size, true) * ELEV_STEP + 0.03;
+        }
+        return { wx: wp.x, wy, wz: wp.z };
+      };
 
-      const belly = new THREE.Mesh(this.geos.sphereLow, furCream);
-      belly.scale.set(0.11, 0.08, 0.14);
-      belly.position.set(0, 0.11, 0.06);
+      const selected = [];
+      if (unique.length > 0) {
+        // Prefer starting on an outdoor patio/yard tile (not inside a wall)
+        const startIdx = unique.findIndex((p) => !grid[p.y][p.x].roofId);
+        const rootSpot = unique[startIdx >= 0 ? startIdx : 0];
+        selected.push(rootSpot);
 
-      // Cute round cat head + pointy triangle ears + tiny pink nose
-      const head = new THREE.Mesh(this.geos.sphereLow, furMain);
-      head.scale.set(0.13, 0.12, 0.125);
-      head.position.set(0, 0.26, 0.16);
-      head.castShadow = true;
+        const stride = Math.max(1, Math.floor(unique.length / 5));
+        for (let i = 0; i < unique.length && selected.length < 5; i += stride) {
+          const cand = unique[i];
+          if (cand.x === rootSpot.x && cand.y === rootSpot.y) continue;
+          const prev = selected[selected.length - 1];
+          const pForward = findWalkablePath(grid, prev, cand);
+          if (pForward && pForward.length >= 2) {
+            selected.push(cand);
+          }
+        }
+      }
 
-      const earGeo = new THREE.ConeGeometry(0.045, 0.095, 5);
-      const earL = new THREE.Mesh(earGeo, furMain); earL.position.set(-0.075, 0.37, 0.15); earL.rotation.z = 0.22;
-      const earR = new THREE.Mesh(earGeo, furMain); earR.position.set(0.075, 0.37, 0.15); earR.rotation.z = -0.22;
-      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), furCream);
-      muzzle.scale.set(1.2, 0.75, 0.75);
-      muzzle.position.set(0, 0.23, 0.265);
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), earInner);
-      nose.position.set(0, 0.245, 0.295);
+      // Build explicit closed loop of tile-by-tile BFS legs (GUARANTEED zero wall-clipping!)
+      const legs = [];
+      for (let i = 0; i < selected.length; i++) {
+        const from = selected[i];
+        const to = selected[(i + 1) % selected.length];
+        const bfsTiles = findWalkablePath(grid, from, to);
+        if (bfsTiles && bfsTiles.length >= 2) {
+          legs.push({
+            worldPath: bfsTiles.map((pt) => toWorldPoint(pt.x, pt.y)),
+          });
+        }
+      }
 
-      const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
-      const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.052, 0.275, 0.265);
-      const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.052, 0.275, 0.265);
+      if (legs.length >= 1) {
+        const cat = new THREE.Group();
+        const furMain = this.clayMat('#E89A52', { roughness: 0.82 });
+        const furCream = this.clayMat('#FAF4E8', { roughness: 0.80 });
+        const earInner = this.clayMat('#F2B6B6', { roughness: 0.78 });
+        const eyeMat = new THREE.MeshStandardMaterial({ color: '#222222', roughness: 0.25 });
 
-      // Curved swishing clay cat tail
-      const tailPivot = new THREE.Group();
-      tailPivot.position.set(0, 0.17, -0.18);
-      const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.17, 4, 7), furMain);
-      tailMesh.rotation.x = -0.85;
-      tailMesh.position.set(0, 0.06, -0.08);
-      tailMesh.castShadow = true;
-      tailPivot.add(tailMesh);
+        const bodyGroup = new THREE.Group();
+        const body = new THREE.Mesh(this.geos.sphereLow, furMain);
+        body.scale.set(0.145, 0.125, 0.21);
+        body.position.set(0, 0.15, 0);
+        body.castShadow = true;
 
-      // Cute tiny white paws
-      const pawGeo = new THREE.SphereGeometry(0.042, 7, 6);
-      const pawFL = new THREE.Mesh(pawGeo, furCream); pawFL.position.set(-0.075, 0.045, 0.11);
-      const pawFR = new THREE.Mesh(pawGeo, furCream); pawFR.position.set(0.075, 0.045, 0.11);
-      const pawBL = new THREE.Mesh(pawGeo, furCream); pawBL.position.set(-0.08, 0.045, -0.10);
-      const pawBR = new THREE.Mesh(pawGeo, furCream); pawBR.position.set(0.08, 0.045, -0.10);
+        const belly = new THREE.Mesh(this.geos.sphereLow, furCream);
+        belly.scale.set(0.11, 0.08, 0.14);
+        belly.position.set(0, 0.11, 0.06);
 
-      bodyGroup.add(body, belly, head, earL, earR, muzzle, nose, eyeL, eyeR, tailPivot);
-      cat.add(bodyGroup, pawFL, pawFR, pawBL, pawBR);
-      cat.position.set(spots[0].wx, spots[0].wy, spots[0].wz);
-      this.worldGroup.add(cat);
+        const head = new THREE.Mesh(this.geos.sphereLow, furMain);
+        head.scale.set(0.13, 0.12, 0.125);
+        head.position.set(0, 0.26, 0.16);
+        head.castShadow = true;
 
-      this.animatedCats.push({
-        group: cat,
-        bodyGroup,
-        tailPivot,
-        paws: [pawFL, pawFR, pawBL, pawBR],
-        spots,
-        cycleSec: 18, // 13.5s cozy resting/napping + 4.5s gentle stroll to next patio spot!
-        timeOffset: 0,
-        pokeHop: 0,
-      });
+        const earGeo = new THREE.ConeGeometry(0.045, 0.095, 5);
+        const earL = new THREE.Mesh(earGeo, furMain); earL.position.set(-0.075, 0.37, 0.15); earL.rotation.z = 0.22;
+        const earR = new THREE.Mesh(earGeo, furMain); earR.position.set(0.075, 0.37, 0.15); earR.rotation.z = -0.22;
+        const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), furCream);
+        muzzle.scale.set(1.2, 0.75, 0.75);
+        muzzle.position.set(0, 0.23, 0.265);
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), earInner);
+        nose.position.set(0, 0.245, 0.295);
+
+        const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
+        const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.052, 0.275, 0.265);
+        const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.052, 0.275, 0.265);
+
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(0, 0.17, -0.18);
+        const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.17, 4, 7), furMain);
+        tailMesh.rotation.x = -0.85;
+        tailMesh.position.set(0, 0.06, -0.08);
+        tailMesh.castShadow = true;
+        tailPivot.add(tailMesh);
+
+        const pawGeo = new THREE.SphereGeometry(0.042, 7, 6);
+        const pawFL = new THREE.Mesh(pawGeo, furCream); pawFL.position.set(-0.075, 0.045, 0.11);
+        const pawFR = new THREE.Mesh(pawGeo, furCream); pawFR.position.set(0.075, 0.045, 0.11);
+        const pawBL = new THREE.Mesh(pawGeo, furCream); pawBL.position.set(-0.08, 0.045, -0.10);
+        const pawBR = new THREE.Mesh(pawGeo, furCream); pawBR.position.set(0.08, 0.045, -0.10);
+
+        bodyGroup.add(body, belly, head, earL, earR, muzzle, nose, eyeL, eyeR, tailPivot);
+        cat.add(bodyGroup, pawFL, pawFR, pawBL, pawBR);
+        const firstPt = legs[0].worldPath[0];
+        cat.position.set(firstPt.wx, firstPt.wy, firstPt.wz);
+        this.worldGroup.add(cat);
+
+        this.animatedCats.push({
+          group: cat,
+          bodyGroup,
+          tailPivot,
+          paws: [pawFL, pawFR, pawBL, pawBR],
+          legs,
+          cycleSec: 18, // 13.5s cozy resting/napping + 4.5s tile-by-tile BFS stroll!
+          timeOffset: 0,
+          pokeHop: 0,
+        });
+      }
     }
   }
 
@@ -2565,50 +2709,61 @@ export class WutaiClayDioramaController {
         }
       }
 
-      // Cozy house cat near buildings: naps/rests 75% of the time with breathing & slow tail wag, strolls 25%!
+      // Cozy house cat: naps/rests 75% of the time, then follows exact tile-by-tile BFS path (NEVER clips walls!)
       for (const ct of this.animatedCats) {
-        const spots = ct.spots;
-        if (spots.length < 2) continue;
-        const totalSegments = spots.length;
+        const legs = ct.legs;
+        if (!legs || legs.length === 0) continue;
+        const totalSegments = legs.length;
         const rawTime = (elapsed + (ct.timeOffset || 0)) / ct.cycleSec;
-        const segIdx = Math.floor(rawTime) % totalSegments;
+        const segIdx = ((Math.floor(rawTime) % totalSegments) + totalSegments) % totalSegments;
         const segFrac = rawTime - Math.floor(rawTime);
-        const a = spots[segIdx];
-        const b = spots[(segIdx + 1) % totalSegments];
+        const pathPts = legs[segIdx].worldPath;
+        const startPt = pathPts[0];
 
         if (ct.pokeHop > 0) {
           ct.pokeHop = Math.max(0, ct.pokeHop - dt * 3.2);
         }
         const extraHop = Math.sin(ct.pokeHop * Math.PI) * 0.14;
 
-        if (segFrac < 0.75) {
-          // 75% Cozy Napping / Loafing at spot A!
-          ct.group.position.set(a.wx, a.wy + extraHop, a.wz);
-          ct.bodyGroup.position.y = -0.045 + Math.sin(elapsed * 2.1) * 0.008; // gentle sleeping breath
-          ct.bodyGroup.scale.set(1.06, 0.90, 1.04); // loafed cozy posture
-          ct.tailPivot.rotation.y = Math.sin(elapsed * 1.4) * 0.45; // slow content tail swish
+        if (segFrac < 0.75 || pathPts.length < 2) {
+          // 75% Cozy Napping / Loafing at startPt!
+          ct.group.position.set(startPt.wx, startPt.wy + extraHop, startPt.wz);
+          ct.bodyGroup.position.y = -0.045 + Math.sin(elapsed * 2.1) * 0.008;
+          ct.bodyGroup.scale.set(1.06, 0.90, 1.04);
+          ct.tailPivot.rotation.y = Math.sin(elapsed * 1.4) * 0.45;
           ct.paws.forEach((p) => { p.position.y = 0.03; });
         } else {
-          // 25% Leisurely stroll from spot A to spot B!
+          // 25% Leisurely stroll step-by-step along the exact BFS path (through doors & over bridges!)
           const walkT = (segFrac - 0.75) / 0.25;
-          const u = walkT * walkT * (3 - 2 * walkT);
-          const nx = a.wx + (b.wx - a.wx) * u;
-          const nz = a.wz + (b.wz - a.wz) * u;
-          const ny = a.wy + (b.wy - a.wy) * u;
-          const dx = nx - ct.group.position.x;
-          const dz = nz - ct.group.position.z;
+          const stepCount = pathPts.length - 1;
+          const scaled = walkT * stepCount;
+          const stepIdx = Math.min(stepCount - 1, Math.floor(scaled));
+          const frac = scaled - stepIdx;
+          const a = pathPts[stepIdx];
+          const b = pathPts[stepIdx + 1];
+
+          const nx = a.wx + (b.wx - a.wx) * frac;
+          const nz = a.wz + (b.wz - a.wz) * frac;
+          const ny = a.wy + (b.wy - a.wy) * frac;
+          const dx = b.wx - a.wx;
+          const dz = b.wz - a.wz;
           if (Math.hypot(dx, dz) > 0.0005) {
-            ct.group.rotation.y = Math.atan2(dx, dz);
+            const targetYaw = Math.atan2(dx, dz);
+            // Smooth shortest-angle yaw interpolation around corners
+            let diff = targetYaw - ct.group.rotation.y;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            ct.group.rotation.y += diff * Math.min(1, dt * 12);
           }
-          const stepHop = Math.abs(Math.sin(elapsed * 8.5)) * 0.03 + extraHop;
+          const stepHop = Math.abs(Math.sin(elapsed * 9.5)) * 0.032 + extraHop;
           ct.group.position.set(nx, ny + stepHop, nz);
           ct.bodyGroup.position.y = 0;
           ct.bodyGroup.scale.set(1, 1, 1);
           ct.tailPivot.rotation.y = Math.sin(elapsed * 4.5) * 0.35;
-          ct.paws[0].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 8.5)) * 0.035;
-          ct.paws[3].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 8.5)) * 0.035;
-          ct.paws[1].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 8.5)) * 0.035;
-          ct.paws[2].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 8.5)) * 0.035;
+          ct.paws[0].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 9.5)) * 0.035;
+          ct.paws[3].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 9.5)) * 0.035;
+          ct.paws[1].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 9.5)) * 0.035;
+          ct.paws[2].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 9.5)) * 0.035;
         }
       }
 
