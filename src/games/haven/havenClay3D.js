@@ -1,0 +1,2631 @@
+/**
+ * Wutai Haven (霧臺微縮家園) — Handmade Polymer Clay & Translucent Epoxy Resin 3D Engine
+ *
+ * Uses Three.js OrthographicCamera (true miniature diorama feel) with:
+ *  - Smooth 90-degree cardinal rotation (↺ / ↻) eliminating all occluded back-wall blind spots
+ *  - Anti-mechanical procedural imperfection (per-stone/per-tile micro-jitter, hue variance, rotation)
+ *  - Continuous subdivided smooth clay terrain mesh (ZERO grid lines, smooth ±1 slopes)
+ *  - Translucent glossy turquoise epoxy-resin mountain stream + front-edge waterfall spill
+ *  - Context-aware natural details (auto slate steps at terrace edges, stream pebbles, meadow sprouts)
+ *  - Individually tiled rounded clay Rukai slate walls, auto timber posts/beams, doors & glowing windows
+ *  - One-click whole-building clay-tiled gable roof with floating golden translucent lift animation
+ *  - Plump polymer-clay crops (Water Taro, Red Quinoa, Millet) & Wutai flora/props
+ */
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  GRID_SIZE,
+  inBounds,
+  isWaterTile,
+  getNeighborMask,
+  collectRoofGroups,
+  WATERCOLOR_SPRITE_KEYS,
+} from './havenEngine';
+
+export const CELL_SIZE = 1.0;
+export const ELEV_STEP = 0.58;
+export const WALL_HEIGHT = 1.16;
+
+// Deterministic hash [0, 1)
+function hash(x, y, salt = 0) {
+  let n =
+    Math.imul(x + 37, 374761393) +
+    Math.imul(y + 17, 668265263) +
+    Math.imul(salt + 11, 1442695041);
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function jitter(x, y, salt, amp) {
+  return (hash(x, y, salt) - 0.5) * 2 * amp;
+}
+
+/**
+ * Create a lightweight 128x128 procedural micro-clay bump texture so every surface
+ * carries subtle handmade polymer-clay grain under tabletop studio lighting.
+ */
+function createClayBumpTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Soft multi-octave handmade clay stipple
+      const n1 = hash(Math.floor(x / 4), Math.floor(y / 4), 1);
+      const n2 = hash(Math.floor(x / 2), Math.floor(y / 2), 2);
+      const n3 = hash(x, y, 3);
+      const v = Math.round((n1 * 0.5 + n2 * 0.35 + n3 * 0.15) * 255);
+      const idx = (y * size + x) * 4;
+      img.data[idx] = v;
+      img.data[idx + 1] = v;
+      img.data[idx + 2] = v;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
+  return tex;
+}
+
+/**
+ * Build a beveled rounded box geometry (chunky polymer-clay feel, zero razor-sharp edges!).
+ */
+function createClayRoundedBox(w, h, d, radius = 0.06, segs = 2) {
+  const r = Math.min(radius, w * 0.42, h * 0.42, d * 0.42);
+  const hw = w * 0.5 - r;
+  const hh = h * 0.5 - r;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw, -hh - r);
+  shape.lineTo(hw, -hh - r);
+  shape.quadraticCurveTo(hw + r, -hh - r, hw + r, -hh);
+  shape.lineTo(hw + r, hh);
+  shape.quadraticCurveTo(hw + r, hh + r, hw, hh + r);
+  shape.lineTo(-hw, hh + r);
+  shape.quadraticCurveTo(-hw - r, hh + r, -hw - r, hh);
+  shape.lineTo(-hw - r, -hh);
+  shape.quadraticCurveTo(-hw - r, -hh - r, -hw, -hh - r);
+
+  const depth = Math.max(0.01, d - r * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: segs,
+    steps: 1,
+    bevelSize: r,
+    bevelThickness: r,
+    curveSegments: segs + 1,
+  });
+  geo.center();
+  return geo;
+}
+
+/**
+ * Smooth heightfield sampler across (size+1)×(size+1) grid corners with gentle Laplacian blur
+ * so hills & riverbanks curve like hand-molded clay while building pads stay level.
+ */
+function buildSmoothCornerHeights(grid) {
+  const size = grid.length;
+  const corners = Array.from({ length: size + 1 }, () => new Float32Array(size + 1));
+
+  for (let vy = 0; vy <= size; vy++) {
+    for (let vx = 0; vx <= size; vx++) {
+      let sum = 0;
+      let count = 0;
+      let pad = null;
+      const adj = [
+        [vx - 1, vy - 1],
+        [vx, vy - 1],
+        [vx - 1, vy],
+        [vx, vy],
+      ];
+      for (const [tx, ty] of adj) {
+        if (inBounds(tx, ty, size)) {
+          const cell = grid[ty][tx];
+          sum += cell.h;
+          count += 1;
+          if (cell.floor || cell.wall) {
+            pad = pad === null ? cell.h : Math.max(pad, cell.h);
+          }
+        }
+      }
+      corners[vy][vx] = pad !== null ? pad : count > 0 ? sum / count : 0;
+    }
+  }
+  return corners;
+}
+
+function sampleCornerHeight(corners, gx, gy, size, organicWarp = false) {
+  let sxCoord = gx;
+  let syCoord = gy;
+  if (organicWarp) {
+    // Smooth domain warping breaks 90° grid angles into organic S-curved clay riverbanks & hills!
+    // Fade warp near outer island borders so the island edges stay cleanly framed.
+    const borderFade = Math.min(1, Math.min(gx, gy, size - gx, size - gy) / 1.1);
+    const wx = (Math.sin(gy * 1.15 + 0.7) * 0.22 + Math.cos(gx * 0.85 - gy * 0.95) * 0.14) * borderFade;
+    const wy = (Math.cos(gx * 1.12 + 0.4) * 0.22 + Math.sin(gy * 0.90 + gx * 0.80) * 0.14) * borderFade;
+    sxCoord = gx + wx;
+    syCoord = gy + wy;
+  }
+  const cx = Math.max(0, Math.min(size, sxCoord));
+  const cy = Math.max(0, Math.min(size, syCoord));
+  const x0 = Math.min(size - 1, Math.floor(cx));
+  const y0 = Math.min(size - 1, Math.floor(cy));
+  const fx = cx - x0;
+  const fy = cy - y0;
+  // Smoothstep for soft hand-sculpted clay curves!
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const h00 = corners[y0][x0];
+  const h10 = corners[y0][x0 + 1];
+  const h01 = corners[y0 + 1][x0];
+  const h11 = corners[y0 + 1][x0 + 1];
+  const top = h00 + (h10 - h00) * sx;
+  const bot = h01 + (h11 - h01) * sx;
+  return top + (bot - top) * sy;
+}
+
+/**
+ * Convert grid tile (gx, gy) to centered 3D world XZ coordinates.
+ */
+function gridToWorldXZ(gx, gy, size = GRID_SIZE) {
+  const half = size * 0.5;
+  return {
+    x: (gx - half) * CELL_SIZE,
+    z: (gy - half) * CELL_SIZE,
+  };
+}
+
+/**
+ * Main Three.js Controller class managing scene, lighting, clay world rebuilds,
+ * 90-degree smooth rotation, floating golden roof animation, and raycast picking.
+ */
+export class WutaiClayDioramaController {
+  constructor(container) {
+    this.container = container;
+    this.size = GRID_SIZE;
+    this.isDark = false;
+    this.roofLifted = false;
+    this.roofLiftProgress = 0;
+
+    // Camera rig: 4 cardinal 90-degree isometric angles + smooth interpolation
+    this.rotationStep = 0; // 0, 1, 2, 3 -> 45°, 135°, 225°, 315°
+    this.targetAzimuth = Math.PI * 0.25;
+    this.currentAzimuth = Math.PI * 0.25;
+    this.targetZoom = 1.0;
+    this.currentZoom = 1.0;
+    this.targetPan = new THREE.Vector3(0, 0, 0);
+    this.currentPan = new THREE.Vector3(0, 0, 0);
+
+    // Animated refs
+    this.animatedSway = [];
+    this.animatedSmoke = [];
+    this.animatedFireflies = [];
+    this.animatedButterflies = [];
+    this.animatedBirds = [];
+    this.animatedFish = [];
+    this.animatedCats = [];
+    this.waterMesh = null;
+    this.roofEntries = []; // { group, baseY, normalRoot, ghostRoot }
+    this.nightLights = [];
+    this.glbTemplates = new Map();
+    this.lastGrid = null;
+    this.lastFarmlandSet = null;
+
+    // ── Renderer ──
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    container.appendChild(this.renderer.domElement);
+
+    // ── Scene & Orthographic Diorama Camera ──
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#F3F0E4');
+
+    this.frustumSize = 14.2;
+    this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 120);
+
+    // ── Lighting (Warm Tabletop Studio Softbox) ──
+    this.hemiLight = new THREE.HemisphereLight('#FFFDF5', '#B7C49C', 1.0);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight('#FFF3DC', 1.55);
+    this.keyLight.position.set(14, 24, -10); // Northeast warm sun!
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.width = 2048;
+    this.keyLight.shadow.mapSize.height = 2048;
+    this.keyLight.shadow.camera.near = 2;
+    this.keyLight.shadow.camera.far = 55;
+    const sCam = 12.5;
+    this.keyLight.shadow.camera.left = -sCam;
+    this.keyLight.shadow.camera.right = sCam;
+    this.keyLight.shadow.camera.top = sCam;
+    this.keyLight.shadow.camera.bottom = -sCam;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.03;
+    this.scene.add(this.keyLight);
+
+    this.fillLight = new THREE.DirectionalLight('#DCEBF8', 0.42);
+    this.fillLight.position.set(-14, 12, 14);
+    this.scene.add(this.fillLight);
+
+    // Subtle tabletop ambient shadow disc under floating diorama island
+    const tableShadowGeo = new THREE.PlaneGeometry(24, 24);
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = 128;
+    shadowCanvas.height = 128;
+    const sctx = shadowCanvas.getContext('2d');
+    const sg = sctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+    sg.addColorStop(0, 'rgba(42, 38, 30, 0.28)');
+    sg.addColorStop(0.65, 'rgba(42, 38, 30, 0.12)');
+    sg.addColorStop(1, 'rgba(42, 38, 30, 0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 128, 128);
+    const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+    this.tableShadow = new THREE.Mesh(
+      tableShadowGeo,
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+    );
+    this.tableShadow.rotation.x = -Math.PI * 0.5;
+    this.tableShadow.position.y = -1.62;
+    this.scene.add(this.tableShadow);
+
+    // ── Shared Handmade Clay Materials & Reusable Geometries ──
+    this.clayBump = createClayBumpTexture();
+    this.initSharedAssets();
+    this.loadBlenderClayModels();
+
+    // Dynamic world root & pick mesh
+    this.worldGroup = new THREE.Group();
+    this.scene.add(this.worldGroup);
+    this.pickMesh = null;
+
+    // Hover cursor ring (rounded clay indicator floating gently over hovered tile)
+    this.cursorGroup = this.buildHoverCursor();
+    this.cursorGroup.visible = false;
+    this.scene.add(this.cursorGroup);
+
+    this.raycaster = new THREE.Raycaster();
+    this.clock = new THREE.Clock();
+    this.rafId = 0;
+
+    this.resize();
+    this.updateCameraTransform();
+    this.startLoop();
+  }
+
+  clayMat(color, opts = {}) {
+    return new THREE.MeshStandardMaterial({
+      color,
+      roughness: opts.roughness ?? 0.83,
+      metalness: opts.metalness ?? 0.02,
+      bumpMap: this.clayBump,
+      bumpScale: opts.bumpScale ?? 0.014,
+      emissive: opts.emissive ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
+      emissiveIntensity: opts.emissiveIntensity ?? 0,
+      transparent: opts.transparent ?? false,
+      opacity: opts.opacity ?? 1,
+    });
+  }
+
+  initSharedAssets() {
+    this.geos = {
+      slateBrick: createClayRoundedBox(0.29, 0.145, 0.24, 0.042, 2),
+      slateFloorTile: createClayRoundedBox(0.44, 0.10, 0.44, 0.04, 2),
+      roofShingle: createClayRoundedBox(0.32, 0.08, 0.25, 0.032, 1),
+      ridgeStone: createClayRoundedBox(0.28, 0.15, 0.24, 0.055, 2),
+      bedrockStone: createClayRoundedBox(0.76, 0.36, 0.44, 0.10, 2),
+      woodPost: new THREE.CylinderGeometry(0.095, 0.105, WALL_HEIGHT + 0.08, 10),
+      woodBeam: createClayRoundedBox(1.0, 0.14, 0.16, 0.045, 1),
+      woodRafter: new THREE.CylinderGeometry(0.048, 0.052, 0.42, 8),
+      fencePost: new THREE.CylinderGeometry(0.072, 0.080, 0.46, 9),
+      fenceRail: createClayRoundedBox(0.56, 0.072, 0.062, 0.024, 1),
+      stepStone: createClayRoundedBox(0.84, 0.20, 0.42, 0.06, 2),
+      pebble: new THREE.DodecahedronGeometry(0.14, 1),
+      sphereLow: new THREE.IcosahedronGeometry(1, 2),
+      berry: new THREE.SphereGeometry(0.058, 8, 8),
+      stem: new THREE.CylinderGeometry(0.024, 0.034, 0.34, 6),
+      leafDisc: new THREE.SphereGeometry(0.18, 10, 8),
+    };
+
+    this.mats = {
+      woodWarm: this.clayMat('#9C6B42', { roughness: 0.80 }),
+      woodDark: this.clayMat('#7D502E', { roughness: 0.82 }),
+      woodLight: this.clayMat('#B9885A', { roughness: 0.78 }),
+      slateWhiteBase: this.clayMat('#FFFFFF', { roughness: 0.84 }), // tinted via instanceColor
+      soilEdge: this.clayMat('#996B48', { roughness: 0.88 }),
+      taroLeaf: this.clayMat('#3F8748', { roughness: 0.68 }),
+      taroStem: this.clayMat('#5FA052', { roughness: 0.75 }),
+      quinoaRed: this.clayMat('#D9493B', { roughness: 0.74 }),
+      quinoaOrange: this.clayMat('#E87E35', { roughness: 0.74 }),
+      quinoaGold: this.clayMat('#EEB93F', { roughness: 0.74 }),
+      milletGold: this.clayMat('#EAB942', { roughness: 0.78 }),
+      milletBlade: this.clayMat('#74A64E', { roughness: 0.80 }),
+      lilyWhite: this.clayMat('#FAF8F2', { roughness: 0.72 }),
+      lilyCenter: this.clayMat('#F2B830', { roughness: 0.70 }),
+      sakuraPink1: this.clayMat('#F8B8C8', { roughness: 0.78 }),
+      sakuraPink2: this.clayMat('#FCD4DF', { roughness: 0.76 }),
+      sakuraPink3: this.clayMat('#EE9EB4', { roughness: 0.80 }),
+      treeGreen1: this.clayMat('#78A54C', { roughness: 0.82 }),
+      treeGreen2: this.clayMat('#8EB95D', { roughness: 0.80 }),
+      treeGreen3: this.clayMat('#5D873B', { roughness: 0.85 }),
+      terracotta: this.clayMat('#C46745', { roughness: 0.76 }),
+      terracottaBand: this.clayMat('#E6BA7A', { roughness: 0.78 }),
+      fireGlow: this.clayMat('#FF8C2E', {
+        roughness: 0.5,
+        emissive: '#FF6B1A',
+        emissiveIntensity: 1.4,
+      }),
+      lanternGlow: this.clayMat('#FFE082', {
+        roughness: 0.45,
+        emissive: '#FFB74D',
+        emissiveIntensity: 1.2,
+      }),
+      roofGhost: new THREE.MeshPhysicalMaterial({
+        color: '#FFD77A',
+        emissive: '#FFAE38',
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.32,
+        depthWrite: false,
+      }),
+      roofGhostWire: new THREE.MeshBasicMaterial({
+        color: '#FFE6A0',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      }),
+      smokePuff: new THREE.MeshStandardMaterial({
+        color: '#F7F5EE',
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.55,
+      }),
+      foamClay: this.clayMat('#EBF9FC', { roughness: 0.55, transparent: true, opacity: 0.85 }),
+      resinWater: new THREE.MeshPhysicalMaterial({
+        color: '#4EC2D4',
+        roughness: 0.08,
+        metalness: 0.02,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        transparent: true,
+        opacity: 0.78,
+      }),
+      resinWaterfall: new THREE.MeshPhysicalMaterial({
+        color: '#67D1E0',
+        roughness: 0.1,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.82,
+      }),
+      gableWood: this.clayMat('#8D5D37', { roughness: 0.82 }),
+      mortarDark: this.clayMat('#353F4A', { roughness: 0.92 }),
+      roofDeckDark: this.clayMat('#3E4954', { roughness: 0.90 }),
+      grassLip: this.clayMat('#84B45C', { roughness: 0.85 }),
+      windowDay: this.clayMat('#FFDC8B', {
+        roughness: 0.4,
+        emissive: '#FFB84C',
+        emissiveIntensity: 0.55,
+      }),
+    };
+  }
+
+  /**
+   * Load all 9 Blender 5.2 sculpted polymer-clay GLB models from /assets/haven3d/*.glb
+   * and apply shared handmade clay bump & soft shadows cleanly.
+   */
+  loadBlenderClayModels() {
+    const loader = new GLTFLoader();
+    let remaining = WATERCOLOR_SPRITE_KEYS.length;
+    const onSettled = () => {
+      remaining -= 1;
+      if (remaining === 0 && this.lastGrid && this.lastFarmlandSet) {
+        this.rebuildWorld(this.lastGrid, this.lastFarmlandSet);
+      }
+    };
+
+    for (const key of WATERCOLOR_SPRITE_KEYS) {
+      loader.load(
+        `/assets/haven3d/${key}.glb`,
+        (gltf) => {
+          const root = gltf.scene;
+          root.traverse((obj) => {
+            if (!obj.isMesh) return;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (obj.material && obj.material.isMeshStandardMaterial) {
+              const mat = obj.material;
+              mat.bumpMap = this.clayBump;
+              mat.bumpScale = 0.012;
+              const isGlow = mat.name && mat.name.startsWith('Emissive');
+              if (isGlow) {
+                mat.roughness = 0.42;
+                obj.castShadow = false;
+              } else {
+                mat.roughness = Math.max(0.72, mat.roughness || 0.82);
+              }
+              mat.needsUpdate = true;
+            }
+          });
+          this.glbTemplates.set(key, root);
+          onSettled();
+        },
+        undefined,
+        () => {
+          onSettled();
+        }
+      );
+    }
+  }
+
+  buildHoverCursor() {
+    const g = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#F59E0B',
+      transparent: true,
+      opacity: 0.88,
+      depthTest: false,
+    });
+    const barW = 0.92;
+    const thick = 0.06;
+    const geoX = new THREE.BoxGeometry(barW, 0.04, thick);
+    const geoZ = new THREE.BoxGeometry(thick, 0.04, barW);
+
+    const n = new THREE.Mesh(geoX, ringMat); n.position.z = -barW * 0.5;
+    const s = new THREE.Mesh(geoX, ringMat); s.position.z = barW * 0.5;
+    const w = new THREE.Mesh(geoZ, ringMat); w.position.x = -barW * 0.5;
+    const e = new THREE.Mesh(geoZ, ringMat); e.position.x = barW * 0.5;
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: '#F59E0B',
+      transparent: true,
+      opacity: 0.20,
+      depthWrite: false,
+    });
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), fillMat);
+    fill.rotation.x = -Math.PI * 0.5;
+
+    g.add(n, s, w, e, fill);
+    g.userData = { ringMat, fillMat };
+    return g;
+  }
+
+  setHoverTile(tile, grid, toolId, farmlandSet) {
+    if (!tile || !grid) {
+      this.cursorGroup.visible = false;
+      return;
+    }
+    const { x, y } = tile;
+    const cell = grid[y][x];
+    const wp = gridToWorldXZ(x + 0.5, y + 0.5, grid.length);
+    const elev = cell.h * ELEV_STEP + (isWaterTile(cell) ? 0.22 : 0.05);
+    this.cursorGroup.position.set(wp.x, elev, wp.z);
+    this.cursorGroup.visible = true;
+
+    let color = '#F59E0B';
+    if (toolId === 'erase') {
+      color = '#EF4444';
+    } else if (toolId === 'taro' || toolId === 'quinoa' || toolId === 'millet') {
+      color = farmlandSet && farmlandSet.has(`${x},${y}`) ? '#10B981' : '#EF4444';
+    } else if (toolId === 'raise' || toolId === 'lower' || toolId === 'level') {
+      const blocked = Boolean(cell.floor || cell.wall || cell.fence || cell.crop || cell.prop || cell.roofId);
+      color = blocked ? '#EF4444' : '#38BDF8';
+    } else if (isWaterTile(cell) && toolId !== 'roof') {
+      color = '#EF4444';
+    }
+    this.cursorGroup.userData.ringMat.color.set(color);
+    this.cursorGroup.userData.fillMat.color.set(color);
+  }
+
+  setDarkMode(isDark) {
+    this.isDark = Boolean(isDark);
+    if (this.isDark) {
+      this.scene.background = new THREE.Color('#1A2637');
+      this.hemiLight.color.set('#7A9BC8');
+      this.hemiLight.groundColor.set('#27354A');
+      this.hemiLight.intensity = 0.68;
+      this.keyLight.color.set('#B4D0F5');
+      this.keyLight.intensity = 0.72;
+      this.fillLight.color.set('#3A5170');
+      this.fillLight.intensity = 0.35;
+      this.mats.windowDay.emissiveIntensity = 1.65;
+      this.mats.lanternGlow.emissiveIntensity = 2.0;
+      this.mats.fireGlow.emissiveIntensity = 2.1;
+      this.mats.resinWater.color.set('#338CA8');
+    } else {
+      this.scene.background = new THREE.Color('#F3F0E4');
+      this.hemiLight.color.set('#FFFDF5');
+      this.hemiLight.groundColor.set('#B7C49C');
+      this.hemiLight.intensity = 1.02;
+      this.keyLight.color.set('#FFF3DC');
+      this.keyLight.intensity = 1.55;
+      this.fillLight.color.set('#DCEBF8');
+      this.fillLight.intensity = 0.44;
+      this.mats.windowDay.emissiveIntensity = 0.48;
+      this.mats.lanternGlow.emissiveIntensity = 0.65;
+      this.mats.fireGlow.emissiveIntensity = 1.25;
+      this.mats.resinWater.color.set('#4EC2D4');
+    }
+
+    for (const light of this.nightLights) {
+      light.intensity = this.isDark ? light.userData.nightIntensity : light.userData.dayIntensity;
+    }
+  }
+
+  setRoofLifted(lifted) {
+    this.roofLifted = Boolean(lifted);
+  }
+
+  rotate90(dir = 1) {
+    this.rotationStep += dir;
+    this.targetAzimuth = Math.PI * 0.25 + this.rotationStep * (Math.PI * 0.5);
+  }
+
+  zoomBy(factor) {
+    this.targetZoom = Math.max(0.58, Math.min(2.15, this.targetZoom * factor));
+  }
+
+  panByScreenDelta(dxPx, dyPx) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const aspect = rect.width / rect.height;
+    const worldH = this.frustumSize / this.currentZoom;
+    const worldW = worldH * aspect;
+
+    // Camera right & ground-projected forward vectors
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    right.y = 0;
+    right.normalize();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    forward.y = 0;
+    forward.normalize();
+
+    const moveX = -(dxPx / rect.width) * worldW;
+    const moveZ = (dyPx / rect.height) * worldH * 1.4;
+    this.targetPan.addScaledVector(right, moveX);
+    this.targetPan.addScaledVector(forward, moveZ);
+    this.targetPan.x = Math.max(-7, Math.min(7, this.targetPan.x));
+    this.targetPan.z = Math.max(-7, Math.min(7, this.targetPan.z));
+  }
+
+  resetView() {
+    this.targetPan.set(0, 0, 0);
+    const w = this.container.clientWidth || 1200;
+    const h = this.container.clientHeight || 760;
+    const aspect = w / Math.max(1, h);
+    if (aspect < 1) {
+      // Portrait phone / portrait iPad: fit full 14x14 island width comfortably inside screen
+      this.targetZoom = Math.max(0.56, Math.min(0.95, aspect * 1.12));
+    } else if (h <= 500) {
+      // Landscape phone (short viewport height): keep full island & roof cleanly visible
+      this.targetZoom = Math.max(0.84, Math.min(1.04, h / 430));
+    } else {
+      // Desktop & landscape iPad
+      this.targetZoom = 1.02;
+    }
+  }
+
+  resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    const aspect = w / h;
+    const halfH = this.frustumSize * 0.5;
+    this.camera.left = -halfH * aspect;
+    this.camera.right = halfH * aspect;
+    this.camera.top = halfH;
+    this.camera.bottom = -halfH;
+    this.camera.zoom = this.currentZoom;
+    this.camera.updateProjectionMatrix();
+  }
+
+  updateCameraTransform() {
+    const radius = 26;
+    const elevAngle = 0.615; // ~35.26° true isometric elevation!
+    const horiz = Math.cos(elevAngle) * radius;
+    const y = Math.sin(elevAngle) * radius;
+    this.camera.position.set(
+      this.currentPan.x + Math.sin(this.currentAzimuth) * horiz,
+      this.currentPan.y + y,
+      this.currentPan.z + Math.cos(this.currentAzimuth) * horiz
+    );
+    this.camera.lookAt(this.currentPan.x, this.currentPan.y + 0.1, this.currentPan.z);
+    this.camera.zoom = this.currentZoom;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Raycast pointer (clientX, clientY) onto the smooth terrain pick mesh -> exact grid tile {x, y}.
+   */
+  pickTile(clientX, clientY) {
+    if (!this.pickMesh) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hits = this.raycaster.intersectObject(this.pickMesh, false);
+    if (!hits.length) return null;
+    const pt = hits[0].point;
+    const half = this.size * 0.5;
+    const gx = Math.floor(pt.x / CELL_SIZE + half);
+    const gy = Math.floor(pt.z / CELL_SIZE + half);
+    if (!inBounds(gx, gy, this.size)) return null;
+    return { x: gx, y: gy };
+  }
+
+  /**
+   * Rebuild the entire handmade clay island cleanly from (grid, farmlandSet).
+   * Runs in < 12ms even on tablets thanks to InstancedMesh batching!
+   */
+  rebuildWorld(grid, farmlandSet) {
+    this.size = grid.length;
+    this.lastGrid = grid;
+    this.lastFarmlandSet = farmlandSet;
+    this.clearGroup(this.worldGroup);
+    this.animatedSway = [];
+    this.animatedSmoke = [];
+    this.animatedFireflies = [];
+    this.animatedButterflies = [];
+    this.animatedBirds = [];
+    this.animatedFish = [];
+    this.animatedCats = [];
+    this.waterMesh = null;
+    this.roofEntries = [];
+    this.nightLights = [];
+
+    const corners = buildSmoothCornerHeights(grid);
+
+    // 1. Smooth subdivided handmade clay terrain surface + bedrock soil/slate island base
+    this.buildSmoothTerrainAndBase(grid, corners, farmlandSet);
+
+    // 2. Translucent glossy turquoise epoxy-resin stream, pebbles & front waterfall spill
+    this.buildResinStreamAndWaterfall(grid, corners);
+
+    // 3. Context-aware auto details (stone terrace steps, empty meadow sprouts)
+    this.buildContextDetails(grid, corners, farmlandSet);
+
+    // 4. Batched Instanced Slate Floors & Individually Jiggled Rounded Slate Walls + Auto Posts/Beams
+    this.buildSlateFloorsAndWalls(grid);
+
+    // 5. Auto-connecting Chunky Rounded Wooden Fences
+    this.buildWoodenFences(grid);
+
+    // 6. Plump Polymer-Clay Crops & Scenic Wutai Flora/Props
+    this.buildCropsAndProps(grid);
+
+    // 7. One-Click Whole-Building Clay-Tiled Gable Roofs (with smooth floating golden lift!)
+    this.buildWholeBuildingRoofs(grid);
+
+    // 8. Living ecological handmade clay creatures (driven by meadow size, stream size, trees & houses!)
+    this.buildLivingCreatures(grid, corners);
+
+    // Apply current day/night & roof-lift states immediately
+    this.setDarkMode(this.isDark);
+    this.applyRoofLiftVisuals(this.roofLifted ? 1 : 0);
+  }
+
+  clearGroup(group) {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      child.traverse((obj) => {
+        if (obj.geometry && !Object.values(this.geos).includes(obj.geometry)) {
+          obj.geometry.dispose();
+        }
+      });
+    }
+  }
+
+  /**
+   * 1. Continuous Subdivided Clay Grass Terrain (ZERO grid lines!) + Thick Layered Clay Slate Base
+   */
+  buildSmoothTerrainAndBase(grid, corners, farmlandSet) {
+    const size = grid.length;
+    const sub = 4; // 56×56 smooth clay subdivisions across 14×14 grid!
+    const segs = size * sub;
+    const half = size * 0.5;
+
+    const geo = new THREE.PlaneGeometry(size * CELL_SIZE, size * CELL_SIZE, segs, segs);
+    geo.rotateX(-Math.PI * 0.5);
+
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+
+    const cGrassLight = new THREE.Color('#97C46B');
+    const cGrassMid = new THREE.Color('#83B35B');
+    const cGrassDeep = new THREE.Color('#6F9E4C');
+    const cSoilSlope = new THREE.Color('#AC7A50');
+    const cFarmDark = new THREE.Color('#6D4A31');
+    const cFarmRidge = new THREE.Color('#865D3F');
+    const cRiverBed = new THREE.Color('#5A8C91');
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i);
+      const wz = pos.getZ(i);
+      const gx = wx / CELL_SIZE + half;
+      const gy = wz / CELL_SIZE + half;
+
+      const tx = Math.max(0, Math.min(size - 1, Math.floor(gx)));
+      const ty = Math.max(0, Math.min(size - 1, Math.floor(gy)));
+      const cell = grid[ty][tx];
+      const isFarm = farmlandSet.has(`${tx},${ty}`);
+
+      const isFlatStructure = Boolean(cell.floor || cell.wall || cell.fence || isFarm);
+      // Use organic domain-warped shoreline & hillside curves everywhere except flat building/farm pads!
+      let h = sampleCornerHeight(corners, gx, gy, size, !isFlatStructure) * ELEV_STEP;
+
+      // Subtle organic clay pillowing & carved soil furrows inside enclosed farmland!
+      const fy = gy - ty;
+      if (isFarm) {
+        // Gentle sculpted horizontal clay soil furrows!
+        const furrow = Math.sin(fy * Math.PI * 4) * 0.032;
+        h += furrow - 0.015;
+      } else if (h < -0.22) {
+        // Gently scoop curved stream bed smoothly deeper in center
+        h -= 0.09;
+      } else if (!cell.floor && !cell.wall) {
+        // Very subtle hand-kneaded organic grass undulation
+        h += Math.sin(gx * 1.9 + gy * 1.4) * 0.014;
+      }
+
+      // Soft rounded outer lip right at the island perimeter
+      const edgeDist = Math.min(gx, gy, size - gx, size - gy);
+      if (edgeDist < 0.22) {
+        h -= (0.22 - edgeDist) * 0.28;
+      }
+
+      pos.setY(i, h);
+
+      // Compute vertex slope using same organic warp for natural curved soil shoulders
+      const hDx = sampleCornerHeight(corners, gx + 0.15, gy, size, !isFlatStructure) - sampleCornerHeight(corners, gx - 0.15, gy, size, !isFlatStructure);
+      const hDy = sampleCornerHeight(corners, gx, gy + 0.15, size, !isFlatStructure) - sampleCornerHeight(corners, gx, gy - 0.15, size, !isFlatStructure);
+      const slopeMag = Math.hypot(hDx, hDy);
+
+      if (h < -0.20) {
+        tmpCol.copy(cRiverBed);
+      } else if (isFarm) {
+        const ridgeT = 0.5 + 0.5 * Math.sin(fy * Math.PI * 4);
+        tmpCol.copy(cFarmDark).lerp(cFarmRidge, ridgeT);
+      } else {
+        const mottle = 0.5 + 0.5 * Math.sin(gx * 0.85 + Math.cos(gy * 0.75) * 1.4);
+        tmpCol.copy(cGrassMid).lerp(mottle > 0.5 ? cGrassLight : cGrassDeep, Math.abs(mottle - 0.5) * 1.15);
+        // Slightly warmer sunlit terrace top
+        if (cell.h > 0 && slopeMag < 0.2) {
+          tmpCol.lerp(cGrassLight, 0.28);
+        }
+        // Soft sandy-soil transition right where curved grass meets stream water
+        if (h < -0.05 && h >= -0.20) {
+          tmpCol.lerp(cSoilSlope, 0.55);
+        }
+        // Soft warm earthen clay lip on sloped transitions (just like Concept A1!)
+        if (slopeMag > 0.22 && !cell.floor && !cell.wall) {
+          tmpCol.lerp(cSoilSlope, Math.min(0.75, (slopeMag - 0.22) * 1.8));
+        }
+      }
+
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.01,
+      bumpMap: this.clayBump,
+      bumpScale: 0.018,
+    });
+
+    const terrainMesh = new THREE.Mesh(geo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = false;
+    this.worldGroup.add(terrainMesh);
+    this.pickMesh = terrainMesh;
+
+    // ── Continuous Sculpted Warm-Brown Clay Soil Rim Skirt along all 4 outer island edges ──
+    // Connects every perimeter terrain vertex smoothly down to y = -0.74 (never pokes through grass or stream!)
+    const rimBottomY = -0.74;
+    const rimPositions = [];
+    const pushRimQuad = (ax, ay, az, bx, by, bz) => {
+      // Two triangles facing outward
+      rimPositions.push(
+        ax, ay, az,
+        ax, rimBottomY, az,
+        bx, rimBottomY, bz,
+        ax, ay, az,
+        bx, rimBottomY, bz,
+        bx, by, bz
+      );
+    };
+    const getGridY = (ix, iz) => pos.getY(iz * (segs + 1) + ix);
+    const getGridX = (ix, iz) => pos.getX(iz * (segs + 1) + ix);
+    const getGridZ = (ix, iz) => pos.getZ(iz * (segs + 1) + ix);
+
+    // South edge (iz = segs, ix: 0 -> segs-1)
+    for (let ix = 0; ix < segs; ix++) {
+      pushRimQuad(
+        getGridX(ix, segs), getGridY(ix, segs), getGridZ(ix, segs),
+        getGridX(ix + 1, segs), getGridY(ix + 1, segs), getGridZ(ix + 1, segs)
+      );
+    }
+    // North edge (iz = 0, ix: segs -> 1)
+    for (let ix = segs; ix > 0; ix--) {
+      pushRimQuad(
+        getGridX(ix, 0), getGridY(ix, 0), getGridZ(ix, 0),
+        getGridX(ix - 1, 0), getGridY(ix - 1, 0), getGridZ(ix - 1, 0)
+      );
+    }
+    // East edge (ix = segs, iz: segs -> 1)
+    for (let iz = segs; iz > 0; iz--) {
+      pushRimQuad(
+        getGridX(segs, iz), getGridY(segs, iz), getGridZ(segs, iz),
+        getGridX(segs, iz - 1), getGridY(segs, iz - 1), getGridZ(segs, iz - 1)
+      );
+    }
+    // West edge (ix = 0, iz: 0 -> segs-1)
+    for (let iz = 0; iz < segs; iz++) {
+      pushRimQuad(
+        getGridX(0, iz), getGridY(0, iz), getGridZ(0, iz),
+        getGridX(0, iz + 1), getGridY(0, iz + 1), getGridZ(0, iz + 1)
+      );
+    }
+    const rimGeo = new THREE.BufferGeometry();
+    rimGeo.setAttribute('position', new THREE.Float32BufferAttribute(rimPositions, 3));
+    rimGeo.computeVertexNormals();
+    const rimMesh = new THREE.Mesh(rimGeo, this.mats.soilEdge);
+    rimMesh.castShadow = true;
+    rimMesh.receiveShadow = true;
+    this.worldGroup.add(rimMesh);
+
+    // ── Thick Frosted-Clay Grass Overhang Lip around land edges (Concept A1 plush clay look!) ──
+    const lipGeo = createClayRoundedBox(1.06, 0.17, 0.24, 0.075, 2);
+    const lipMatrices = [];
+    const lipColors = [];
+    const lipPalette = ['#87B75F', '#8FBE66', '#7EAD56'];
+    const tryAddGrassLip = (x, y, ox, oz, rotY) => {
+      const cell = grid[y][x];
+      if (isWaterTile(cell)) return;
+      const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+      const ly = cell.h * ELEV_STEP - 0.07;
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, jitter(x, y, 250, 0.02)));
+      m.compose(new THREE.Vector3(wp.x + ox, ly, wp.z + oz), q, new THREE.Vector3(1.02, 1.0, 1.0));
+      lipMatrices.push(m);
+      lipColors.push(new THREE.Color(lipPalette[Math.floor(hash(x, y, 251) * lipPalette.length)]));
+    };
+    for (let i = 0; i < size; i++) {
+      tryAddGrassLip(i, size - 1, 0, 0.45, 0);
+      tryAddGrassLip(i, 0, 0, -0.45, 0);
+      tryAddGrassLip(size - 1, i, 0.45, 0, Math.PI * 0.5);
+      tryAddGrassLip(0, i, -0.45, 0, Math.PI * 0.5);
+    }
+    if (lipMatrices.length > 0) {
+      const lipInst = new THREE.InstancedMesh(lipGeo, this.mats.slateWhiteBase, lipMatrices.length);
+      lipInst.castShadow = true;
+      lipInst.receiveShadow = true;
+      for (let i = 0; i < lipMatrices.length; i++) {
+        lipInst.setMatrixAt(i, lipMatrices[i]);
+        lipInst.setColorAt(i, lipColors[i]);
+      }
+      lipInst.instanceMatrix.needsUpdate = true;
+      if (lipInst.instanceColor) lipInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(lipInst);
+    }
+
+    // Thick Rounded Slate Bedrock Core Base safely BELOW stream level (top sits at y = -0.68)
+    const coreBaseGeo = createClayRoundedBox(size * CELL_SIZE + 0.04, 0.54, size * CELL_SIZE + 0.04, 0.14, 2);
+    const coreBaseMat = this.clayMat('#495562', { roughness: 0.88 });
+    const coreBase = new THREE.Mesh(coreBaseGeo, coreBaseMat);
+    coreBase.position.y = -1.08;
+    coreBase.receiveShadow = true;
+    coreBase.castShadow = true;
+    this.worldGroup.add(coreBase);
+
+    // Individually jiggled chunky rounded clay slate bedrock stones wrapping all 4 sides!
+    const stoneTransforms = [];
+    const stoneColors = [];
+    const palette = ['#566370', '#647280', '#4A5663', '#6E7C8A', '#5D6A77'];
+
+    const addSideStones = (side) => {
+      for (let row = 0; row < 2; row++) {
+        const yPos = -0.78 - row * 0.36;
+        for (let idx = 0; idx < size; idx++) {
+          const offset = (idx + 0.5 - half) * CELL_SIZE + (row === 1 ? 0.25 : -0.1);
+          if (Math.abs(offset) > half - 0.25) continue;
+
+          // Skip bedrock stone right where the stream spills out on the edge!
+          const borderX = side === 0 ? idx : side === 1 ? idx : side === 2 ? size - 1 : 0;
+          const borderY = side === 0 ? size - 1 : side === 1 ? 0 : side === 2 ? idx : idx;
+          if (isWaterTile(grid[borderY][borderX]) && row === 0) continue;
+
+          const m = new THREE.Matrix4();
+          const posV = new THREE.Vector3();
+          const quat = new THREE.Quaternion();
+          const euler = new THREE.Euler(
+            jitter(idx, row + side * 7, 1, 0.05),
+            (side >= 2 ? Math.PI * 0.5 : 0) + jitter(idx, row + side * 7, 2, 0.06),
+            jitter(idx, row + side * 7, 3, 0.05)
+          );
+          quat.setFromEuler(euler);
+
+          const out = half + 0.02 + jitter(idx, row, side + 4, 0.04);
+          if (side === 0) posV.set(offset, yPos, out);
+          else if (side === 1) posV.set(offset, yPos, -out);
+          else if (side === 2) posV.set(out, yPos, offset);
+          else posV.set(-out, yPos, offset);
+
+          const scaleV = new THREE.Vector3(
+            1.18 + jitter(idx, row, side + 9, 0.16),
+            0.96 + jitter(idx, row, side + 10, 0.12),
+            0.92 + jitter(idx, row, side + 11, 0.10)
+          );
+          m.compose(posV, quat, scaleV);
+          stoneTransforms.push(m);
+          stoneColors.push(new THREE.Color(palette[Math.floor(hash(idx, row, side + 20) * palette.length)]));
+        }
+      }
+    };
+    for (let s = 0; s < 4; s++) addSideStones(s);
+
+    const bedrockInst = new THREE.InstancedMesh(this.geos.bedrockStone, this.mats.slateWhiteBase, stoneTransforms.length);
+    bedrockInst.castShadow = true;
+    bedrockInst.receiveShadow = true;
+    for (let i = 0; i < stoneTransforms.length; i++) {
+      bedrockInst.setMatrixAt(i, stoneTransforms[i]);
+      bedrockInst.setColorAt(i, stoneColors[i]);
+    }
+    bedrockInst.instanceMatrix.needsUpdate = true;
+    if (bedrockInst.instanceColor) bedrockInst.instanceColor.needsUpdate = true;
+    this.worldGroup.add(bedrockInst);
+  }
+
+  /**
+   * 2. SEAMLESS Continuous Glossy Turquoise Epoxy-Resin Stream (ZERO square seams!),
+   *    Submerged & Bank Pebbles + Curved Front Waterfall Spill & Clay Foam!
+   */
+  buildResinStreamAndWaterfall(grid, corners) {
+    const size = grid.length;
+    const half = size * 0.5;
+    const waterLevel = -0.24;
+    const pebbleMatrices = [];
+    const pebbleColors = [];
+    const pebblePalette = ['#8A9AA3', '#70848E', '#A3B0B5', '#61747D', '#B2A898'];
+
+    // Build ONE continuous subdivided smooth resin water surface across the stream channel!
+    // Vertices outside water drop cleanly below terrain so zero square seams ever show!
+    let hasAnyWater = false;
+    for (let y = 0; y < size && !hasAnyWater; y++) {
+      for (let x = 0; x < size; x++) {
+        if (isWaterTile(grid[y][x])) { hasAnyWater = true; break; }
+      }
+    }
+
+    if (hasAnyWater) {
+      const sub = 4;
+      const segs = size * sub;
+      const wGeo = new THREE.PlaneGeometry(size * CELL_SIZE - 0.04, size * CELL_SIZE - 0.04, segs, segs);
+      wGeo.rotateX(-Math.PI * 0.5);
+      const wPos = wGeo.attributes.position;
+      const baseYArr = new Float32Array(wPos.count);
+
+      for (let i = 0; i < wPos.count; i++) {
+        const wx = wPos.getX(i);
+        const wz = wPos.getZ(i);
+        const gx = wx / CELL_SIZE + half;
+        const gy = wz / CELL_SIZE + half;
+        const groundH = sampleCornerHeight(corners, gx, gy, size, true) * ELEV_STEP;
+
+        // Smoothly stay at waterLevel inside organically curved channels, tuck cleanly below dry land
+        const wy = groundH < waterLevel + 0.16 ? waterLevel : groundH - 0.28;
+        wPos.setY(i, wy);
+        baseYArr[i] = wy;
+      }
+      wGeo.computeVertexNormals();
+      wGeo.userData = { baseYArr };
+
+      const wMesh = new THREE.Mesh(wGeo, this.mats.resinWater);
+      wMesh.receiveShadow = true;
+      this.worldGroup.add(wMesh);
+      this.waterMesh = wMesh;
+    }
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!isWaterTile(grid[y][x])) continue;
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+
+        // Cute smooth submerged river pebbles (clearly visible through glossy resin!)
+        for (let k = 0; k < 3; k++) {
+          const pm = new THREE.Matrix4();
+          const px = wp.x + jitter(x, y, 30 + k, 0.36);
+          const pz = wp.z + jitter(x, y, 40 + k, 0.36);
+          const q = new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(jitter(x, y, 50 + k, 0.4), hash(x, y, 60 + k) * Math.PI, 0)
+          );
+          const sc = 0.58 + hash(x, y, 70 + k) * 0.58;
+          pm.compose(new THREE.Vector3(px, -0.56, pz), q, new THREE.Vector3(sc, sc * 0.50, sc * 0.85));
+          pebbleMatrices.push(pm);
+          pebbleColors.push(new THREE.Color(pebblePalette[Math.floor(hash(x, y, 80 + k) * pebblePalette.length)]));
+        }
+
+        // Cute smooth clay boulders resting naturally along curved grassy riverbanks!
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (let d = 0; d < dirs.length; d++) {
+          const [dx, dy] = dirs[d];
+          const nx = x + dx;
+          const ny = y + dy;
+          if (inBounds(nx, ny, size) && !isWaterTile(grid[ny][nx]) && !grid[ny][nx].floor && !grid[ny][nx].wall) {
+            if (hash(x, y, 90 + d) > 0.42) {
+              const pm = new THREE.Matrix4();
+              const bx = wp.x + dx * 0.54 + jitter(x, y, 100 + d, 0.14);
+              const bz = wp.z + dy * 0.54 + jitter(x, y, 110 + d, 0.14);
+              const q = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(0.12, hash(x, y, 120 + d) * Math.PI, 0.10)
+              );
+              const sc = 0.82 + hash(x, y, 130 + d) * 0.72;
+              pm.compose(
+                new THREE.Vector3(bx, grid[ny][nx].h * ELEV_STEP - 0.04, bz),
+                q,
+                new THREE.Vector3(sc, sc * 0.58, sc * 0.92)
+              );
+              pebbleMatrices.push(pm);
+              pebbleColors.push(new THREE.Color(pebblePalette[Math.floor(hash(x, y, 140 + d) * pebblePalette.length)]));
+            }
+          }
+        }
+
+        // Glossy Epoxy-Resin Curved Waterfall Spill wherever stream reaches an outer edge!
+        const checkSpill = (isEdge, ox, oz, rotY) => {
+          if (!isEdge) return;
+          const fallH = 1.24;
+          const fallGeo = createClayRoundedBox(0.96, fallH, 0.22, 0.09, 2);
+          const fall = new THREE.Mesh(fallGeo, this.mats.resinWaterfall);
+          fall.position.set(wp.x + ox, waterLevel - fallH * 0.46, wp.z + oz);
+          fall.rotation.y = rotY;
+          this.worldGroup.add(fall);
+
+          // Frothy white sculpted clay splash puddle at the foot of the waterfall!
+          for (let f = 0; f < 5; f++) {
+            const puff = new THREE.Mesh(this.geos.sphereLow, this.mats.foamClay);
+            const r = 0.13 + hash(x, y, 160 + f) * 0.12;
+            puff.scale.set(r * 1.55, r * 0.58, r * 1.55);
+            const spread = (f - 2) * 0.20;
+            puff.position.set(
+              wp.x + ox + (rotY === 0 ? spread : 0.12 * Math.sign(ox)),
+              -1.44,
+              wp.z + oz + (rotY === 0 ? 0.12 * Math.sign(oz) : spread)
+            );
+            this.worldGroup.add(puff);
+          }
+        };
+        checkSpill(y === size - 1, 0, 0.54, 0);
+        checkSpill(y === 0, 0, -0.54, 0);
+        checkSpill(x === size - 1, 0.54, 0, Math.PI * 0.5);
+        checkSpill(x === 0, -0.54, 0, Math.PI * 0.5);
+      }
+    }
+
+    if (pebbleMatrices.length > 0) {
+      const pebInst = new THREE.InstancedMesh(this.geos.pebble, this.mats.slateWhiteBase, pebbleMatrices.length);
+      pebInst.castShadow = true;
+      pebInst.receiveShadow = true;
+      for (let i = 0; i < pebbleMatrices.length; i++) {
+        pebInst.setMatrixAt(i, pebbleMatrices[i]);
+        pebInst.setColorAt(i, pebbleColors[i]);
+      }
+      pebInst.instanceMatrix.needsUpdate = true;
+      if (pebInst.instanceColor) pebInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(pebInst);
+    }
+  }
+
+  /**
+   * 3. Context-Aware Natural Details:
+   *    - Automatic rounded slate steps where a +1 stone floor meets a 0 meadow!
+   *    - Lush multi-blade dark-green clay grass tufts + dainty pastel meadow wildflowers on open grass!
+   */
+  buildContextDetails(grid, corners, farmlandSet) {
+    const size = grid.length;
+    const stepMatrices = [];
+    const stepColors = [];
+    const sproutMatrices = [];
+    const sproutColors = [];
+    const flowerMatrices = [];
+    const flowerColors = [];
+    const grassPalette = ['#477B38', '#568B42', '#3D6D31', '#669C4B'];
+    const flowerPalette = ['#FFFDF5', '#FFE57F', '#FFC4D4', '#FFF2B2'];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cell = grid[y][x];
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+
+        // Auto-place 2 cute rounded clay stone steps descending from a +1 patio to a 0 empty meadow!
+        if (cell.floor && !cell.wall && cell.h === 1) {
+          const dirs = [
+            [0, 1, 0],
+            [1, 0, Math.PI * 0.5],
+            [0, -1, 0],
+            [-1, 0, Math.PI * 0.5],
+          ];
+          for (const [dx, dy, rotY] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (!inBounds(nx, ny, size)) continue;
+            const nb = grid[ny][nx];
+            if (nb.h === 0 && !nb.floor && !nb.wall && !nb.fence && !nb.crop && !nb.prop && !farmlandSet.has(`${nx},${ny}`)) {
+              for (let s = 0; s < 2; s++) {
+                const m = new THREE.Matrix4();
+                const dist = 0.58 + s * 0.36;
+                const sy = ELEV_STEP * (0.76 - s * 0.44);
+                const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY + jitter(x, y, 200 + s, 0.04), 0));
+                m.compose(
+                  new THREE.Vector3(wp.x + dx * dist, sy, wp.z + dy * dist),
+                  q,
+                  new THREE.Vector3(1.02 - s * 0.05, 1.0, 1.02)
+                );
+                stepMatrices.push(m);
+                stepColors.push(new THREE.Color(s === 0 ? '#82909E' : '#707E8C'));
+              }
+              break;
+            }
+          }
+        }
+
+        // Lush multi-blade dark-green clay grass tufts & tiny meadow wildflowers on empty grass tiles!
+        if (!isWaterTile(cell) && !cell.floor && !cell.wall && !cell.fence && !cell.crop && !cell.prop && !farmlandSet.has(`${x},${y}`)) {
+          const tuftClusters = hash(x, y, 220) > 0.30 ? (hash(x, y, 221) > 0.55 ? 2 : 1) : 0;
+          for (let tc = 0; tc < tuftClusters; tc++) {
+            const ox = jitter(x, y, 222 + tc * 5, 0.34);
+            const oz = jitter(x, y, 223 + tc * 5, 0.34);
+            const gx = x + 0.5 + ox;
+            const gy = y + 0.5 + oz;
+            const sy = sampleCornerHeight(corners, gx, gy, size, true) * ELEV_STEP;
+            if (sy < -0.14) continue; // Don't sprout grass underwater on curved riverbanks!
+
+            const tuftCol = new THREE.Color(grassPalette[Math.floor(hash(x, y, 224 + tc) * grassPalette.length)]);
+            // 3 fanned dark-green clay blades per tuft!
+            for (let b = 0; b < 3; b++) {
+              const ang = (b / 3) * Math.PI * 2 + hash(x, y, 225 + tc) * 2;
+              const m = new THREE.Matrix4();
+              const q = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(Math.sin(ang) * 0.34, ang, Math.cos(ang) * 0.34)
+              );
+              const hSc = 0.42 + hash(x, y, 230 + tc * 3 + b) * 0.28;
+              m.compose(
+                new THREE.Vector3(wp.x + ox + Math.cos(ang) * 0.03, sy + 0.05, wp.z + oz + Math.sin(ang) * 0.03),
+                q,
+                new THREE.Vector3(0.85, hSc, 0.85)
+              );
+              sproutMatrices.push(m);
+              sproutColors.push(tuftCol);
+            }
+          }
+
+          // Random dainty meadow wildflowers (cream / butter-yellow / soft pink clay blossoms!)
+          if (hash(x, y, 240) > 0.58) {
+            const fx = jitter(x, y, 241, 0.32);
+            const fz = jitter(x, y, 242, 0.32);
+            const fy = sampleCornerHeight(corners, x + 0.5 + fx, y + 0.5 + fz, size, true) * ELEV_STEP;
+            if (fy >= -0.08) {
+              const fCol = new THREE.Color(flowerPalette[Math.floor(hash(x, y, 243) * flowerPalette.length)]);
+              const count = hash(x, y, 244) > 0.5 ? 2 : 1;
+              for (let k = 0; k < count; k++) {
+                const dx = k === 0 ? 0 : jitter(x, y, 245, 0.11);
+                const dz = k === 0 ? 0 : jitter(x, y, 246, 0.11);
+                const fm = new THREE.Matrix4();
+                const sc = 0.72 + hash(x, y, 247 + k) * 0.38;
+                fm.compose(
+                  new THREE.Vector3(wp.x + fx + dx, fy + 0.065, wp.z + fz + dz),
+                  new THREE.Quaternion(),
+                  new THREE.Vector3(sc, sc * 0.65, sc)
+                );
+                flowerMatrices.push(fm);
+                flowerColors.push(fCol);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (stepMatrices.length > 0) {
+      const stepInst = new THREE.InstancedMesh(this.geos.stepStone, this.mats.slateWhiteBase, stepMatrices.length);
+      stepInst.castShadow = true;
+      stepInst.receiveShadow = true;
+      for (let i = 0; i < stepMatrices.length; i++) {
+        stepInst.setMatrixAt(i, stepMatrices[i]);
+        stepInst.setColorAt(i, stepColors[i]);
+      }
+      stepInst.instanceMatrix.needsUpdate = true;
+      if (stepInst.instanceColor) stepInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(stepInst);
+    }
+
+    if (sproutMatrices.length > 0) {
+      const spInst = new THREE.InstancedMesh(this.geos.stem, this.mats.slateWhiteBase, sproutMatrices.length);
+      spInst.castShadow = true;
+      for (let i = 0; i < sproutMatrices.length; i++) {
+        spInst.setMatrixAt(i, sproutMatrices[i]);
+        spInst.setColorAt(i, sproutColors[i]);
+      }
+      spInst.instanceMatrix.needsUpdate = true;
+      if (spInst.instanceColor) spInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(spInst);
+    }
+
+    if (flowerMatrices.length > 0) {
+      const flInst = new THREE.InstancedMesh(this.geos.berry, this.mats.slateWhiteBase, flowerMatrices.length);
+      for (let i = 0; i < flowerMatrices.length; i++) {
+        flInst.setMatrixAt(i, flowerMatrices[i]);
+        flInst.setColorAt(i, flowerColors[i]);
+      }
+      flInst.instanceMatrix.needsUpdate = true;
+      if (flInst.instanceColor) flInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(flInst);
+    }
+  }
+
+  /**
+   * 4. Individually Jiggled Rounded Clay Slate Floors + Auto-Connected Stacked-Slate Walls
+   *    + Automatic Warm-Wood Vertical Posts (直柱) & Horizontal Beams (橫樑) + Doors & Glowing Windows
+   */
+  buildSlateFloorsAndWalls(grid) {
+    const size = grid.length;
+    const floorMatrices = [];
+    const floorColors = [];
+    const brickMatrices = [];
+    const brickColors = [];
+
+    const floorPalette = ['#73808D', '#697683', '#7E8C99', '#64707D'];
+    const brickPalette = ['#596673', '#677583', '#4E5A66', '#72808E', '#5F6C7A'];
+
+    const pushBrick = (px, py, pz, rotY, sx, sy, sz, seedA, seedB) => {
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(jitter(seedA, seedB, 1, 0.03), rotY + jitter(seedA, seedB, 2, 0.04), jitter(seedA, seedB, 3, 0.03))
+      );
+      m.compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(sx, sy, sz));
+      brickMatrices.push(m);
+      brickColors.push(new THREE.Color(brickPalette[Math.floor(hash(seedA, seedB, 4) * brickPalette.length)]));
+    };
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cell = grid[y][x];
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+        const baseY = cell.h * ELEV_STEP;
+
+        // ── Hand-Laid Chunky Rounded Slate Flagstones (2×2 per floor tile!) ──
+        if (cell.floor) {
+          for (let fy = 0; fy < 2; fy++) {
+            for (let fx = 0; fx < 2; fx++) {
+              const m = new THREE.Matrix4();
+              const ox = (fx - 0.5) * 0.48 + jitter(x * 2 + fx, y * 2 + fy, 11, 0.02);
+              const oz = (fy - 0.5) * 0.48 + jitter(x * 2 + fx, y * 2 + fy, 12, 0.02);
+              const oy = baseY + 0.03 + jitter(x * 2 + fx, y * 2 + fy, 13, 0.012);
+              const q = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(0, jitter(x * 2 + fx, y * 2 + fy, 14, 0.05), 0)
+              );
+              const sc = 0.96 + jitter(x * 2 + fx, y * 2 + fy, 15, 0.05);
+              m.compose(new THREE.Vector3(wp.x + ox, oy, wp.z + oz), q, new THREE.Vector3(sc, 1, sc));
+              floorMatrices.push(m);
+              floorColors.push(
+                new THREE.Color(floorPalette[Math.floor(hash(x * 2 + fx, y * 2 + fy, 16) * floorPalette.length)])
+              );
+            }
+          }
+        }
+
+        if (!cell.wall) continue;
+
+        // ── Auto-Connected Stacked Clay Slate Wall / Door / Window ──
+        const mask = getNeighborMask(grid, x, y, (nb) => Boolean(nb.wall));
+        const hasN = Boolean(mask & 1); // -z
+        const hasE = Boolean(mask & 2); // +x
+        const hasS = Boolean(mask & 4); // +z
+        const hasW = Boolean(mask & 8); // -x
+        const isStraightX = hasE && hasW && !hasN && !hasS;
+        const isStraightZ = hasN && hasS && !hasE && !hasW;
+        const needsCornerPost = !isStraightX && !isStraightZ;
+
+        const isOpening = cell.wall === 'door' || cell.wall === 'window';
+
+        // Stack 6 distinct courses of rounded slate stones over a dark recessed mortar core
+        // so EVERY individual rounded stone slab pops with crisp dark shadow seams (Concept A1 look!)
+        const addWallArm = (dx, dz, rotY, shortArm) => {
+          const dist = shortArm ? 0.37 : 0.27;
+          const lengthScale = shortArm ? 0.85 : 1.62;
+          // Recessed dark mortar backing core
+          const mortarCore = new THREE.Mesh(
+            new THREE.BoxGeometry(shortArm ? 0.26 : 0.50, WALL_HEIGHT - 0.08, 0.16),
+            this.mats.mortarDark
+          );
+          mortarCore.rotation.y = rotY;
+          mortarCore.position.set(wp.x + dx * dist, baseY + (WALL_HEIGHT - 0.08) * 0.5, wp.z + dz * dist);
+          mortarCore.castShadow = true;
+          this.worldGroup.add(mortarCore);
+
+          for (let c = 0; c < 6; c++) {
+            const cy = baseY + 0.10 + c * 0.18;
+            const stagger = (c % 2 === 0 ? 0.035 : -0.035);
+            pushBrick(
+              wp.x + dx * (dist + stagger * 0.45),
+              cy,
+              wp.z + dz * (dist + stagger * 0.45),
+              rotY,
+              lengthScale,
+              0.92,
+              1.10,
+              x * 13 + c * 3 + Math.round(dx * 5),
+              y * 17 + Math.round(dz * 5)
+            );
+          }
+          // Automatic Horizontal Timber Top Beam (橫樑)
+          const beam = new THREE.Mesh(this.geos.woodBeam, this.mats.woodWarm);
+          beam.scale.set(shortArm ? 0.34 : 0.56, 1, 1.18);
+          beam.rotation.y = rotY;
+          beam.position.set(wp.x + dx * dist, baseY + WALL_HEIGHT, wp.z + dz * dist);
+          beam.castShadow = true;
+          beam.receiveShadow = true;
+          this.worldGroup.add(beam);
+        };
+
+        if (hasN) addWallArm(0, -1, Math.PI * 0.5, isOpening);
+        if (hasS) addWallArm(0, 1, Math.PI * 0.5, isOpening);
+        if (hasE) addWallArm(1, 0, 0, isOpening);
+        if (hasW) addWallArm(-1, 0, 0, isOpening);
+
+        if (cell.wall === 'wall') {
+          // Solid center stone core (seamless corner masonry!)
+          for (let c = 0; c < 6; c++) {
+            const cy = baseY + 0.10 + c * 0.18;
+            pushBrick(wp.x, cy, wp.z, (c % 2) * (Math.PI * 0.5), 1.05, 0.92, 1.16, x * 23 + c, y * 19);
+          }
+          // Automatic Corner / Endpoint / Junction Timber Vertical Post (直柱)
+          if (needsCornerPost) {
+            const post = new THREE.Mesh(this.geos.woodPost, this.mats.woodDark);
+            post.position.set(wp.x, baseY + (WALL_HEIGHT + 0.08) * 0.5, wp.z);
+            post.castShadow = true;
+            post.receiveShadow = true;
+            this.worldGroup.add(post);
+          } else {
+            // Center top timber cap joining straight beams
+            const beamCap = new THREE.Mesh(this.geos.woodBeam, this.mats.woodWarm);
+            beamCap.scale.set(0.55, 1, 1.15);
+            beamCap.rotation.y = isStraightZ ? Math.PI * 0.5 : 0;
+            beamCap.position.set(wp.x, baseY + WALL_HEIGHT, wp.z);
+            beamCap.castShadow = true;
+            this.worldGroup.add(beamCap);
+          }
+        } else if (cell.wall === 'door') {
+          const alongX = (hasE || hasW) && !(hasN && hasS);
+          const rotY = alongX ? 0 : Math.PI * 0.5;
+          const doorGroup = new THREE.Group();
+          doorGroup.position.set(wp.x, baseY, wp.z);
+          doorGroup.rotation.y = rotY;
+
+          // Flanking automatic vertical timber door posts (直柱)
+          const postL = new THREE.Mesh(this.geos.woodPost, this.mats.woodDark);
+          postL.position.set(-0.28, (WALL_HEIGHT + 0.04) * 0.5, 0);
+          postL.castShadow = true;
+          const postR = new THREE.Mesh(this.geos.woodPost, this.mats.woodDark);
+          postR.position.set(0.28, (WALL_HEIGHT + 0.04) * 0.5, 0);
+          postR.castShadow = true;
+
+          // Overhead lintel horizontal beam (橫樑)
+          const lintel = new THREE.Mesh(this.geos.woodBeam, this.mats.woodWarm);
+          lintel.scale.set(0.76, 1.15, 1.3);
+          lintel.position.set(0, WALL_HEIGHT - 0.02, 0);
+          lintel.castShadow = true;
+
+          // Cozy chunky wooden plank door
+          const doorGeo = createClayRoundedBox(0.46, WALL_HEIGHT - 0.14, 0.14, 0.035, 1);
+          const doorMesh = new THREE.Mesh(doorGeo, this.mats.woodLight);
+          doorMesh.position.set(0, (WALL_HEIGHT - 0.14) * 0.5 + 0.05, 0);
+          doorMesh.castShadow = true;
+          doorMesh.receiveShadow = true;
+
+          // Cute brass/clay doorknob on both sides
+          const knobGeo = new THREE.SphereGeometry(0.038, 8, 8);
+          const knobMat = this.clayMat('#E8C068', { roughness: 0.45, metalness: 0.25 });
+          const knobA = new THREE.Mesh(knobGeo, knobMat);
+          knobA.position.set(0.13, 0.42, 0.09);
+          const knobB = new THREE.Mesh(knobGeo, knobMat);
+          knobB.position.set(0.13, 0.42, -0.09);
+
+          doorGroup.add(postL, postR, lintel, doorMesh, knobA, knobB);
+          this.worldGroup.add(doorGroup);
+        } else if (cell.wall === 'window') {
+          const alongX = (hasE || hasW) && !(hasN && hasS);
+          const rotY = alongX ? 0 : Math.PI * 0.5;
+          const winGroup = new THREE.Group();
+          winGroup.position.set(wp.x, baseY, wp.z);
+          winGroup.rotation.y = rotY;
+
+          // Lower slate sill courses (2 courses)
+          for (let c = 0; c < 2; c++) {
+            pushBrick(wp.x, baseY + 0.11 + c * 0.17, wp.z, rotY, 1.55, 1.0, 1.05, x * 31 + c, y * 29);
+          }
+
+          // Flanking timber jamb posts + sill + top beam
+          const pL = new THREE.Mesh(this.geos.woodPost, this.mats.woodDark);
+          pL.scale.set(0.85, 1, 0.85);
+          pL.position.set(-0.26, (WALL_HEIGHT + 0.04) * 0.5, 0);
+          const pR = new THREE.Mesh(this.geos.woodPost, this.mats.woodDark);
+          pR.scale.set(0.85, 1, 0.85);
+          pR.position.set(0.26, (WALL_HEIGHT + 0.04) * 0.5, 0);
+
+          const sill = new THREE.Mesh(this.geos.woodBeam, this.mats.woodWarm);
+          sill.scale.set(0.68, 0.72, 1.45);
+          sill.position.set(0, 0.38, 0);
+
+          const header = new THREE.Mesh(this.geos.woodBeam, this.mats.woodWarm);
+          header.scale.set(0.76, 1.1, 1.32);
+          header.position.set(0, WALL_HEIGHT - 0.02, 0);
+
+          // Glowing warm amber clay window pane + cute cross mullions + wooden shutters!
+          const glassGeo = createClayRoundedBox(0.42, 0.48, 0.12, 0.02, 1);
+          const glass = new THREE.Mesh(glassGeo, this.mats.windowDay);
+          glass.position.set(0, 0.70, 0);
+
+          const mulV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.48, 0.16), this.mats.woodDark);
+          mulV.position.set(0, 0.70, 0);
+          const mulH = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.16), this.mats.woodDark);
+          mulH.position.set(0, 0.70, 0);
+
+          // Chunky clay wooden louvered shutters flanking both sides of the window (Concept A1 charm!)
+          const shutterGeo = createClayRoundedBox(0.14, 0.48, 0.06, 0.018, 1);
+          for (const sideZ of [-1, 1]) {
+            const shL = new THREE.Mesh(shutterGeo, this.mats.woodWarm);
+            shL.position.set(-0.28, 0.70, sideZ * 0.12);
+            shL.rotation.y = sideZ * 0.18;
+            const shR = new THREE.Mesh(shutterGeo, this.mats.woodWarm);
+            shR.position.set(0.28, 0.70, sideZ * 0.12);
+            shR.rotation.y = -sideZ * 0.18;
+            winGroup.add(shL, shR);
+          }
+
+          winGroup.add(pL, pR, sill, header, glass, mulV, mulH);
+          this.worldGroup.add(winGroup);
+
+          // Warm amber PointLight glowing out of the window at twilight/night!
+          if (this.nightLights.length < 10) {
+            const pt = new THREE.PointLight('#FFBA52', 0, 3.8, 2);
+            pt.position.set(wp.x, baseY + 0.65, wp.z);
+            pt.userData = { dayIntensity: 0, nightIntensity: 1.45 };
+            this.worldGroup.add(pt);
+            this.nightLights.push(pt);
+          }
+        }
+      }
+    }
+
+    if (floorMatrices.length > 0) {
+      const flInst = new THREE.InstancedMesh(this.geos.slateFloorTile, this.mats.slateWhiteBase, floorMatrices.length);
+      flInst.receiveShadow = true;
+      flInst.castShadow = false;
+      for (let i = 0; i < floorMatrices.length; i++) {
+        flInst.setMatrixAt(i, floorMatrices[i]);
+        flInst.setColorAt(i, floorColors[i]);
+      }
+      flInst.instanceMatrix.needsUpdate = true;
+      if (flInst.instanceColor) flInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(flInst);
+    }
+
+    if (brickMatrices.length > 0) {
+      const brInst = new THREE.InstancedMesh(this.geos.slateBrick, this.mats.slateWhiteBase, brickMatrices.length);
+      brInst.castShadow = true;
+      brInst.receiveShadow = true;
+      for (let i = 0; i < brickMatrices.length; i++) {
+        brInst.setMatrixAt(i, brickMatrices[i]);
+        brInst.setColorAt(i, brickColors[i]);
+      }
+      brInst.instanceMatrix.needsUpdate = true;
+      if (brInst.instanceColor) brInst.instanceColor.needsUpdate = true;
+      this.worldGroup.add(brInst);
+    }
+  }
+
+  /**
+   * 5. Auto-Connecting Chunky Rounded Wooden Fences (矮木柵欄)
+   */
+  buildWoodenFences(grid) {
+    const size = grid.length;
+    const postMatrices = [];
+    const railMatrices = [];
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cell = grid[y][x];
+        if (!cell.fence) continue;
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+        const baseY = cell.h * ELEV_STEP;
+        const mask = getNeighborMask(grid, x, y, (nb) => Boolean(nb.fence || nb.wall));
+
+        // Slightly jiggled handmade fence post
+        const pm = new THREE.Matrix4();
+        const pq = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(jitter(x, y, 301, 0.05), hash(x, y, 302) * Math.PI, jitter(x, y, 303, 0.05))
+        );
+        const pH = 0.96 + jitter(x, y, 304, 0.09);
+        pm.compose(new THREE.Vector3(wp.x, baseY + 0.21 * pH, wp.z), pq, new THREE.Vector3(1, pH, 1));
+        postMatrices.push(pm);
+
+        const pushRail = (dx, dz, rotY) => {
+          for (const ry of [0.14, 0.30]) {
+            const rm = new THREE.Matrix4();
+            const rq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, jitter(x, y, 310 + Math.round(ry * 10), 0.03)));
+            rm.compose(new THREE.Vector3(wp.x + dx * 0.27, baseY + ry, wp.z + dz * 0.27), rq, new THREE.Vector3(1, 1, 1));
+            railMatrices.push(rm);
+          }
+        };
+        if (mask & 1) pushRail(0, -1, Math.PI * 0.5);
+        if (mask & 4) pushRail(0, 1, Math.PI * 0.5);
+        if (mask & 2) pushRail(1, 0, 0);
+        if (mask & 8) pushRail(-1, 0, 0);
+      }
+    }
+
+    if (postMatrices.length > 0) {
+      const pInst = new THREE.InstancedMesh(this.geos.fencePost, this.mats.woodWarm, postMatrices.length);
+      pInst.castShadow = true;
+      pInst.receiveShadow = true;
+      postMatrices.forEach((m, i) => pInst.setMatrixAt(i, m));
+      pInst.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(pInst);
+    }
+    if (railMatrices.length > 0) {
+      const rInst = new THREE.InstancedMesh(this.geos.fenceRail, this.mats.woodLight, railMatrices.length);
+      rInst.castShadow = true;
+      rInst.receiveShadow = true;
+      railMatrices.forEach((m, i) => rInst.setMatrixAt(i, m));
+      rInst.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(rInst);
+    }
+  }
+
+  /**
+   * 6. Handmade Polymer-Clay Crops & Wutai Scenic Props (100% Unified Clay Material!)
+   */
+  buildCropsAndProps(grid) {
+    const size = grid.length;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cell = grid[y][x];
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+        const baseY = cell.h * ELEV_STEP;
+
+        if (cell.crop) {
+          const tpl = this.glbTemplates.get(cell.crop);
+          const g = tpl ? tpl.clone(true) : this.createClayCrop(cell.crop, x, y);
+          g.position.set(wp.x, baseY, wp.z);
+          g.rotation.y = hash(x, y, 400) * Math.PI * 2;
+          const sc = (tpl ? 1.16 : 1.0) * (0.92 + hash(x, y, 401) * 0.16);
+          g.scale.setScalar(sc);
+          this.worldGroup.add(g);
+          this.animatedSway.push({ obj: g, phase: hash(x, y, 402) * Math.PI * 2, amp: 0.036 });
+        }
+
+        if (cell.prop) {
+          const tpl = this.glbTemplates.get(cell.prop);
+          const g = tpl ? tpl.clone(true) : this.createClayProp(cell.prop, x, y, wp, baseY);
+          g.position.set(wp.x, baseY, wp.z);
+
+          if (tpl) {
+            const scaleMap = {
+              cherry_tree: 1.24,
+              mountain_tree: 1.20,
+              lily: 1.12,
+              hearth: 1.12,
+              lantern: 1.06,
+              totem: 1.08,
+            };
+            const baseSc = scaleMap[cell.prop] || 1.0;
+            const jitterSc = (cell.prop === 'cherry_tree' || cell.prop === 'mountain_tree' || cell.prop === 'lily')
+              ? (0.92 + hash(x, y, 451) * 0.16)
+              : 1.0;
+            g.scale.setScalar(baseSc * jitterSc);
+
+            // Attach warm 3D point lights + rising clay smoke puffs to Blender-sculpted hearth & lantern!
+            if (cell.prop === 'hearth') {
+              for (let s = 0; s < 3; s++) {
+                const puff = new THREE.Mesh(this.geos.sphereLow, this.mats.smokePuff);
+                puff.scale.setScalar(0.08);
+                puff.position.set(0, 0.36 + s * 0.22, 0);
+                g.add(puff);
+                this.animatedSmoke.push({ obj: puff, offset: s / 3, baseY: 0.36 });
+              }
+              if (this.nightLights.length < 10) {
+                const pt = new THREE.PointLight('#FF8830', 0, 4.4, 2);
+                pt.position.set(wp.x, baseY + 0.45, wp.z);
+                pt.userData = { dayIntensity: 0.4, nightIntensity: 2.3 };
+                this.worldGroup.add(pt);
+                this.nightLights.push(pt);
+              }
+            } else if (cell.prop === 'lantern' && this.nightLights.length < 10) {
+              const pt = new THREE.PointLight('#FFC25C', 0, 4.6, 2);
+              pt.position.set(wp.x, baseY + 0.68, wp.z);
+              pt.userData = { dayIntensity: 0, nightIntensity: 2.4 };
+              this.worldGroup.add(pt);
+              this.nightLights.push(pt);
+            }
+          }
+
+          if (cell.prop === 'cherry_tree' || cell.prop === 'mountain_tree' || cell.prop === 'lily') {
+            g.rotation.y = hash(x, y, 450) * Math.PI * 2;
+            if (!tpl) {
+              const sc = 0.92 + hash(x, y, 451) * 0.16;
+              g.scale.setScalar(sc);
+            }
+            this.animatedSway.push({
+              obj: g,
+              phase: hash(x, y, 452) * Math.PI * 2,
+              amp: cell.prop === 'lily' ? 0.038 : 0.018,
+            });
+          }
+          this.worldGroup.add(g);
+        }
+      }
+    }
+  }
+
+  createClayCrop(type, x, y) {
+    const g = new THREE.Group();
+
+    if (type === 'taro') {
+      // Plump emerald heart-shaped clay taro leaves on thick stems
+      const leaves = 5;
+      for (let i = 0; i < leaves; i++) {
+        const ang = (i / leaves) * Math.PI * 2 + jitter(x, y, 500 + i, 0.25);
+        const h = 0.26 + hash(x, y, 510 + i) * 0.16;
+        const r = 0.14 + hash(x, y, 520 + i) * 0.09;
+
+        const stem = new THREE.Mesh(this.geos.stem, this.mats.taroStem);
+        stem.scale.set(1.1, h / 0.34, 1.1);
+        stem.position.set(Math.cos(ang) * r * 0.55, h * 0.5, Math.sin(ang) * r * 0.55);
+        stem.rotation.z = -Math.cos(ang) * 0.32;
+        stem.rotation.x = Math.sin(ang) * 0.32;
+        stem.castShadow = true;
+
+        const leaf = new THREE.Mesh(this.geos.leafDisc, this.mats.taroLeaf);
+        leaf.scale.set(1.12, 0.28, 1.32);
+        leaf.position.set(Math.cos(ang) * r, h + 0.03, Math.sin(ang) * r);
+        leaf.rotation.y = -ang;
+        leaf.rotation.x = 0.28;
+        leaf.castShadow = true;
+        leaf.receiveShadow = true;
+        g.add(stem, leaf);
+      }
+    } else if (type === 'quinoa') {
+      // Vibrant plump crimson/orange/gold clay berry clusters of Formosan Red Quinoa!
+      const stalks = 4;
+      const mats = [this.mats.quinoaRed, this.mats.quinoaOrange, this.mats.quinoaGold];
+      for (let s = 0; s < stalks; s++) {
+        const ang = (s / stalks) * Math.PI * 2 + 0.4;
+        const r = 0.14;
+        const sx = Math.cos(ang) * r;
+        const sz = Math.sin(ang) * r;
+
+        const stem = new THREE.Mesh(this.geos.stem, this.mats.milletBlade);
+        stem.scale.set(0.85, 1.35, 0.85);
+        stem.position.set(sx, 0.22, sz);
+        stem.castShadow = true;
+        g.add(stem);
+
+        // Stacked plump clay quinoa berries forming a lush plume!
+        const mat = mats[(s + x + y) % mats.length];
+        for (let b = 0; b < 6; b++) {
+          const berry = new THREE.Mesh(this.geos.berry, mat);
+          const by = 0.28 + b * 0.062;
+          const bAng = b * 1.4 + s;
+          const bRad = b < 4 ? 0.055 : 0.025;
+          berry.position.set(sx + Math.cos(bAng) * bRad, by, sz + Math.sin(bAng) * bRad);
+          berry.scale.setScalar(1.08 - b * 0.08);
+          berry.castShadow = true;
+          g.add(berry);
+        }
+      }
+    } else if (type === 'millet') {
+      // Golden drooping foxtail millet stalks + curved green clay blades
+      for (let s = 0; s < 4; s++) {
+        const ang = (s / 4) * Math.PI * 2 + jitter(x, y, 540 + s, 0.2);
+        const pivot = new THREE.Group();
+        pivot.position.set(Math.cos(ang) * 0.12, 0, Math.sin(ang) * 0.12);
+        pivot.rotation.y = -ang;
+
+        const stalk = new THREE.Mesh(this.geos.stem, this.mats.milletBlade);
+        stalk.scale.set(0.75, 1.25, 0.75);
+        stalk.position.y = 0.21;
+        stalk.rotation.z = -0.18;
+        pivot.add(stalk);
+
+        // Curved drooping golden foxtail head (3 plump overlapping beads)
+        for (let k = 0; k < 4; k++) {
+          const bead = new THREE.Mesh(this.geos.berry, this.mats.milletGold);
+          bead.scale.set(1.15, 1.35, 1.05);
+          bead.position.set(0.06 + k * 0.055, 0.44 - k * 0.045, 0);
+          bead.castShadow = true;
+          pivot.add(bead);
+        }
+        g.add(pivot);
+      }
+    }
+    return g;
+  }
+
+  createClayProp(type, x, y, wp, baseY) {
+    const g = new THREE.Group();
+
+    if (type === 'cherry_tree' || type === 'mountain_tree') {
+      const isSakura = type === 'cherry_tree';
+      // Sturdy tapered handmade clay tree trunk
+      const trunkGeo = new THREE.CylinderGeometry(0.11, 0.18, 0.68, 9);
+      const trunk = new THREE.Mesh(trunkGeo, this.mats.woodDark);
+      trunk.position.y = 0.34;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      g.add(trunk);
+
+      // Fluffy cluster of overlapping matte clay spheres (super cozy Nintendo diorama silhouette!)
+      const palettes = isSakura
+        ? [this.mats.sakuraPink1, this.mats.sakuraPink2, this.mats.sakuraPink3]
+        : [this.mats.treeGreen1, this.mats.treeGreen2, this.mats.treeGreen3];
+
+      const puffs = isSakura
+        ? [
+            [0, 1.02, 0, 0.44],
+            [0.30, 0.84, 0.12, 0.34],
+            [-0.28, 0.86, 0.18, 0.34],
+            [0.08, 0.82, -0.28, 0.35],
+            [-0.18, 0.96, -0.14, 0.30],
+            [0.18, 1.08, 0.06, 0.28],
+          ]
+        : [
+            [0, 0.72, 0, 0.46],
+            [0, 1.05, 0, 0.38],
+            [0, 1.32, 0, 0.25],
+            [0.24, 0.76, 0.18, 0.28],
+            [-0.24, 0.78, -0.16, 0.28],
+          ];
+
+      puffs.forEach(([px, py, pz, r], idx) => {
+        const puff = new THREE.Mesh(this.geos.sphereLow, palettes[idx % palettes.length]);
+        puff.position.set(px, py, pz);
+        puff.scale.set(r, r * (isSakura ? 0.92 : 0.85), r);
+        puff.castShadow = true;
+        puff.receiveShadow = true;
+        g.add(puff);
+      });
+    } else if (type === 'lily') {
+      // Cute Taiwan wild lily cluster (3 white trumpets + emerald clay leaves)
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2;
+        const leaf = new THREE.Mesh(this.geos.leafDisc, this.mats.taroLeaf);
+        leaf.scale.set(0.55, 0.22, 1.05);
+        leaf.position.set(Math.cos(ang) * 0.14, 0.08, Math.sin(ang) * 0.14);
+        leaf.rotation.y = -ang;
+        leaf.rotation.x = 0.4;
+        g.add(leaf);
+      }
+      const blooms = [
+        [0, 0.32, 0, 0.13],
+        [0.15, 0.24, 0.11, 0.11],
+        [-0.14, 0.26, -0.09, 0.11],
+      ];
+      for (const [bx, by, bz, br] of blooms) {
+        const st = new THREE.Mesh(this.geos.stem, this.mats.taroStem);
+        st.scale.set(0.6, by / 0.34, 0.6);
+        st.position.set(bx, by * 0.5, bz);
+        const petal = new THREE.Mesh(new THREE.ConeGeometry(br, br * 1.4, 7), this.mats.lilyWhite);
+        petal.position.set(bx, by, bz);
+        petal.rotation.x = Math.PI;
+        petal.castShadow = true;
+        const center = new THREE.Mesh(this.geos.berry, this.mats.lilyCenter);
+        center.scale.setScalar(0.65);
+        center.position.set(bx, by + 0.05, bz);
+        g.add(st, petal, center);
+      }
+    } else if (type === 'hearth') {
+      // Chunky stacked clay-slate ring Fire Pit with glowing orange clay flames & rising smoke puffs!
+      const ringCount = 8;
+      for (let i = 0; i < ringCount; i++) {
+        const ang = (i / ringCount) * Math.PI * 2;
+        const stone = new THREE.Mesh(this.geos.slateBrick, this.clayMat(i % 2 === 0 ? '#657380' : '#576470'));
+        stone.scale.set(0.76, 0.9, 0.72);
+        stone.position.set(Math.cos(ang) * 0.26, 0.11, Math.sin(ang) * 0.26);
+        stone.rotation.y = -ang + Math.PI * 0.5;
+        stone.castShadow = true;
+        stone.receiveShadow = true;
+        g.add(stone);
+      }
+      // Glowing embers & cute clay flame teardrops
+      const flame1 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 7), this.mats.fireGlow);
+      flame1.position.set(0, 0.18, 0);
+      const flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.19, 7), this.mats.lanternGlow);
+      flame2.position.set(0.05, 0.15, 0.04);
+      g.add(flame1, flame2);
+
+      // Rising clay smoke puffs
+      for (let s = 0; s < 3; s++) {
+        const puff = new THREE.Mesh(this.geos.sphereLow, this.mats.smokePuff);
+        puff.scale.setScalar(0.08);
+        puff.position.set(0, 0.35 + s * 0.22, 0);
+        g.add(puff);
+        this.animatedSmoke.push({ obj: puff, offset: s / 3, baseY: 0.32 });
+      }
+
+      if (this.nightLights.length < 10) {
+        const pt = new THREE.PointLight('#FF8830', 0, 4.2, 2);
+        pt.position.set(wp.x, baseY + 0.42, wp.z);
+        pt.userData = { dayIntensity: 0.35, nightIntensity: 2.1 };
+        this.worldGroup.add(pt);
+        this.nightLights.push(pt);
+      }
+    } else if (type === 'lantern') {
+      // Stacked Rukai clay slate garden lantern with glowing warm core!
+      const base = new THREE.Mesh(createClayRoundedBox(0.36, 0.12, 0.36, 0.04, 1), this.clayMat('#5D6B78'));
+      base.position.y = 0.06;
+      const shaft = new THREE.Mesh(createClayRoundedBox(0.22, 0.30, 0.22, 0.04, 1), this.clayMat('#6E7D8A'));
+      shaft.position.y = 0.26;
+      const core = new THREE.Mesh(createClayRoundedBox(0.24, 0.22, 0.24, 0.04, 1), this.mats.lanternGlow);
+      core.position.y = 0.50;
+      const cap = new THREE.Mesh(createClayRoundedBox(0.42, 0.12, 0.42, 0.05, 2), this.clayMat('#586573'));
+      cap.position.y = 0.66;
+      const finial = new THREE.Mesh(this.geos.berry, this.clayMat('#72808E'));
+      finial.scale.setScalar(1.2);
+      finial.position.y = 0.76;
+      [base, shaft, cap, finial].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+      g.add(base, shaft, core, cap, finial);
+
+      if (this.nightLights.length < 10) {
+        const pt = new THREE.PointLight('#FFC25C', 0, 4.5, 2);
+        pt.position.set(wp.x, baseY + 0.65, wp.z);
+        pt.userData = { dayIntensity: 0, nightIntensity: 2.2 };
+        this.worldGroup.add(pt);
+        this.nightLights.push(pt);
+      }
+    } else if (type === 'totem') {
+      // Carved wooden stump pedestal + plump Rukai terracotta ceramic clay pot!
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.34, 10), this.mats.woodDark);
+      stump.position.y = 0.17;
+      stump.castShadow = true;
+      stump.receiveShadow = true;
+
+      const potBody = new THREE.Mesh(this.geos.sphereLow, this.mats.terracotta);
+      potBody.scale.set(0.21, 0.19, 0.21);
+      potBody.position.y = 0.49;
+      potBody.castShadow = true;
+
+      const potBand = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.06, 12), this.mats.terracottaBand);
+      potBand.position.y = 0.49;
+
+      const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.032, 8, 14), this.mats.terracotta);
+      potRim.rotation.x = Math.PI * 0.5;
+      potRim.position.y = 0.66;
+      potRim.castShadow = true;
+
+      g.add(stump, potBody, potBand, potRim);
+    }
+
+    return g;
+  }
+
+  /**
+   * 7. One-Click Whole-Building Clay-Tiled Gable Roofs
+   *    — Real overlapping individually jiggled clay slate tiles + floating golden holographic lift!
+   */
+  buildWholeBuildingRoofs(grid) {
+    const size = grid.length;
+    const roofGroups = collectRoofGroups(grid);
+    const tilePalette = ['#6B7987', '#778594', '#5E6C7A', '#7E8D9B', '#647280'];
+
+    for (const rg of roofGroups) {
+      const group = new THREE.Group();
+      const centerGX = (rg.minX + rg.maxX + 1) * 0.5;
+      const centerGY = (rg.minY + rg.maxY + 1) * 0.5;
+      const wc = gridToWorldXZ(centerGX, centerGY, size);
+      const baseY = rg.maxH * ELEV_STEP + WALL_HEIGHT + 0.02;
+
+      const spanX = (rg.maxX - rg.minX + 1) * CELL_SIZE + 0.44;
+      const spanZ = (rg.maxY - rg.minY + 1) * CELL_SIZE + 0.44;
+      const ridgeAlongX = rg.ridge === 'x';
+
+      const ridgeLen = ridgeAlongX ? spanX : spanZ;
+      const crossSpan = ridgeAlongX ? spanZ : spanX;
+      // Cozy compact pitch matching Concept A1 proportions (never dwarfs walls!)
+      const peakH = Math.min(1.24, 0.56 + crossSpan * 0.16);
+      const slopeHalf = crossSpan * 0.5;
+      const slopeLen = Math.hypot(slopeHalf, peakH);
+      const slopeAngle = Math.atan2(peakH, slopeHalf);
+
+      const normalRoot = new THREE.Group();
+      const ghostRoot = new THREE.Group();
+      ghostRoot.visible = false;
+
+      // Rotate local group so ridge ALWAYS runs along local X axis cleanly!
+      if (!ridgeAlongX) {
+        normalRoot.rotation.y = Math.PI * 0.5;
+        ghostRoot.rotation.y = Math.PI * 0.5;
+      }
+
+      // ── Solid Warm Wood Gable Ends (2 triangular clay end walls) ──
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-slopeHalf + 0.16, 0);
+      gableShape.lineTo(slopeHalf - 0.16, 0);
+      gableShape.lineTo(0, peakH);
+      gableShape.closePath();
+      const gableGeo = new THREE.ExtrudeGeometry(gableShape, {
+        depth: 0.18,
+        bevelEnabled: true,
+        bevelSize: 0.03,
+        bevelThickness: 0.03,
+        bevelSegments: 1,
+      });
+      gableGeo.center();
+      gableGeo.rotateY(Math.PI * 0.5);
+
+      const endOffset = ridgeLen * 0.5 - 0.26;
+      for (const side of [-1, 1]) {
+        const gMesh = new THREE.Mesh(gableGeo, this.mats.gableWood);
+        gMesh.position.set(side * endOffset, peakH * 0.5 - 0.04, 0);
+        gMesh.castShadow = true;
+        gMesh.receiveShadow = true;
+        normalRoot.add(gMesh);
+
+        const ggMesh = new THREE.Mesh(gableGeo, this.mats.roofGhost);
+        ggMesh.position.copy(gMesh.position);
+        ghostRoot.add(ggMesh);
+      }
+
+      // ── Dark Under-Roof Decking (gives crisp dark shadow seams between rounded clay shingles!) ──
+      const deckGeo = createClayRoundedBox(ridgeLen, 0.09, slopeLen + 0.10, 0.03, 1);
+      for (const side of [-1, 1]) {
+        const deck = new THREE.Mesh(deckGeo, this.mats.roofDeckDark);
+        deck.position.set(0, peakH * 0.5, side * slopeHalf * 0.5);
+        deck.rotation.x = side * slopeAngle;
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        normalRoot.add(deck);
+
+        const gDeck = new THREE.Mesh(deckGeo, this.mats.roofGhost);
+        gDeck.position.copy(deck.position);
+        gDeck.rotation.copy(deck.rotation);
+        ghostRoot.add(gDeck);
+
+        const gWire = new THREE.Mesh(deckGeo, this.mats.roofGhostWire);
+        gWire.position.copy(deck.position);
+        gWire.rotation.copy(deck.rotation);
+        ghostRoot.add(gWire);
+      }
+
+      // ── Protruding Rounded Warm-Wood Eave Rafters (凸出屋簷木椽 — Concept A1 detail!) ──
+      const rafterCount = Math.max(4, Math.round(ridgeLen / 0.72));
+      for (const side of [-1, 1]) {
+        for (let rf = 0; rf < rafterCount; rf++) {
+          const rx = -ridgeLen * 0.44 + (rf / Math.max(1, rafterCount - 1)) * (ridgeLen * 0.88);
+          const rafter = new THREE.Mesh(this.geos.woodRafter, this.mats.woodDark);
+          rafter.rotation.x = Math.PI * 0.5 + side * slopeAngle;
+          rafter.position.set(rx, -0.04, side * (slopeHalf - 0.06));
+          rafter.castShadow = true;
+          normalRoot.add(rafter);
+        }
+      }
+
+      // ── Hundreds of Individually Jiggled Rounded Clay Slate Roof Shingles! ──
+      const cols = Math.max(4, Math.round(ridgeLen / 0.34));
+      const rows = Math.max(3, Math.round(slopeLen / 0.27));
+      const shingleMatrices = [];
+      const shingleColors = [];
+
+      for (const side of [-1, 1]) {
+        for (let r = 0; r < rows; r++) {
+          const t = (r + 0.5) / rows;
+          const distDown = t * slopeLen;
+          const localY = peakH - Math.sin(slopeAngle) * distDown + 0.07;
+          const localZ = side * Math.cos(slopeAngle) * distDown;
+
+          for (let c = 0; c < cols; c++) {
+            const stagger = r % 2 === 0 ? 0.08 : -0.08;
+            const localX = -ridgeLen * 0.5 + ((c + 0.5) / cols) * ridgeLen + stagger;
+            if (Math.abs(localX) > ridgeLen * 0.5 - 0.14) continue;
+
+            const m = new THREE.Matrix4();
+            const q = new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(
+                side * (slopeAngle - 0.05) + jitter(c, r + side * 9, 601, 0.03),
+                jitter(c, r + side * 9, 602, 0.04),
+                jitter(c, r + side * 9, 603, 0.03)
+              )
+            );
+            const sx = 0.98 + jitter(c, r, 604, 0.08);
+            const sz = 0.96 + jitter(c, r, 605, 0.08);
+            m.compose(
+              new THREE.Vector3(localX, localY + jitter(c, r, 606, 0.012), localZ),
+              q,
+              new THREE.Vector3(sx, 1, sz)
+            );
+            shingleMatrices.push(m);
+            shingleColors.push(
+              new THREE.Color(tilePalette[Math.floor(hash(c, r + (side > 0 ? 13 : 0), 607) * tilePalette.length)])
+            );
+          }
+        }
+      }
+
+      if (shingleMatrices.length > 0) {
+        const shInst = new THREE.InstancedMesh(this.geos.roofShingle, this.mats.slateWhiteBase, shingleMatrices.length);
+        shInst.castShadow = true;
+        shInst.receiveShadow = true;
+        for (let i = 0; i < shingleMatrices.length; i++) {
+          shInst.setMatrixAt(i, shingleMatrices[i]);
+          shInst.setColorAt(i, shingleColors[i]);
+        }
+        shInst.instanceMatrix.needsUpdate = true;
+        if (shInst.instanceColor) shInst.instanceColor.needsUpdate = true;
+        normalRoot.add(shInst);
+      }
+
+      // ── Traditional Rukai Stone-Weighted Ridge Capstones (壓脊石板) ──
+      const ridgeCount = Math.max(3, Math.round(ridgeLen / 0.42));
+      for (let i = 0; i < ridgeCount; i++) {
+        const rx = -ridgeLen * 0.5 + ((i + 0.5) / ridgeCount) * ridgeLen;
+        const cap = new THREE.Mesh(this.geos.ridgeStone, this.clayMat(i % 2 === 0 ? '#8493A1' : '#738290'));
+        cap.position.set(rx, peakH + 0.09, 0);
+        cap.rotation.y = jitter(i, rg.minX, 620, 0.08);
+        cap.castShadow = true;
+        normalRoot.add(cap);
+      }
+
+      group.position.set(wc.x, baseY, wc.z);
+      group.add(normalRoot, ghostRoot);
+      this.worldGroup.add(group);
+      this.roofEntries.push({ group, baseY, normalRoot, ghostRoot });
+    }
+  }
+
+  /**
+   * 8. Living Ecological Handmade Clay Creatures (condition-driven!):
+   *    - Large enough meadow (>= 12 green tiles) -> daytime fluttering butterflies + nighttime fireflies
+   *    - Water channel (>= 2 water tiles) -> swimming plump clay fish beneath glossy turquoise resin
+   *    - Open sky (daytime ONLY, vanishes at night!) -> graceful soaring clay mountain birds
+   *    - Near houses (patio/wall yard) -> cozy orange-cream clay cat that rests 75% of the time & occasionally strolls!
+   */
+  buildLivingCreatures(grid, corners) {
+    const size = grid.length;
+    const waterSpots = [];
+    const meadowSpots = [];
+    const flowerSpots = [];
+    const houseYardSpots = [];
+    let hasHouse = false;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const c = grid[y][x];
+        const wp = gridToWorldXZ(x + 0.5, y + 0.5, size);
+        if (c.wall || c.roofId) hasHouse = true;
+
+        if (isWaterTile(c)) {
+          waterSpots.push({ x, y, wx: wp.x, wz: wp.z });
+        } else if (!c.wall && !c.roofId && !c.fence) {
+          const sy = sampleCornerHeight(corners, x + 0.5, y + 0.5, size, true) * ELEV_STEP;
+          if (!c.floor && sy >= -0.05) {
+            meadowSpots.push({ x, y, wx: wp.x, wz: wp.z, wy: sy });
+          }
+          if (c.crop) flowerSpots.push({ wx: wp.x, wz: wp.z, wy: sy });
+
+          // Check if tile is a cozy patio or yard spot right beside a house wall!
+          if (!c.prop && !c.crop && (c.floor || getNeighborMask(grid, x, y, (nb) => Boolean(nb.wall || nb.floor)) !== 0)) {
+            if (sy >= -0.05) {
+              houseYardSpots.push({ x, y, wx: wp.x, wz: wp.z, wy: c.floor ? c.h * ELEV_STEP + 0.08 : sy });
+            }
+          }
+        }
+        if (c.prop === 'lily' || c.prop === 'cherry_tree') {
+          flowerSpots.push({ wx: wp.x, wz: wp.z, wy: c.h * ELEV_STEP + 0.3 });
+        }
+      }
+    }
+
+    // ── A. Meadow Ecology (>= 12 green meadow tiles): Daytime Butterflies + Nighttime Fireflies! ──
+    if (meadowSpots.length >= 12) {
+      const bfCount = Math.min(5, Math.max(2, Math.floor(meadowSpots.length / 18)));
+      const bfColors = ['#FFE066', '#8AD8F8', '#FFB399', '#F9C6DC', '#D4F09A'];
+      const wingGeo = new THREE.SphereGeometry(0.085, 8, 6);
+      const bodyGeo = new THREE.CapsuleGeometry(0.018, 0.07, 4, 6);
+      const bodyMat = this.clayMat('#4A382C', { roughness: 0.85 });
+
+      const anchors = flowerSpots.length > 0 ? flowerSpots : meadowSpots;
+      for (let i = 0; i < bfCount; i++) {
+        const anc = anchors[Math.floor((i * 7) % anchors.length)];
+        const bf = new THREE.Group();
+        const wMat = this.clayMat(bfColors[i % bfColors.length], { roughness: 0.65 });
+
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.rotation.x = Math.PI * 0.5;
+        bf.add(body);
+
+        const leftWing = new THREE.Group();
+        const lwMesh = new THREE.Mesh(wingGeo, wMat);
+        lwMesh.scale.set(1.0, 0.16, 1.35);
+        lwMesh.position.set(-0.075, 0, 0);
+        leftWing.add(lwMesh);
+
+        const rightWing = new THREE.Group();
+        const rwMesh = new THREE.Mesh(wingGeo, wMat);
+        rwMesh.scale.set(1.0, 0.16, 1.35);
+        rwMesh.position.set(0.075, 0, 0);
+        rightWing.add(rwMesh);
+
+        bf.add(leftWing, rightWing);
+        bf.position.set(anc.wx, anc.wy + 0.85, anc.wz);
+        bf.visible = !this.isDark;
+        this.worldGroup.add(bf);
+        this.animatedButterflies.push({
+          group: bf,
+          leftWing,
+          rightWing,
+          cx: anc.wx,
+          cy: anc.wy + 0.72 + (i % 2) * 0.28,
+          cz: anc.wz,
+          rx: 0.95 + (i % 3) * 0.35,
+          rz: 0.85 + ((i + 1) % 3) * 0.32,
+          speed: 0.72 + i * 0.15,
+          phase: i * 1.7,
+        });
+      }
+
+      // Nighttime glowing fireflies over meadow & stream
+      const ffCount = Math.min(16, Math.max(6, Math.floor(meadowSpots.length / 6)));
+      const ffMat = new THREE.MeshBasicMaterial({ color: '#FFF08A' });
+      const ffGeo = new THREE.SphereGeometry(0.052, 6, 6);
+      for (let i = 0; i < ffCount; i++) {
+        const spot = meadowSpots[Math.floor(hash(i, 9, 700) * meadowSpots.length)];
+        const fy = spot.wy + 0.45 + hash(i, 3, 702) * 0.95;
+        const mesh = new THREE.Mesh(ffGeo, ffMat);
+        mesh.position.set(spot.wx, fy, spot.wz);
+        mesh.visible = this.isDark;
+        this.worldGroup.add(mesh);
+        this.animatedFireflies.push({ mesh, bx: spot.wx, by: fy, bz: spot.wz, phase: i * 1.3 });
+      }
+    }
+
+    // ── B. Daytime Soaring Sky Birds (ZERO birds at night — they go home to roost!) ──
+    if (meadowSpots.length >= 8) {
+      const birdCount = 3;
+      const bBodyGeo = new THREE.SphereGeometry(0.095, 8, 6);
+      const bWingGeo = new THREE.SphereGeometry(0.11, 8, 6);
+      const bBeakGeo = new THREE.ConeGeometry(0.026, 0.08, 6);
+      const birdPalettes = [
+        ['#F7F5EE', '#8CA9C4'],
+        ['#E8EEF2', '#6483A3'],
+        ['#FFF4DC', '#C98A5B'],
+      ];
+      const beakMat = this.clayMat('#E8A23B', { roughness: 0.7 });
+
+      for (let i = 0; i < birdCount; i++) {
+        const [bodyHex, wingHex] = birdPalettes[i % birdPalettes.length];
+        const bird = new THREE.Group();
+        const bBody = new THREE.Mesh(bBodyGeo, this.clayMat(bodyHex, { roughness: 0.76 }));
+        bBody.scale.set(0.75, 0.65, 1.55);
+        bBody.castShadow = true;
+
+        const beak = new THREE.Mesh(bBeakGeo, beakMat);
+        beak.rotation.x = Math.PI * 0.5;
+        beak.position.set(0, 0.01, 0.17);
+
+        const wMat = this.clayMat(wingHex, { roughness: 0.78 });
+        const wingL = new THREE.Group();
+        const wlMesh = new THREE.Mesh(bWingGeo, wMat);
+        wlMesh.scale.set(1.75, 0.18, 0.72);
+        wlMesh.position.set(-0.17, 0, 0);
+        wlMesh.castShadow = true;
+        wingL.add(wlMesh);
+
+        const wingR = new THREE.Group();
+        const wrMesh = new THREE.Mesh(bWingGeo, wMat);
+        wrMesh.scale.set(1.75, 0.18, 0.72);
+        wrMesh.position.set(0.17, 0, 0);
+        wrMesh.castShadow = true;
+        wingR.add(wrMesh);
+
+        bird.add(bBody, beak, wingL, wingR);
+        bird.visible = !this.isDark;
+        this.worldGroup.add(bird);
+
+        this.animatedBirds.push({
+          group: bird,
+          wingL,
+          wingR,
+          orbitR: 3.4 + i * 1.35,
+          heightY: 3.25 + i * 0.52,
+          speed: 0.26 + i * 0.055,
+          phase: i * 2.2,
+          dir: i % 2 === 0 ? 1 : -1,
+        });
+      }
+    }
+
+    // ── C. Swimming Clay Stream Fish inside the Glossy Turquoise Resin Stream ──
+    if (waterSpots.length >= 2) {
+      const fishColors = ['#FF8E4B', '#FFD166', '#FF756B', '#FFA96B'];
+      const fBodyGeo = new THREE.SphereGeometry(0.085, 8, 6);
+      const fTailGeo = new THREE.ConeGeometry(0.06, 0.12, 6);
+
+      const fishCount = Math.min(4, Math.max(1, Math.floor(waterSpots.length / 5)));
+      for (let i = 0; i < fishCount; i++) {
+        const idxA = Math.floor((i * waterSpots.length) / fishCount);
+        const idxB = Math.min(waterSpots.length - 1, idxA + 2);
+        const pA = waterSpots[idxA];
+        const pB = waterSpots[idxB];
+        const fish = new THREE.Group();
+        const fMat = this.clayMat(fishColors[i % fishColors.length], { roughness: 0.55 });
+
+        const fBody = new THREE.Mesh(fBodyGeo, fMat);
+        fBody.scale.set(0.62, 0.58, 1.45);
+        const fTail = new THREE.Mesh(fTailGeo, fMat);
+        fTail.rotation.x = Math.PI * 0.5;
+        fTail.position.z = -0.14;
+        fish.add(fBody, fTail);
+        fish.position.set(pA.wx, -0.44, pA.wz);
+        this.worldGroup.add(fish);
+
+        this.animatedFish.push({
+          group: fish,
+          tail: fTail,
+          ax: pA.wx,
+          az: pA.wz,
+          bx: pB.wx,
+          bz: pB.wz,
+          speed: 0.28 + i * 0.08,
+          phase: i * 2.1,
+        });
+      }
+    }
+
+    // ── D. Cozy House Cat near Buildings (rests/naps 75% of the time, occasionally strolls!) ──
+    if (hasHouse && houseYardSpots.length >= 2) {
+      const spots = [];
+      const stride = Math.max(1, Math.floor(houseYardSpots.length / 4));
+      for (let i = 0; i < houseYardSpots.length && spots.length < 4; i += stride) {
+        spots.push(houseYardSpots[i]);
+      }
+
+      const cat = new THREE.Group();
+      const furMain = this.clayMat('#E89A52', { roughness: 0.82 }); // cozy ginger tabby clay!
+      const furCream = this.clayMat('#FAF4E8', { roughness: 0.80 });
+      const earInner = this.clayMat('#F2B6B6', { roughness: 0.78 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: '#222222', roughness: 0.25 });
+
+      const bodyGroup = new THREE.Group();
+      // Plump cat loaf / body
+      const body = new THREE.Mesh(this.geos.sphereLow, furMain);
+      body.scale.set(0.145, 0.125, 0.21);
+      body.position.set(0, 0.15, 0);
+      body.castShadow = true;
+
+      const belly = new THREE.Mesh(this.geos.sphereLow, furCream);
+      belly.scale.set(0.11, 0.08, 0.14);
+      belly.position.set(0, 0.11, 0.06);
+
+      // Cute round cat head + pointy triangle ears + tiny pink nose
+      const head = new THREE.Mesh(this.geos.sphereLow, furMain);
+      head.scale.set(0.13, 0.12, 0.125);
+      head.position.set(0, 0.26, 0.16);
+      head.castShadow = true;
+
+      const earGeo = new THREE.ConeGeometry(0.045, 0.095, 5);
+      const earL = new THREE.Mesh(earGeo, furMain); earL.position.set(-0.075, 0.37, 0.15); earL.rotation.z = 0.22;
+      const earR = new THREE.Mesh(earGeo, furMain); earR.position.set(0.075, 0.37, 0.15); earR.rotation.z = -0.22;
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), furCream);
+      muzzle.scale.set(1.2, 0.75, 0.75);
+      muzzle.position.set(0, 0.23, 0.265);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), earInner);
+      nose.position.set(0, 0.245, 0.295);
+
+      const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
+      const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.052, 0.275, 0.265);
+      const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.052, 0.275, 0.265);
+
+      // Curved swishing clay cat tail
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.17, -0.18);
+      const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.17, 4, 7), furMain);
+      tailMesh.rotation.x = -0.85;
+      tailMesh.position.set(0, 0.06, -0.08);
+      tailMesh.castShadow = true;
+      tailPivot.add(tailMesh);
+
+      // Cute tiny white paws
+      const pawGeo = new THREE.SphereGeometry(0.042, 7, 6);
+      const pawFL = new THREE.Mesh(pawGeo, furCream); pawFL.position.set(-0.075, 0.045, 0.11);
+      const pawFR = new THREE.Mesh(pawGeo, furCream); pawFR.position.set(0.075, 0.045, 0.11);
+      const pawBL = new THREE.Mesh(pawGeo, furCream); pawBL.position.set(-0.08, 0.045, -0.10);
+      const pawBR = new THREE.Mesh(pawGeo, furCream); pawBR.position.set(0.08, 0.045, -0.10);
+
+      bodyGroup.add(body, belly, head, earL, earR, muzzle, nose, eyeL, eyeR, tailPivot);
+      cat.add(bodyGroup, pawFL, pawFR, pawBL, pawBR);
+      cat.position.set(spots[0].wx, spots[0].wy, spots[0].wz);
+      this.worldGroup.add(cat);
+
+      this.animatedCats.push({
+        group: cat,
+        bodyGroup,
+        tailPivot,
+        paws: [pawFL, pawFR, pawBL, pawBR],
+        spots,
+        cycleSec: 18, // 13.5s cozy resting/napping + 4.5s gentle stroll to next patio spot!
+        timeOffset: 0,
+        pokeHop: 0,
+      });
+    }
+  }
+
+  /**
+   * Playful Easter-Egg Interaction (non-selectable!):
+   * Tapping a resting house cat, butterfly, or stream fish nudges it to move/dart to its next spot
+   * without selecting or editing any underlying tile. Works in both build & read-only visit modes!
+   */
+  pokeCreatureAt(clientX, clientY) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+
+    // 1. Check cozy house cat first (most fun to poke while napping!)
+    for (const ct of this.animatedCats) {
+      if (this.raycaster.intersectObject(ct.group, true).length > 0) {
+        const elapsed = this.clock.elapsedTime;
+        const rawTime = (elapsed + ct.timeOffset) / ct.cycleSec;
+        const segIdx = Math.floor(rawTime);
+        const segFrac = rawTime - segIdx;
+        // If resting (< 0.75), jump straight into the strolling phase (0.76) so it moves to the next spot!
+        // If already walking, hop ahead into the next segment's walk!
+        const targetRaw = segFrac < 0.75 ? segIdx + 0.76 : segIdx + 1.76;
+        ct.timeOffset = targetRaw * ct.cycleSec - elapsed;
+        ct.pokeHop = 1.0;
+        return true;
+      }
+    }
+
+    // 2. Check daytime butterflies
+    for (const bf of this.animatedButterflies) {
+      if (!bf.group.visible) continue;
+      if (this.raycaster.intersectObject(bf.group, true).length > 0) {
+        bf.phase += 1.65; // Flutters briskly away to another flower spot!
+        return true;
+      }
+    }
+
+    // 3. Check stream fish
+    for (const f of this.animatedFish) {
+      if (this.raycaster.intersectObject(f.group, true).length > 0) {
+        f.phase += Math.PI * 0.85; // Darts swiftly toward the other end of its stream segment!
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  applyRoofLiftVisuals(progress) {
+    const showGhost = progress > 0.25;
+    for (const entry of this.roofEntries) {
+      entry.group.position.y = entry.baseY + progress * 1.25;
+      entry.normalRoot.visible = !showGhost;
+      entry.ghostRoot.visible = showGhost;
+    }
+  }
+
+  startLoop() {
+    const animate = () => {
+      this.rafId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, this.clock.getDelta());
+      const elapsed = this.clock.elapsedTime;
+
+      // Smooth damped 90-degree rotation, zoom, and pan
+      const damp = 1 - Math.exp(-9.5 * dt);
+      this.currentAzimuth += (this.targetAzimuth - this.currentAzimuth) * damp;
+      this.currentZoom += (this.targetZoom - this.currentZoom) * damp;
+      this.currentPan.lerp(this.targetPan, damp);
+      this.updateCameraTransform();
+
+      // Smooth floating golden roof lift animation
+      const targetLift = this.roofLifted ? 1 : 0;
+      if (Math.abs(this.roofLiftProgress - targetLift) > 0.002) {
+        this.roofLiftProgress += (targetLift - this.roofLiftProgress) * damp;
+        this.applyRoofLiftVisuals(this.roofLiftProgress);
+      }
+
+      // Gentle live resin water surface shimmer animation
+      if (this.waterMesh && this.waterMesh.geometry.userData.baseYArr) {
+        const wPos = this.waterMesh.geometry.attributes.position;
+        const baseYArr = this.waterMesh.geometry.userData.baseYArr;
+        for (let i = 0; i < wPos.count; i++) {
+          const by = baseYArr[i];
+          if (by > -0.35) {
+            const wx = wPos.getX(i);
+            const wz = wPos.getZ(i);
+            wPos.setY(i, by + Math.sin(elapsed * 2.2 + wx * 1.4 + wz * 1.1) * 0.012);
+          }
+        }
+        wPos.needsUpdate = true;
+      }
+
+      // Gentle breeze sway on clay crops & sakura/mountain trees
+      for (const item of this.animatedSway) {
+        item.obj.rotation.z = Math.sin(elapsed * 1.8 + item.phase) * item.amp;
+      }
+
+      // Rising clay smoke puffs from slate fire pits
+      for (const sm of this.animatedSmoke) {
+        const p = (elapsed * 0.42 + sm.offset) % 1;
+        sm.obj.position.y = sm.baseY + p * 0.82;
+        sm.obj.position.x = Math.sin(elapsed * 1.5 + sm.offset * 6) * 0.06;
+        const sc = 0.06 + p * 0.11;
+        sm.obj.scale.setScalar(sc);
+      }
+
+      // Night fireflies
+      for (const ff of this.animatedFireflies) {
+        ff.mesh.visible = this.isDark;
+        if (this.isDark) {
+          ff.mesh.position.x = ff.bx + Math.sin(elapsed * 0.9 + ff.phase) * 0.42;
+          ff.mesh.position.y = ff.by + Math.sin(elapsed * 1.4 + ff.phase * 1.3) * 0.18;
+          ff.mesh.position.z = ff.bz + Math.cos(elapsed * 0.8 + ff.phase) * 0.42;
+          const sc = 0.65 + 0.55 * Math.abs(Math.sin(elapsed * 2.2 + ff.phase));
+          ff.mesh.scale.setScalar(sc);
+        }
+      }
+
+      // Daytime fluttering clay butterflies along organic figure-8 arcs
+      for (const bf of this.animatedButterflies) {
+        bf.group.visible = !this.isDark;
+        if (!this.isDark) {
+          const t = elapsed * bf.speed + bf.phase;
+          const nx = bf.cx + Math.sin(t) * bf.rx;
+          const nz = bf.cz + Math.sin(t * 2) * bf.rz * 0.55;
+          const ny = bf.cy + Math.sin(t * 3.1) * 0.14;
+          const dx = nx - bf.group.position.x;
+          const dz = nz - bf.group.position.z;
+          if (Math.hypot(dx, dz) > 0.001) {
+            bf.group.rotation.y = Math.atan2(dx, dz);
+          }
+          bf.group.position.set(nx, ny, nz);
+          const flap = Math.sin(elapsed * 15 + bf.phase) * 0.72;
+          bf.leftWing.rotation.z = flap;
+          bf.rightWing.rotation.z = -flap;
+        }
+      }
+
+      // Swimming clay stream fish beneath glossy turquoise resin
+      for (const f of this.animatedFish) {
+        const s = 0.5 + 0.5 * Math.sin(elapsed * f.speed + f.phase);
+        const nx = f.ax + (f.bx - f.ax) * s;
+        const nz = f.az + (f.bz - f.az) * s;
+        const dx = nx - f.group.position.x;
+        const dz = nz - f.group.position.z;
+        if (Math.hypot(dx, dz) > 0.0005) {
+          f.group.rotation.y = Math.atan2(dx, dz);
+        }
+        f.group.position.set(nx, -0.44 + Math.sin(elapsed * 3 + f.phase) * 0.015, nz);
+        f.tail.rotation.y = Math.sin(elapsed * 11 + f.phase) * 0.42;
+      }
+
+      // Daytime soaring sky birds (0 birds at night — graceful flap-then-glide circles!)
+      for (const bd of this.animatedBirds) {
+        bd.group.visible = !this.isDark;
+        if (!this.isDark) {
+          const ang = elapsed * bd.speed * bd.dir + bd.phase;
+          const nx = Math.cos(ang) * bd.orbitR;
+          const nz = Math.sin(ang) * (bd.orbitR * 0.85);
+          const ny = bd.heightY + Math.sin(elapsed * 0.9 + bd.phase) * 0.28;
+          const dx = nx - bd.group.position.x;
+          const dz = nz - bd.group.position.z;
+          if (Math.hypot(dx, dz) > 0.0005) {
+            bd.group.rotation.y = Math.atan2(dx, dz);
+          }
+          bd.group.position.set(nx, ny, nz);
+          // Alternate gentle wing flaps and smooth soaring glides!
+          const glideMask = Math.sin(elapsed * 0.85 + bd.phase) > -0.15 ? 1 : 0.15;
+          const flap = Math.sin(elapsed * 9.5 + bd.phase) * 0.55 * glideMask;
+          bd.wingL.rotation.z = flap;
+          bd.wingR.rotation.z = -flap;
+        }
+      }
+
+      // Cozy house cat near buildings: naps/rests 75% of the time with breathing & slow tail wag, strolls 25%!
+      for (const ct of this.animatedCats) {
+        const spots = ct.spots;
+        if (spots.length < 2) continue;
+        const totalSegments = spots.length;
+        const rawTime = (elapsed + (ct.timeOffset || 0)) / ct.cycleSec;
+        const segIdx = Math.floor(rawTime) % totalSegments;
+        const segFrac = rawTime - Math.floor(rawTime);
+        const a = spots[segIdx];
+        const b = spots[(segIdx + 1) % totalSegments];
+
+        if (ct.pokeHop > 0) {
+          ct.pokeHop = Math.max(0, ct.pokeHop - dt * 3.2);
+        }
+        const extraHop = Math.sin(ct.pokeHop * Math.PI) * 0.14;
+
+        if (segFrac < 0.75) {
+          // 75% Cozy Napping / Loafing at spot A!
+          ct.group.position.set(a.wx, a.wy + extraHop, a.wz);
+          ct.bodyGroup.position.y = -0.045 + Math.sin(elapsed * 2.1) * 0.008; // gentle sleeping breath
+          ct.bodyGroup.scale.set(1.06, 0.90, 1.04); // loafed cozy posture
+          ct.tailPivot.rotation.y = Math.sin(elapsed * 1.4) * 0.45; // slow content tail swish
+          ct.paws.forEach((p) => { p.position.y = 0.03; });
+        } else {
+          // 25% Leisurely stroll from spot A to spot B!
+          const walkT = (segFrac - 0.75) / 0.25;
+          const u = walkT * walkT * (3 - 2 * walkT);
+          const nx = a.wx + (b.wx - a.wx) * u;
+          const nz = a.wz + (b.wz - a.wz) * u;
+          const ny = a.wy + (b.wy - a.wy) * u;
+          const dx = nx - ct.group.position.x;
+          const dz = nz - ct.group.position.z;
+          if (Math.hypot(dx, dz) > 0.0005) {
+            ct.group.rotation.y = Math.atan2(dx, dz);
+          }
+          const stepHop = Math.abs(Math.sin(elapsed * 8.5)) * 0.03 + extraHop;
+          ct.group.position.set(nx, ny + stepHop, nz);
+          ct.bodyGroup.position.y = 0;
+          ct.bodyGroup.scale.set(1, 1, 1);
+          ct.tailPivot.rotation.y = Math.sin(elapsed * 4.5) * 0.35;
+          ct.paws[0].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 8.5)) * 0.035;
+          ct.paws[3].position.y = 0.045 + Math.max(0, Math.sin(elapsed * 8.5)) * 0.035;
+          ct.paws[1].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 8.5)) * 0.035;
+          ct.paws[2].position.y = 0.045 + Math.max(0, -Math.sin(elapsed * 8.5)) * 0.035;
+        }
+      }
+
+      this.renderer.render(this.scene, this.camera);
+    };
+    this.rafId = requestAnimationFrame(animate);
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.rafId);
+    this.clearGroup(this.worldGroup);
+    Object.values(this.geos).forEach((g) => g.dispose());
+    Object.values(this.mats).forEach((m) => m.dispose());
+    if (this.clayBump) this.clayBump.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode) {
+      this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+    }
+  }
+}

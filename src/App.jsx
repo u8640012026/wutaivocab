@@ -61,6 +61,7 @@ const ClawPreview = lazy(() => import('./features/teaching/claw/ClawActivity'));
 const WordPushPreview = lazy(() => import('./features/teaching/push/PushActivity'));
 const WutaiMartGame = lazy(() => import('./games/wutai-mart/WutaiMartGame'));
 const SunsetArena = lazy(() => import('./games/skyline/SunsetArena'));
+const WutaiHavenLab = lazy(() => import('./games/haven/WutaiHavenLab'));
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -155,7 +156,7 @@ export function App() {
         'phonics', 'teaching', 'slot-machine', 'phonics-jump', 'say-on-beat', 'live', 'lobby', 'town', 'town-3d', 'avatar-preview', 'textbook', 'langlab', 'mcq-exam', 'priori', 'workshop',
         'escape', 'spotter', 'spotter-test', 'maze', 'memory', 'srpg',
         'mole', 'swipe', 'meteor', 'snake', 'hoops', 'castle-war', 'archery-ranking', 'soccer', 'sunset-city', 'wutai-quest', 'wutai-mart', 'sentence', 'spelling', 'handwriting',
-        'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase'
+        'battle', 'word-arena', 'dots', 'leaderboard', 'teacher-hub', 'preloader-showcase', 'loader-showcase', 'zoom-showcase', 'haven-lab'
       ];
       if (VALID_VIEWS.includes(target)) return target;
       if (target.startsWith('quiz-')) return target;
@@ -777,7 +778,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col transition-colors duration-300">
       {/* 全域統一導覽列 (大廳、排行榜、打地鼠、句型積木工坊、英語教學館、即時連線室、課本題庫檢定館與學習扶助練習館擁有專屬零干擾頂欄，其餘頁面維持標準 Header) */}
-      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'say-on-beat' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && currentView !== 'hoops' && currentView !== 'srpg' && currentView !== 'castle-war' && currentView !== 'archery-ranking' && currentView !== 'sunset-city' && currentView !== 'soccer' && currentView !== 'wutai-quest' && currentView !== 'wutai-mart' && (
+      {!hideGlobalHeader && currentView !== 'lobby' && currentView !== 'leaderboard' && currentView !== 'mole' && currentView !== 'sentence' && currentView !== 'mcq-exam' && currentView !== 'priori' && currentView !== 'phonics' && currentView !== 'teaching' && currentView !== 'slot-machine' && currentView !== 'phonics-jump' && currentView !== 'say-on-beat' && currentView !== 'live' && currentView !== 'town-3d' && currentView !== 'avatar-preview' && currentView !== 'workshop' && currentView !== 'word-arena' && currentView !== 'dots' && currentView !== 'hoops' && currentView !== 'srpg' && currentView !== 'castle-war' && currentView !== 'archery-ranking' && currentView !== 'sunset-city' && currentView !== 'soccer' && currentView !== 'wutai-quest' && currentView !== 'wutai-mart' && currentView !== 'haven-lab' && (
         <Header
           onOpenTeacherHub={handleOpenTeacherHub}
           onOpenLeaderboard={() => handleNavigate('leaderboard')}
@@ -854,6 +855,18 @@ export function App() {
                 }
               }}
             />
+          )}
+
+          {currentView === 'haven-lab' && (
+            <Suspense
+              fallback={
+                <div className="h-[100dvh] w-full flex items-center justify-center bg-[#EEF4E6] dark:bg-[#0F1826] text-stone-700 dark:text-slate-200 font-bold">
+                  Loading Wutai Haven Lab...
+                </div>
+              }
+            >
+              <WutaiHavenLab onBack={() => handleNavigate('portal')} />
+            </Suspense>
           )}
 
           {currentView === 'leaderboard' && (
