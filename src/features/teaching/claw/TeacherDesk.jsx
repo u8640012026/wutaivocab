@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, X, Settings2, ClipboardList, Users, Gamepad2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, X, Settings2, ClipboardList, Users, Gamepad2, Plus, Pencil, Trash2 } from 'lucide-react';
 import { getUnitsForBook } from '../data/curriculumUnits';
 import { clawQuestionBank } from './clawQuestions';
 import { layoutLabel } from './clawText';
@@ -16,7 +16,7 @@ function savedDecks(){
   catch { return []; }
 }
 
-function QuestionTools({ L, state, card, index, send, words, course, close }) {
+function QuestionTools({ L, state, card, index, first, mode = 'edit', send, words, course, close }) {
   const [book,setBook] = useState(Number(course?.book) || 1);
   const [unit,setUnit] = useState(String(course?.unit ?? 'all'));
   const [kind,setKind] = useState('mix');
@@ -28,13 +28,22 @@ function QuestionTools({ L, state, card, index, send, words, course, close }) {
   const grade = book < 0 ? -book : Math.floor((book-1)/2)+3;
   const bank=useMemo(()=>clawQuestionBank({grade,book,unit,kind,words}),[book,unit,kind,grade,words]);
   const available = bank[chosen] || bank[0];
-  const remaining = state.total-index;
-  const edit=(op,data)=>{
-    send('edit',{op,index,...data});close();
+  const isAddMode = mode === 'add';
+  const remaining = Math.max(1, state.total - first);
+  const edit=(op,data,targetIdx = index)=>{
+    send('edit',{op,index:targetIdx,...data});close();
   };
-  function change(question, op) {
-    const item = {...card,...question,grade, direction:!!question.direction};
-    edit(op,{card:item});
+  function change(question, op, targetIdx = index) {
+    const base = card || { grade: 1 };
+    const item = {
+      ...base,
+      ...question,
+      zh: question.zh,
+      en: question.en || question.zh,
+      grade,
+      direction: !!question.direction,
+    };
+    edit(op,{card:item},targetIdx);
   }
   function storeDeck(){
     const name=window.prompt(L('題單名稱','Deck name'));
@@ -47,7 +56,7 @@ function QuestionTools({ L, state, card, index, send, words, course, close }) {
   const valid=target && target.zh.trim() && target.options.every(word=>word.trim() && layoutLabel(word))
     && new Set(target.options.map(word=>word.trim().toLowerCase())).size===4;
   return <section className="cr-editor">
-    <div className="cr-row"><strong>#{index+1} · {L('更換或插入','Replace or insert')}</strong><button onClick={close}>{L('返回','Back')}</button></div>
+    <div className="cr-row"><strong>{isAddMode ? L('新增題目','Add question') : `#${index+1} · ${L('編輯或替換','Edit or replace')}`}</strong><button onClick={close}>{L('返回','Back')}</button></div>
     <div className="cr-row">
       <select aria-label={L('冊次','Book')} value={book} onChange={e=>{setBook(+e.target.value);setUnit('all');setKind('mix');setChosen(0);setCustom(null)}}>
         {[-1,-2,1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n<0?'G'+(-n):L('第 '+n+' 冊','Book '+n)}</option>)}
@@ -63,7 +72,7 @@ function QuestionTools({ L, state, card, index, send, words, course, close }) {
       <select aria-label={L('候選題','Question')} value={chosen} onChange={e=>{setChosen(+e.target.value);setCustom(null)}}>
         {bank.map((q,i)=><option key={i} value={i}>{i+1}. {q.zh}</option>)}
       </select>
-      <button onClick={()=>setCustom(custom?null:{zh:card.zh,options:[...card.options],answer:card.answer})}>{custom?L('返回題庫','From bank'):L('手動布題','Edit manually')}</button>
+      <button onClick={()=>setCustom(custom?null:{zh:card?.zh||'',en:card?.en||'',options:card?.options?[...card.options]:['','','',''],answer:card?.answer??0})}>{custom?L('返回題庫','From bank'):L('手動布題','Edit manually')}</button>
     </div>
     {custom ? <div className="cr-form"><label>{L('題目','Prompt')}<input maxLength={150} value={custom.zh} onChange={e=>setCustom({...custom,zh:e.target.value})}/></label>
       <small>{L('勾選正解，選項最多兩行','Mark the correct option. Two lines maximum.')}</small>
@@ -72,19 +81,20 @@ function QuestionTools({ L, state, card, index, send, words, course, close }) {
     </div> : available && <p>{available.zh}<br/>{available.options.join(' · ')} ✓ {available.options[available.answer]}</p>}
     {!valid && <small>{L('題庫不足，或有重複、過長、空白選項。','Check the bank, duplicates and label lengths.')}</small>}
     <div className="cr-row">
-      <button disabled={!valid} onClick={()=>change(custom?{...custom,en:custom.zh}:available,'replace')}>{L('替換這題','Replace')}</button>
-      <button disabled={!valid||state.total>=60} onClick={()=>change(custom?{...custom,en:custom.zh}:available,'insert')}>{L('插入一題','Insert')}</button>
-      <button disabled={state.total<=10} onClick={()=>{if(window.confirm(L('刪除這題？','Remove this question?')))edit('remove',{})}}>{L('刪除','Delete')}</button>
+      {!isAddMode && <button disabled={!valid||index<first} onClick={()=>change(custom?{...custom,en:custom.en||custom.zh}:available,'replace',index)}>{L('替換這題','Replace')}</button>}
+      <button disabled={!valid||state.total>=60} onClick={()=>change(custom?{...custom,en:custom.en||custom.zh}:available,'insert',isAddMode?first:index)}>{isAddMode?L('插到下一題','Insert next'):L('插在此題前','Insert before')}</button>
+      <button disabled={!valid||state.total>=60} onClick={()=>change(custom?{...custom,en:custom.en||custom.zh}:available,'insert',state.total)}>{L('加到最後','Append end')}</button>
+      {!isAddMode && <button disabled={state.total<=1||index<first} onClick={()=>{if(window.confirm(L('刪除這題？','Remove this question?')))edit('remove',{},index)}}>{L('刪除','Delete')}</button>}
     </div>
     {!custom && <>
       <label className="cr-repeat"><input type="checkbox" checked={repeat} onChange={e=>setRepeat(e.target.checked)}/>{L('允許重複練習','Allow repeats')}</label>
       <button disabled={!bank.length||(!repeat&&bank.length<remaining)} onClick={()=>{
-        if(window.confirm(L('替換這題起的題單？','Replace the remaining questions?')))edit('bank',{deck:Array.from({length:remaining},(_,i)=>({...state.deck[index+i],...bank[(i+chosen)%bank.length],grade}))});
-      }}>{L('從這題起重新抽題','Redraw from here')} · {bank.length} / {remaining}</button>
+        if(window.confirm(L('替換待出題單？','Replace the remaining questions?')))edit('bank',{deck:Array.from({length:remaining},(_,i)=>({...(state.deck[first+i]||card),...bank[(i+chosen)%bank.length],grade}))},first);
+      }}>{L('從待出題起重新抽題','Redraw upcoming')} · {bank.length} / {remaining}</button>
     </>}
     <button onClick={storeDeck}>{L('儲存整份題單到此裝置','Save on this device')}</button>
     {storageError && <small>{L('無法存取裝置儲存空間','Storage unavailable')}</small>}
-    {index===0&&saved.map(item=><button key={item.name} onClick={()=>{if(window.confirm(L('載入這份題單？','Load this deck?')))edit('bank',{deck:item.deck})}}>{L('載入','Load')} · {item.name}</button>)}
+    {saved.map(item=><button key={item.name} onClick={()=>{if(window.confirm(L('載入這份題單並覆蓋待出題？','Load this deck into upcoming questions?')))edit('bank',{deck:item.deck},first)}}>{L('載入','Load')} · {item.name}</button>)}
   </section>
 }
 
@@ -147,7 +157,7 @@ export function TeacherDesk({state,send,t,english,remote,close,words,course,orig
   const L=(zh,en)=>english?en:zh;
   const [tab,setTab]=useState(remote?'deck':'control');
   const [reveal,setReveal]=useState(remote);
-  const [editing,setEditing]=useState(false);
+  const [editingMode,setEditingMode]=useState(null); // null | 'edit' | 'add'
   const [selected,setSelected]=useState(-1);
   const first=state.index+(['lobby','ready'].includes(state.phase)?0:1);
   const index=Math.max(first,Math.min(state.total-1,selected));
@@ -158,18 +168,23 @@ export function TeacherDesk({state,send,t,english,remote,close,words,course,orig
   const missed=state.history?.filter(h=>!h.frenzy&&!h.skipped&&!h.winners.length)||[];
   const warning=state.expireSoon && state.expires<state.hardLimit;
   const deckRow=(q,i)=>{
-    const edit=(to)=>send('edit',{op:'order',index:i,to});
-    return <div key={i} className={'cr-q'+(index===i?' selected':'')} draggable={i>=first}
+    const move=(to)=>{send('edit',{op:'order',index:i,to});if(index===i)setSelected(to);};
+    return <div key={`${i}-${q.zh}`} className={'cr-q'+(index===i?' selected':'')} draggable={i>=first}
       onDragStart={e=>e.dataTransfer.setData('text/plain',String(i))}
-      onDragOver={e=>e.preventDefault()} onDrop={e=>send('edit',{op:'order',index:Number(e.dataTransfer.getData('text/plain')),to:i})}>
+      onDragOver={e=>e.preventDefault()} onDrop={e=>{
+        const from=Number(e.dataTransfer.getData('text/plain'));
+        if(i>=first && Number.isInteger(from) && from>=first && from!==i){send('edit',{op:'order',index:from,to:i});setSelected(i);}
+      }}>
       <button className="cr-question" disabled={i<first} onClick={()=>setSelected(i)}>
         <b>{i+1}. {q.frenzy?'Frenzy':reveal?(english?q.en:q.zh):L('題目已隱藏','Hidden')}</b>
-        <small>{i===state.index?L('本題 · ','Now · '):''}{q.weight*(q.double?2:1)} {L('分','pt')} · {q.seconds}s {reveal&&!q.frenzy?' · ✓ '+q.options[q.answer]:''}</small>
+        <small>{i<first?L('已鎖定 · ','Locked · '):i===state.index?L('本題 · ','Now · '):''}{q.weight*(q.double?2:1)} {L('分','pt')} · {q.seconds}s {reveal&&!q.frenzy?' · ✓ '+q.options[q.answer]:''}</small>
         {reveal&&!q.frenzy&&index===i&&<span>{q.options.join(' / ')}</span>}
       </button>
       {i>=first&&<>
-        <button aria-label={L('上移','Move up')} disabled={i===first} onClick={()=>edit(i-1)}><ArrowUp size={15}/></button>
-        <button aria-label={L('下移','Move down')} disabled={i+1===state.total} onClick={()=>edit(i+1)}><ArrowDown size={15}/></button>
+        <button aria-label={L('上移','Move up')} title={L('上移','Move up')} disabled={i===first} onClick={()=>move(i-1)}><ArrowUp size={15}/></button>
+        <button aria-label={L('下移','Move down')} title={L('下移','Move down')} disabled={i+1===state.total} onClick={()=>move(i+1)}><ArrowDown size={15}/></button>
+        <button aria-label={L('編輯','Edit')} title={L('編輯','Edit')} onClick={()=>{setSelected(i);setEditingMode('edit');}}><Pencil size={14}/></button>
+        <button aria-label={L('刪除','Delete')} title={L('刪除','Delete')} disabled={state.total<=1} onClick={()=>{if(window.confirm(L(`刪除第 ${i+1} 題？`,`Delete question #${i+1}?`)))send('edit',{op:'remove',index:i});}}><Trash2 size={14}/></button>
       </>}
     </div>
   }
@@ -179,16 +194,17 @@ export function TeacherDesk({state,send,t,english,remote,close,words,course,orig
       {!remote&&<button onClick={close} aria-label={L('關閉','Close')}><X size={20}/></button>}
     </header>
     <nav>{[['deck',L('題單','Deck'),ClipboardList],['rules',L('玩法','Rules'),Settings2],['queue',L('隊列','Teams'),Users],['control',L('控場','Host'),Gamepad2]].map(([id,label,Icon])=>
-      <button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setEditing(false);if(id==='rules')setSelected(-1)}}><Icon size={16}/>{label}</button>)}</nav>
+      <button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);setEditingMode(null);if(id==='rules')setSelected(-1)}}><Icon size={16}/>{label}</button>)}</nav>
     <section className="cr-content" key={tab}>
       {!connected&&<p className="cr-alert">{t('offline')}</p>}
       {tab==='deck'&&<>
-        {!remote&&<label className="cr-repeat"><input type="checkbox" checked={reveal} onChange={e=>{setReveal(e.target.checked);setEditing(false)}}/>{L('在大屏顯示題目及答案','Show questions and answers publicly')}</label>}
-        {editing&&card&&reveal&&!finished?<QuestionTools key={index} {...{L,state,card,index,send,words,course}} close={()=>setEditing(false)}/>:
+        {!remote&&<label className="cr-repeat"><input type="checkbox" checked={reveal} onChange={e=>setReveal(e.target.checked)}/>{L('在大屏顯示題目及答案','Show questions and answers publicly')}</label>}
+        {editingMode&&!finished?<QuestionTools key={`${editingMode}-${index}`} {...{L,state,card,index,first,mode:editingMode,send,words,course}} close={()=>setEditingMode(null)}/>:
           <>
-            {card&&!finished&&<div className="cr-row cr-tools">
-              <button onClick={()=>setTab('rules')}>#{index+1} · {L('玩法與分數','Rules')}</button>
-              <button disabled={!reveal} onClick={()=>setEditing(true)}>{L('選題庫／編輯','Bank / Edit')}</button>
+            {!finished&&<div className="cr-row cr-tools">
+              <button disabled={state.total>=60} onClick={()=>setEditingMode('add')}><Plus size={14}/> {L('新增題目','Add Question')}</button>
+              {card&&<button onClick={()=>setTab('rules')}>#{index+1} · {L('玩法與分數','Rules')}</button>}
+              {card&&<button onClick={()=>setEditingMode('edit')}>{L('選題庫／編輯','Bank / Edit')}</button>}
             </div>}
             {state.deck?.map(deckRow)}
           </>}

@@ -8,7 +8,7 @@ import {
   getTeacherRpcToken,
   getTeacherToken,
   isTeacherSessionVerified,
-  verifyTeacherPasscode,
+  verifyClassroomTeacherPasscode,
 } from '../../../services/teacherAuthService';
 import { getUnitsForBook } from '../data/curriculumUnits';
 import { TeacherDesk } from './TeacherDesk';
@@ -593,13 +593,17 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
   const bank = useMemo(()=>clawQuestionBank({ grade, book, unit:selected, kind:activeKind, words:source, sentences:lesson }),
     [grade,book,selected,activeKind,source,lesson]);
   const available = repeat && bank.length ? 60 : Math.min(bank.length,60);
-  const valid = Number.isInteger(Number(count)) && +count >= 10 && +count <= available;
+  const valid = Number.isInteger(Number(count)) && +count >= 1 && +count <= available;
   async function submit(event) {
     event.preventDefault();
     if (!valid || pending) return;
-    if (isCloudMode && !teacherVerified && pin.trim()) {
-      const auth = await verifyTeacherPasscode(pin.trim(), { gate: 'teacher' });
-      if (!auth?.ok) {
+    if (isCloudMode && !isTeacherSessionVerified()) {
+      if (!pin.trim()) {
+        onCreate({ __authFailed: true });
+        return;
+      }
+      const auth = await verifyClassroomTeacherPasscode(pin.trim());
+      if (!auth?.success) {
         onCreate({ __authFailed: true });
         return;
       }
@@ -631,7 +635,7 @@ function Setup({ t, source, selectedBook, selectedUnit, sentences, onCreate, err
       <label>{t('kind')}<select value={activeKind} onChange={(event) => setKind(event.target.value)}>
         {options.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
       </select></label>
-      <label>{t('questions')}<input type="number" min="10" max={Math.max(10,available)} value={count} onChange={(event) => setCount(event.target.value)} required /></label>
+      <label>{t('questions')}<input type="number" min="1" max={Math.max(1,available)} value={count} onChange={(event) => setCount(event.target.value)} required /></label>
       <label>{t('seconds')}<input inputMode="numeric" type="number" min="10" max="90" value={duration} onChange={(event) => setDuration(event.target.value)} required /></label>
       <label>{t('mode')}<select value={String(buzz)} onChange={(event) => setBuzz(event.target.value === 'true')}><option value="false">{t('reading')}</option><option value="true">{t('buzzer')}</option></select></label>
       <label>{t('grouping')}<select value={grouping} onChange={(event) => setGrouping(event.target.value)}><option value="random">{t('random')}</option><option value="split">{t('split')}</option></select></label>
@@ -676,9 +680,22 @@ function Quick({state,t,send,status,reset,open}) {
   </div>
 }
 
-function PinForm({t,pending,submit,error}){
-  return <form className="cr-pin" onSubmit={e=>{e.preventDefault();submit(new FormData(e.currentTarget).get('pin'))}}>
-    <label>{t('pin')}<input name="pin" inputMode="numeric" autoComplete="off" type="password" maxLength={8} required /></label>
+function PinForm({t,pending,submit,error,isCloudMode,english}){
+  const verified = isCloudMode && isTeacherSessionVerified();
+  return <form className="cr-pin" onSubmit={e=>{
+    e.preventDefault();
+    const raw = new FormData(e.currentTarget).get('pin');
+    submit(String(raw ?? '').trim());
+  }}>
+    {verified ? (
+      <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+        {english ? '✓ Teacher session verified — tap below to take control' : '✓ 已驗證教師身分，點下方即可直接接手'}
+      </div>
+    ) : (
+      <label>{isCloudMode ? (english ? 'Teacher passcode (same as Teacher Hub)' : '教師密碼（與全站教師登入相同）') : t('pin')}
+        <input name="pin" inputMode={isCloudMode ? 'text' : 'numeric'} autoComplete={isCloudMode ? 'current-password' : 'off'} type="password" maxLength={64} required />
+      </label>
+    )}
     <button type="submit" disabled={pending} className="claw-button primary">{t('pair')}</button>
     {error&&<p role="alert">{t(error)}</p>}
   </form>
@@ -721,6 +738,14 @@ export default function ClawActivity({ selectedBook, selectedUnit, words = EMPTY
     }
     setPending(true);
     setError('');
+    if (action === 'claim' && Boolean(resolveClawBaseUrl()) && !isTeacherSessionVerified()) {
+      const auth = await verifyClassroomTeacherPasscode(payload?.pin || '');
+      if (!auth?.success) {
+        setPending(false);
+        setError('errorPin');
+        return;
+      }
+    }
     const token = await api(action, payload);
     setPending(false);
     if (token.error) {
@@ -746,7 +771,7 @@ export default function ClawActivity({ selectedBook, selectedUnit, words = EMPTY
 
   const knownStudent = currentStudent?.student_id && currentStudent.student_id !== '999999';
   const seat = knownStudent ? (currentStudent.nickname || currentStudent.student_id) : '';
-  const pinForm=<PinForm t={t} error={error} pending={pending} submit={pin=>enter('claim',{
+  const pinForm=<PinForm t={t} error={error} pending={pending} isCloudMode={Boolean(resolveClawBaseUrl())} english={english} submit={pin=>enter('claim',{
     pin,code:credentials?.code||code,proof:invite||credentials?.viewer
   })}/>;
   const player=role==='player'&&!remote;

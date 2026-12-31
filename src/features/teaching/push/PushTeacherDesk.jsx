@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ClipboardList,
   Lock,
   Pause,
+  Pencil,
   Play,
   Plus,
   QrCode,
@@ -42,6 +44,7 @@ export function PushTeacherDesk({
   teacherQrUrl,
   isRemoteTeacher = false,
   onCommand,
+  onLeaveRoom,
   onReclaim,
 }) {
   const [tab, setTab] = useState('rules');
@@ -51,6 +54,10 @@ export function PushTeacherDesk({
   const [manualZh, setManualZh] = useState('');
   const [manualEn, setManualEn] = useState('');
   const [manualDist, setManualDist] = useState('');
+  const [editingIdx, setEditingIdx] = useState(null);
+  const [editZh, setEditZh] = useState('');
+  const [editEn, setEditEn] = useState('');
+  const [editDist, setEditDist] = useState('');
   const [savedDecks, setSavedDecks] = useState(loadSavedDecks);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -78,13 +85,15 @@ export function PushTeacherDesk({
   const distractorCount = Number(state.distractorCount) || 0;
   const playersPerTeam = Number(state.playersPerTeam) || 3;
   const durationSec = Math.round(Number(state.duration) || (Number(state.durationMs) || 90000) / 1000);
+  const curIdx = Number.isInteger(state.index) ? state.index : 0;
+  const firstEditable = state.code === 'DEMO' || ['lobby', 'ready'].includes(state.phase) ? 0 : curIdx + 1;
 
   const flash = (msg) => {
     setStatusMsg(msg);
     window.setTimeout(() => setStatusMsg(''), 2200);
   };
 
-  const handleAddManual = () => {
+  const handleAddManual = (insertAt = deck.length) => {
     const item = deckMode === 'word-letters'
       ? parseManualWord(manualZh, manualEn, manualDist)
       : parseManualSentence(manualZh, manualEn, manualDist);
@@ -92,11 +101,33 @@ export function PushTeacherDesk({
       flash(L('請輸入有效內容（2～10 個字詞／字母）', 'Enter a valid item (2-10 words/letters)'));
       return;
     }
-    onCommand('edit', { op: 'insert', index: deck.length, card: item });
+    const clampedAt = Math.max(firstEditable, Math.min(deck.length, insertAt));
+    onCommand('edit', { op: 'insert', index: clampedAt, card: item });
     setManualZh('');
     setManualEn('');
     setManualDist('');
-    flash(L('已新增自訂題目！', 'Added custom item!'));
+    flash(clampedAt === firstEditable ? L('已插到下一題！', 'Inserted next!') : L('已加到最後！', 'Appended to end!'));
+  };
+
+  const startEditRow = (idx, item) => {
+    setEditingIdx(idx);
+    setEditZh(item.zh || '');
+    setEditEn(item.en || (item.tokens || []).join(item.mode === 'word' ? '' : ' '));
+    setEditDist((item.distractors || []).join(', '));
+  };
+
+  const saveEditRow = (idx, origItem) => {
+    const isWord = origItem.mode === 'word';
+    const parsed = isWord
+      ? parseManualWord(editZh, editEn, editDist)
+      : parseManualSentence(editZh, editEn, editDist);
+    if (!parsed) {
+      flash(L('修改內容無效（須含 2～10 個字詞／字母）', 'Invalid edit (2-10 words/letters required)'));
+      return;
+    }
+    onCommand('edit', { op: 'replace', index: idx, card: parsed });
+    setEditingIdx(null);
+    flash(L('已更新題目！', 'Question updated!'));
   };
 
   const handleLoadBank = () => {
@@ -127,11 +158,9 @@ export function PushTeacherDesk({
 
   const handleMoveDeck = (idx, dir) => {
     const target = idx + dir;
-    if (target < 0 || target >= deck.length) return;
-    const copy = [...deck];
-    const [item] = copy.splice(idx, 1);
-    copy.splice(target, 0, item);
-    onCommand('edit', { op: 'bank', deck: copy });
+    if (idx < firstEditable || target < firstEditable || target >= deck.length) return;
+    onCommand('edit', { op: 'order', index: idx, to: target });
+    flash(L('已調整題序', 'Reordered'));
   };
 
   return (
@@ -233,6 +262,15 @@ export function PushTeacherDesk({
             {state.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
             {state.locked ? L('已鎖定入場', 'Locked') : L('開放掃碼', 'Open')}
           </button>
+          {onLeaveRoom && (
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="flex items-center gap-1 rounded-lg border border-rose-300 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+            >
+              {L('結束連線房', 'Close Room')}
+            </button>
+          )}
           {statusMsg && (
             <span className="ml-auto rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
               {statusMsg}
@@ -462,19 +500,26 @@ export function PushTeacherDesk({
                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900"
                   />
                 </div>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <input
                     value={manualDist}
                     onChange={(e) => setManualDist(e.target.value)}
                     placeholder={L('干擾字（選填，空白或逗號分隔）', 'Optional distractors (comma-separated)')}
-                    className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900"
+                    className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900"
                   />
                   <button
                     type="button"
-                    onClick={handleAddManual}
+                    onClick={() => handleAddManual(firstEditable)}
+                    className="flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+                  >
+                    <Plus className="size-3.5" /> {L('插到下一題', 'Insert next')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddManual(deck.length)}
                     className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700"
                   >
-                    <Plus className="size-3.5" /> {L('加入', 'Add')}
+                    <Plus className="size-3.5" /> {L('加到最後', 'Append end')}
                   </button>
                 </div>
               </div>
@@ -507,34 +552,118 @@ export function PushTeacherDesk({
                     ))}
                   </div>
                 )}
-                {deck.map((item, idx) => (
-                  <div
-                    key={item.id || idx}
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
-                      idx === state.index
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
-                        : 'border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <span className="mr-1.5 font-black text-indigo-600 dark:text-indigo-400">#{idx + 1}</span>
-                      <span className="font-bold">{item.zh}</span>
-                      <span className="ml-2 text-slate-500 dark:text-slate-400">{(item.tokens || []).join(' ')}</span>
+                {deck.map((item, idx) => {
+                  const locked = idx < firstEditable;
+                  const isEditing = editingIdx === idx;
+                  return (
+                    <div
+                      key={item.id || `${idx}-${item.zh}`}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs ${
+                        idx === curIdx
+                          ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40'
+                          : locked
+                            ? 'border-slate-200/70 bg-slate-50/60 opacity-70 dark:border-slate-800 dark:bg-slate-900/50'
+                            : 'border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="space-y-2 py-1">
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            <input
+                              value={editZh}
+                              onChange={(e) => setEditZh(e.target.value)}
+                              placeholder={L('中文提示', 'Prompt')}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-900"
+                            />
+                            <input
+                              value={editEn}
+                              onChange={(e) => setEditEn(e.target.value)}
+                              placeholder={L('英文句子／單字', 'English')}
+                              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-900"
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <input
+                              value={editDist}
+                              onChange={(e) => setEditDist(e.target.value)}
+                              placeholder={L('干擾字（選填）', 'Distractors')}
+                              className="min-w-[140px] flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveEditRow(idx, item)}
+                              className="flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 font-extrabold text-white hover:bg-emerald-700"
+                            >
+                              <Check className="size-3.5" /> {L('儲存', 'Save')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingIdx(null)}
+                              className="rounded border border-slate-300 px-2.5 py-1 font-bold dark:border-slate-600"
+                            >
+                              {L('取消', 'Cancel')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <span className="mr-1.5 font-black text-indigo-600 dark:text-indigo-400">#{idx + 1}</span>
+                            {locked && (
+                              <span className="mr-1 rounded bg-slate-200 px-1 py-0.5 text-[10px] font-black text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                {idx === curIdx ? L('本題', 'Now') : L('已出', 'Played')}
+                              </span>
+                            )}
+                            <span className="font-bold">{item.zh}</span>
+                            <span className="ml-2 text-slate-500 dark:text-slate-400">{(item.tokens || []).join(' ')}</span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={locked || idx === firstEditable}
+                              title={locked ? L('已出題鎖定', 'Locked') : L('上移', 'Move up')}
+                              onClick={() => handleMoveDeck(idx, -1)}
+                              className="rounded p-1 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={locked || idx === deck.length - 1}
+                              title={locked ? L('已出題鎖定', 'Locked') : L('下移', 'Move down')}
+                              onClick={() => handleMoveDeck(idx, 1)}
+                              className="rounded p-1 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-slate-700"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={locked}
+                              title={locked ? L('已出題鎖定', 'Locked') : L('編輯', 'Edit')}
+                              onClick={() => startEditRow(idx, item)}
+                              className="rounded p-1 text-indigo-600 hover:bg-indigo-50 disabled:opacity-30 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={locked || deck.length <= 1}
+                              title={locked ? L('已出題鎖定', 'Locked') : L('刪除', 'Delete')}
+                              onClick={() => {
+                                if (window.confirm(L(`刪除第 ${idx + 1} 題？`, `Delete question #${idx + 1}?`))) {
+                                  onCommand('edit', { op: 'remove', index: idx });
+                                }
+                              }}
+                              className="rounded p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" onClick={() => handleMoveDeck(idx, -1)} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700"><ArrowUp className="size-3.5" /></button>
-                      <button type="button" onClick={() => handleMoveDeck(idx, 1)} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700"><ArrowDown className="size-3.5" /></button>
-                      <button
-                        type="button"
-                        disabled={deck.length <= 1}
-                        onClick={() => onCommand('edit', { op: 'remove', index: idx })}
-                        className="rounded p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950/40"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

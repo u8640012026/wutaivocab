@@ -147,6 +147,17 @@
 
 ## 五、 專案現況進度與待辦清單 (Current Status & Next)
 
+- **2026-12-31 雙爪夾娃娃機 & 極地草原推句大賽：教師機統一驗證、推磚連線房補齊、兩遊戲題單增刪改移全面修復**：
+  - **教師機密碼統一與 Bug 修復（[`teacherAuthService.js`](src/services/teacherAuthService.js) / [`ClawActivity.jsx`](src/features/teaching/claw/ClawActivity.jsx) / [`PushActivity.jsx`](src/features/teaching/push/PushActivity.jsx)）**：
+    - 兩款遊戲雲端開房／教師機接手統一採用**與全站「教師工作台／980000 最高管理」相同的密碼**（經 `verifyClassroomTeacherPasscode()` 呼叫 Supabase `wutai_teacher_auth_login` 簽發 `rpcToken` 送 `wutai-claw-do` 驗證，非獨立數字 PIN）。
+    - 修復 `ClawActivity` 誤判 `auth?.ok`（實際為 `auth?.success`）、`PinForm` 硬限 `maxLength={8}`/`numeric` 截斷密碼且 `/claw-api/claim` 前未驗證簽發 `rpcToken`；修復 `PushActivity` 誤把 `{ success, error }` 物件當布林值放行。已登入教師身分者可直接一鍵開房與接手，學生加入頁亦支援「我是老師（接手教師機）」。
+  - **極地草原推句大賽連線房接通（[`PushActivity.jsx`](src/features/teaching/push/PushActivity.jsx)）**：
+    - 補齊 `lobby`/`ready` **多人候場大廳**（房號、連線狀態、紅藍雙 QR、即時加入名單、人數不足提示、結束連線房）、`sessionStorage` 重整斷線續接、遠端教師機（`remote`）全螢幕控場台與大屏「接回教師控制」鈕，並修正結算畫面誤顯示 `demoDeck` 解答問題及「開連線房」未驗證時自動彈出輸入視窗。
+  - **兩款遊戲題單「增、刪、改、移」全面檢修（[`claw-options.mjs`](scripts/claw-options.mjs) / [`TeacherDesk.jsx`](src/features/teaching/claw/TeacherDesk.jsx) / [`push-room.mjs`](scripts/push-room.mjs) / [`PushTeacherDesk.jsx`](src/features/teaching/push/PushTeacherDesk.jsx)）**：
+    - **推磚**：修復 `handleMoveDeck` 誤送 `op: 'bank'` 導致已出題重複累加（改送 `op: 'order'`）；新增單題**行內編輯（`replace`）**、**插到下一題／加到最後（`insert`）**、明確標記已出／本題鎖定；Demo 編輯不再重置 `demoIndex`；`op: 'bank'` 自動夾限至 60 題上限。
+    - **雙爪**：題數下限由 `10` 放寬至 `1`（解決預設 10 題房完全不能刪除題目）、允許尾端 `insert`（`index === deck.length`）、每列補齊直接 `▲ / ▼ / 編輯 / 刪除` 與頂部 `＋ 新增題目`（不再鎖死於勾選公開顯示）、拖放防呆禁止移入已鎖定題、上移／下移選取高亮跟隨、任一待出階段皆可載入本機題單。
+  - **驗證**：`node --test scripts/push-room.test.mjs scripts/claw-room.test.mjs scripts/claw-classroom.test.mjs` **35/35**、`npm run lint` 0 errors、`npm run build`、`smoke_test.mjs` **6/6** 通過，並重新部署 `wutai-claw-do` Worker 上線。
+
 - **2026-12-31 《3D 極速賽車》全站正式串接定稿 ＋ 視覺／音效升級 ＋ 獨立「新遊戲全站串接檢核清單」上線（`sunset-city`）**：
   - **三賽道站內整合（`SunsetArena.jsx` / `Lobby.jsx` / `App.jsx` / `solarRace.jsx` / `flightRace.jsx`）**：於單字館 → 競技殿堂「3D 極速賽車」整備室直接提供三組賽道切換：**🌅 夕陽之城（10 題・102s）**、**🪐 太陽系之旅（10 題・102s）**、**🚀 追日飛行（20 題・206s 夕陽→飛躍斷橋→太陽系）**，皆於站內完整掛載 `StudentContext`、`words`、`settings` 與 `qualifyingBook`（原 `/flight/`、`/solar/`、`/skyline/` 獨立頁同步保留供書籤相容）；修復直連網址於 `words` 尚未載入完成時閃現無單字頁問題。
   - **低中高分級小路牌題庫（`src/games/skyline/vocabulary.js`）**：針對高速小答案牌特化（英文選項 $\le 10$ 字元、中文 $\le 6$ 字）：一年級純大寫字母順序填空（`A ___ C`）、二年級大小寫混合字母順序填空（避開 `I`/`l` 互擾）；三年級採中英／英中雙向短單字；四年級採中英雙向單字＋辨拼字／辨錯字＋短答案句子克漏字；五、六年級提高短答案句子克漏字比例（自 `HERE_WE_GO_MCQ_BANK` 各冊 43–90 題短答案克漏字依所選單元／同冊動態抽題）。

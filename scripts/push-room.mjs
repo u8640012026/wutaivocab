@@ -561,11 +561,14 @@ export class PushRoom {
     const op = msg.op;
 
     if (op === 'bank') {
-      if (!Array.isArray(msg.deck) || msg.deck.length < 1 || msg.deck.length > MAX_DECK) return false;
+      if (!Array.isArray(msg.deck) || msg.deck.length < 1) return false;
       const prefix = this.deck.slice(0, firstEditable);
-      const incoming = validatePushDeck(msg.deck);
-      if (!incoming || prefix.length + incoming.length > MAX_DECK) return false;
+      const roomLeft = Math.max(0, MAX_DECK - prefix.length);
+      if (roomLeft < 1) return false;
+      const incoming = validatePushDeck(msg.deck.slice(0, roomLeft));
+      if (!incoming) return false;
       this.deck = [...prefix, ...incoming];
+      if (this.index >= this.deck.length) this.index = Math.max(0, this.deck.length - 1);
       this.revision++;
       return true;
     }

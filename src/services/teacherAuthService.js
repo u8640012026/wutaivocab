@@ -317,3 +317,17 @@ export async function verifyTeacherPasscode(password, { accountId = null, gate =
 
   return { success: false, error: '密碼錯誤，請重新輸入' };
 }
+
+/**
+ * Classroom games (Dual Claw / Word Push) accept BOTH standard teacher passcodes (980001+)
+ * AND the 980000 superuser passcode, matching workers/wutai-claw-do's tier check.
+ */
+export async function verifyClassroomTeacherPasscode(password) {
+  const clean = String(password || '').trim();
+  if (!clean) return { success: false, error: '請輸入教師密碼' };
+  const first = await verifyTeacherPasscode(clean, { gate: 'teacher' });
+  if (first?.success || first?.locked || first?.cancelled) return first;
+  const second = await verifyTeacherPasscode(clean, { gate: 'superuser' });
+  if (second?.success || second?.locked || second?.cancelled) return second;
+  return first;
+}

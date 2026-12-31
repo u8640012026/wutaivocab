@@ -22,7 +22,7 @@ import {
   getTeacherRpcToken,
   getTeacherToken,
   isTeacherSessionVerified,
-  verifyTeacherPasscode,
+  verifyClassroomTeacherPasscode,
 } from '../../../services/teacherAuthService';
 import { createArenaState, ejectBlockForPlayer, stepArena } from '../../../../scripts/push-physics.mjs';
 import { STAMPEDE_WARN_MS, TEAM_SLOT_NAMES, TEAM_SLOT_PALETTE, clamp, getArenaLayout, normalizeToken } from './pushRules';
@@ -34,6 +34,25 @@ import PushWaitingPad from './PushWaitingPad';
 import './push.css';
 
 const DEFAULT_PUSH_WORKER_URL = 'https://wutai-claw-do.u8640012026.workers.dev';
+const PUSH_TEACHER_STORAGE_KEY = 'wv-push-teacher';
+
+function readSavedPushCreds(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.code && parsed?.key ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedPushCreds(key, val) {
+  try {
+    if (val?.code && val?.key) sessionStorage.setItem(key, JSON.stringify(val));
+    else sessionStorage.removeItem(key);
+  } catch { /* ignore */ }
+}
 
 function resolvePushBaseUrl() {
   if (typeof window !== 'undefined' && import.meta.env.DEV) {
@@ -368,11 +387,25 @@ export default function PushActivity({
   const demoHintsParam = urlParams.get('demoHints') === '1';
   const isStudentEntry = Boolean(joinRoomCode && joinInvite);
   const isTeacherClaimEntry = Boolean(joinRoomCode && teacherProof);
+  const playerStorageKey = joinRoomCode ? `wv-push-player-${joinRoomCode}` : '';
+
+  // Room credentials & socket state (restore from sessionStorage so accidental refresh reconnects!)
+  const [creds, setCreds] = useState(() => {
+    if (isTeacherClaimEntry) return null;
+    if (isStudentEntry) return readSavedPushCreds(playerStorageKey);
+    return readSavedPushCreds(PUSH_TEACHER_STORAGE_KEY);
+  });
+  const [roomState, setRoomState] = useState(null);
+  const [wsStatus, setWsStatus] = useState('idle');
+  const [lobbyNotice, setLobbyNotice] = useState('');
+  const wsRef = useRef(null);
 
   // Mode: 'demo' (instant local 16:9 sandbox) | 'room' (live Cloudflare DO / LAN WebSocket) | 'join' | 'teacher-claim' | 'player'
-  const [appMode, setAppMode] = useState(
-    isTeacherClaimEntry ? 'teacher-claim' : isStudentEntry ? 'join' : 'demo',
-  );
+  const [appMode, setAppMode] = useState(() => {
+    if (isTeacherClaimEntry) return 'teacher-claim';
+    if (isStudentEntry) return readSavedPushCreds(playerStorageKey) ? 'player' : 'join';
+    return readSavedPushCreds(PUSH_TEACHER_STORAGE_KEY) ? 'room' : 'demo';
+  });
   const [muted, setMuted] = useState(false);
   const [isFs, setIsFs] = useState(false);
   const [deskOpen, setDeskOpen] = useState(false);
@@ -386,12 +419,6 @@ export default function PushActivity({
   const [studentRedQr, setStudentRedQr] = useState('');
   const [studentBlueQr, setStudentBlueQr] = useState('');
   const [teacherQr, setTeacherQr] = useState('');
-
-  // Room credentials & socket state
-  const [creds, setCreds] = useState(null);
-  const [roomState, setRoomState] = useState(null);
-  const [wsStatus, setWsStatus] = useState('idle');
-  const wsRef = useRef(null);
 
   // Local instant demo state (uses pure scripts/push-physics.mjs — zero node:crypto!)
   const [demoDeck, setDemoDeck] = useState(() => {
@@ -701,6 +728,15 @@ export default function PushActivity({
   const handleCommand = useCallback((type, args = {}) => {
     pushAudio.unlock();
     if (appMode === 'room') {
+      if (type === 'start') {
+        const redOnline = (roomState?.queues?.red || []).filter((p) => p.online).length;
+        const blueOnline = (roomState?.queues?.blue || []).filter((p) => p.online).length;
+        if (redOnline + blueOnline === 0) {
+          setLobbyNotice(L('請至少讓 1 位學生掃碼加入再開始', 'Have at least 1 student scan in before starting'));
+          return;
+        }
+        setLobbyNotice('');
+      }
       sendRoomCommand(type, args);
       return;
     }
@@ -730,28 +766,77 @@ export default function PushActivity({
       });
     } else if (type === 'edit') {
       setDemoDeck((prev) => {
-        let next = [...prev];
-        if (args.op === 'insert' && args.card) next.splice(args.index ?? next.length, 0, args.card);
-        else if (args.op === 'remove' && next.length > 1) next.splice(args.index, 1);
-        else if (args.op === 'bank' && Array.isArray(args.deck) && args.deck.length) next = args.deck;
-        initDemoRound(0, demoSettings, next);
-        setDemoIndex(0);
+        const next = [...prev];
+        let nextIndex = demoIndex;
+        let currentChanged = false;
+        if (args.op === 'insert' && args.card) {
+          const insertAt = Number.isInteger(args.index) ? Math.max(0, Math.min(next.length, args.index)) : next.length;
+          next.splice(insertAt, 0, args.card);
+          if (insertAt <= demoIndex) nextIndex = demoIndex + 1;
+        } else if (args.op === 'replace' && args.card && Number.isInteger(args.index) && args.index >= 0 && args.index < next.length) {
+          next.splice(args.index, 1, args.card);
+          if (args.index === demoIndex) currentChanged = true;
+        } else if (args.op === 'remove' && next.length > 1 && Number.isInteger(args.index) && args.index >= 0 && args.index < next.length) {
+          next.splice(args.index, 1);
+          if (args.index < demoIndex) nextIndex = demoIndex - 1;
+          else if (args.index === demoIndex) {
+            nextIndex = Math.min(demoIndex, next.length - 1);
+            currentChanged = true;
+          }
+        } else if (args.op === 'order' && Number.isInteger(args.index) && Number.isInteger(args.to)) {
+          const from = args.index;
+          const to = args.to;
+          if (from >= 0 && from < next.length && to >= 0 && to < next.length && from !== to) {
+            const [moved] = next.splice(from, 1);
+            next.splice(to, 0, moved);
+            if (demoIndex === from) nextIndex = to;
+            else if (from < demoIndex && to >= demoIndex) nextIndex = demoIndex - 1;
+            else if (from > demoIndex && to <= demoIndex) nextIndex = demoIndex + 1;
+          }
+        } else if (args.op === 'bank' && Array.isArray(args.deck) && args.deck.length) {
+          const replaced = args.deck.slice(0, 60);
+          initDemoRound(0, demoSettings, replaced);
+          setDemoIndex(0);
+          return replaced;
+        }
+        if (nextIndex !== demoIndex) setDemoIndex(nextIndex);
+        if (currentChanged || demoPhase === 'lobby') {
+          initDemoRound(nextIndex, demoSettings, next);
+        }
         return next;
       });
     }
-  }, [appMode, demoDeck.length, demoIndex, demoSettings, initDemoRound, sendRoomCommand]);
+  }, [L, appMode, demoDeck.length, demoIndex, demoPhase, demoSettings, initDemoRound, roomState?.queues?.blue, roomState?.queues?.red, sendRoomCommand]);
+
+  const handleLeaveLiveRoom = useCallback(() => {
+    if (appMode === 'room' && roomState?.control) {
+      sendRoomCommand('end');
+    }
+    writeSavedPushCreds(PUSH_TEACHER_STORAGE_KEY, null);
+    if (playerStorageKey) writeSavedPushCreds(playerStorageKey, null);
+    wsRef.current?.close();
+    setCreds(null);
+    setRoomState(null);
+    setDeskOpen(false);
+    setQrModalOpen(false);
+    setLobbyNotice('');
+    setAppMode(isStudentEntry ? 'join' : 'demo');
+  }, [appMode, isStudentEntry, playerStorageKey, roomState?.control, sendRoomCommand]);
 
   const handleCreateLiveRoom = async () => {
     pushAudio.unlock();
     setShowPinError('');
+    setLobbyNotice('');
     if (!isTeacherSessionVerified() && !teacherPin.trim()) {
-      setShowPinError(L('請先登入教師帳號或輸入教師密碼', 'Sign in as teacher or enter teacher PIN'));
+      setQrModalOpen(true);
+      setShowPinError(L('請先輸入全站教師密碼（與教師工作台相同）', 'Enter the site-wide teacher passcode (same as Teacher Hub)'));
       return;
     }
     if (!isTeacherSessionVerified() && teacherPin.trim()) {
-      const ok = await verifyTeacherPasscode(teacherPin.trim());
-      if (!ok) {
-        setShowPinError(L('教師密碼不正確', 'Incorrect teacher passcode'));
+      const auth = await verifyClassroomTeacherPasscode(teacherPin.trim());
+      if (!auth?.success) {
+        setQrModalOpen(true);
+        setShowPinError(auth?.error || L('教師密碼不正確（請使用全站教師或 980000 密碼）', 'Incorrect teacher passcode'));
         return;
       }
     }
@@ -765,23 +850,34 @@ export default function PushActivity({
     });
     setIsCreatingRoom(false);
     if (res.error || !res.code) {
-      setShowPinError(L('無法建立連線房（請確認 Cloud DO 已部署 /push-api/* 或啟動 npm run push:preview）', 'Could not create live room (deploy /push-api/* or run npm run push:preview).'));
+      setQrModalOpen(true);
+      const errMap = {
+        pin: L('教師身分驗證未通過，請重新輸入全站教師密碼', 'Teacher verification failed. Please re-enter passcode.'),
+        full: L('目前同時開房上限為 2 間（與雙爪共用），請先結束舊房再試', 'Room limit (2) reached. Close an existing room first.'),
+        deck: L('題單格式有誤，請至少保留 1 題有效題目', 'Invalid deck. Keep at least 1 valid question.'),
+      };
+      setShowPinError(errMap[res.error] || L('無法建立連線房（請確認網路或 Cloudflare DO 狀態）', 'Could not create live room. Check network / Worker status.'));
       return;
     }
-    setCreds({ code: res.code, key: res.key, viewer: res.viewer, remote: false });
+    const nextCreds = { code: res.code, key: res.key, viewer: res.viewer, remote: false };
+    writeSavedPushCreds(PUSH_TEACHER_STORAGE_KEY, nextCreds);
+    setCreds(nextCreds);
     setAppMode('room');
-    setQrModalOpen(true);
+    setQrModalOpen(false);
   };
 
   const handleStudentJoin = async (e) => {
     e.preventDefault();
     pushAudio.unlock();
+    setShowPinError('');
     const res = await pushApi('join', { code: joinRoomCode, invite: joinInvite, name: joinName.trim() });
     if (res.error || !res.key) {
       setShowPinError(L('加入失敗，房間可能已鎖定或已滿', 'Could not join room.'));
       return;
     }
-    setCreds({ code: res.code, key: res.key, remote: false });
+    const nextCreds = { code: res.code, key: res.key, remote: false };
+    if (playerStorageKey) writeSavedPushCreds(playerStorageKey, nextCreds);
+    setCreds(nextCreds);
     setAppMode('player');
   };
 
@@ -789,27 +885,34 @@ export default function PushActivity({
     e?.preventDefault?.();
     pushAudio.unlock();
     setShowPinError('');
+    const activeProof = teacherProof || joinInvite || creds?.viewer || '';
+    const activeCode = joinRoomCode || creds?.code || '';
     if (!isTeacherSessionVerified() && !teacherPin.trim()) {
-      setShowPinError(L('請先登入教師帳號或輸入教師密碼', 'Sign in as teacher or enter teacher PIN'));
+      setShowPinError(L('請輸入全站教師密碼（與教師工作台相同）', 'Enter the site-wide teacher passcode'));
       return;
     }
     if (!isTeacherSessionVerified() && teacherPin.trim()) {
-      const ok = await verifyTeacherPasscode(teacherPin.trim());
-      if (!ok) {
-        setShowPinError(L('教師密碼不正確', 'Incorrect teacher passcode'));
+      const auth = await verifyClassroomTeacherPasscode(teacherPin.trim());
+      if (!auth?.success) {
+        setShowPinError(auth?.error || L('教師密碼不正確（請使用全站教師或 980000 密碼）', 'Incorrect teacher passcode'));
         return;
       }
     }
     const res = await pushApi('claim', {
-      code: joinRoomCode,
-      proof: teacherProof,
+      code: activeCode,
+      proof: activeProof,
       pin: teacherPin.trim(),
     });
     if (res.error || !res.key) {
-      setShowPinError(L('接手失敗，房間可能已關閉或連結失效', 'Could not take over room.'));
+      setShowPinError(res.error === 'pin'
+        ? L('教師身分驗證未通過，請重新輸入密碼', 'Teacher verification failed.')
+        : L('接手失敗，房間可能已關閉或連結失效', 'Could not take over room.'));
       return;
     }
-    setCreds({ code: res.code, key: res.key, viewer: res.viewer, remote: true });
+    const isRemote = Boolean(teacherProof || (isStudentEntry && !creds?.code));
+    const nextCreds = { code: res.code, key: res.key, viewer: res.viewer, remote: isRemote };
+    writeSavedPushCreds(PUSH_TEACHER_STORAGE_KEY, nextCreds);
+    setCreds(nextCreds);
     setAppMode('room');
     setDeskOpen(true);
   };
@@ -838,13 +941,17 @@ export default function PushActivity({
       <div className="wp-pad-shell wp-pad-active-blue items-center justify-center">
         <form onSubmit={handleTeacherClaim} className="w-full max-w-sm rounded-2xl border border-indigo-500/40 bg-slate-900/95 p-6 text-center shadow-2xl">
           <h1 className="text-xl font-black text-white">{L('接手教師控場台', 'Take Over Teacher Phone')}</h1>
-          <p className="mt-1 text-xs font-bold text-slate-400">#{joinRoomCode}</p>
-          {!isTeacherSessionVerified() && (
+          <p className="mt-1 text-xs font-bold text-slate-400">#{joinRoomCode || creds?.code || ''}</p>
+          {isTeacherSessionVerified() ? (
+            <p className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/60 px-3 py-2 text-xs font-bold text-emerald-300">
+              {L('✓ 已驗證教師身分，點下方即可直接接手', '✓ Teacher verified — tap below to take over')}
+            </p>
+          ) : (
             <input
               type="password"
               value={teacherPin}
               onChange={(e) => setTeacherPin(e.target.value)}
-              placeholder={L('輸入教師密碼', 'Teacher passcode')}
+              placeholder={L('輸入全站教師密碼（與教師工作台相同）', 'Teacher passcode (same as Teacher Hub)')}
               className="mt-4 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 py-2.5 text-center text-base font-bold text-white"
             />
           )}
@@ -852,12 +959,19 @@ export default function PushActivity({
           <button type="submit" className="mt-4 w-full rounded-xl bg-indigo-600 py-3 text-base font-black text-white hover:bg-indigo-700">
             {L('驗證並接手控場', 'Verify & Take Control')}
           </button>
+          <button
+            type="button"
+            onClick={() => { setShowPinError(''); setAppMode(isStudentEntry ? 'join' : (creds?.code ? 'room' : 'demo')); }}
+            className="mt-2 w-full rounded-xl border border-slate-700 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
+          >
+            {L('返回', 'Back')}
+          </button>
         </form>
       </div>
     );
   }
 
-  // Student join prompt screen
+  // Student join prompt screen (also offers "我是老師" takeover just like Dual Claw)
   if (appMode === 'join') {
     return (
       <div className="wp-pad-shell wp-pad-active-blue items-center justify-center">
@@ -874,6 +988,13 @@ export default function PushActivity({
           {showPinError && <p className="mt-2 text-xs font-bold text-rose-400">{showPinError}</p>}
           <button type="submit" className="mt-4 w-full rounded-xl bg-emerald-600 py-3 text-base font-black text-white hover:bg-emerald-700">
             {L('加入隊伍', 'Join Team')}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowPinError(''); setAppMode('teacher-claim'); }}
+            className="mt-3 w-full rounded-xl border border-indigo-500/40 py-2 text-xs font-bold text-indigo-300 hover:bg-indigo-950/60"
+          >
+            {L('我是老師（接手教師機）', "I'm the teacher (Take control)")}
           </button>
         </form>
       </div>
@@ -947,13 +1068,42 @@ export default function PushActivity({
         isZh={isZh}
         isDark={isDark}
         onSend={sendRoomCommand}
-        onBack={() => { setCreds(null); setAppMode('join'); }}
+        onBack={() => {
+          if (playerStorageKey) writeSavedPushCreds(playerStorageKey, null);
+          setCreds(null);
+          setAppMode('join');
+        }}
       />
     );
   }
 
+  // Remote Teacher Phone dedicated full-screen desk view (never shows an empty black canvas!)
+  if (appMode === 'room' && creds?.remote) {
+    return (
+      <div className={`wp-root ${!isDark ? 'wp-light' : ''}`}>
+        <PushTeacherDesk
+          open={true}
+          onClose={handleLeaveLiveRoom}
+          isZh={isZh}
+          state={roomState || { code: creds.code, phase: 'lobby', deck: [], queues: { red: [], blue: [] } }}
+          words={words}
+          sentences={sentences}
+          course={{ book: Number(selectedBook) || 5, unit: selectedUnit }}
+          teacherQrUrl={teacherQr}
+          isRemoteTeacher={true}
+          onCommand={handleCommand}
+          onLeaveRoom={handleLeaveLiveRoom}
+        />
+      </div>
+    );
+  }
+
   const activeState = appMode === 'room' ? roomState : demoSnapshot;
+  const isLiveLobby = appMode === 'room' && (!roomState || ['lobby', 'ready'].includes(roomState.phase));
   const hudCollapsed = activeState?.phase === 'play' && !activeState?.paused && !deskOpen;
+  const redQueue = roomState?.queues?.red || [];
+  const blueQueue = roomState?.queues?.blue || [];
+  const totalOnlinePlayers = [...redQueue, ...blueQueue].filter((p) => p.online).length;
 
   return (
     <div ref={rootRef} className={`wp-root ${embedded ? 'wp-embedded' : ''} ${!isDark ? 'wp-light' : ''}`}>
@@ -1050,9 +1200,114 @@ export default function PushActivity({
         </button>
       </div>
 
-      {/* Main 16:9 Stage */}
+      {/* Main 16:9 Stage OR Live Room Lobby */}
       <div className="wp-stage-shell">
-        <PushCanvas state={activeState} isZh={isZh} />
+        {isLiveLobby ? (
+          <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-gradient-to-br from-slate-900 via-sky-950 to-slate-900 px-4 py-16 text-white">
+            <div className="w-full max-w-4xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">
+                    {L('多人連線候場大廳', 'Live Classroom Lobby')}
+                  </p>
+                  <h2 className="text-xl font-black sm:text-2xl">
+                    {L(`房號 #${roomState?.code || creds?.code || '...'}`, `Room #${roomState?.code || creds?.code || '...'}`)}
+                    <span className="ml-2 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold">
+                      {wsStatus === 'online' ? L('已連線', 'Connected') : L('連線中…', 'Connecting…')}
+                    </span>
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCommand('start')}
+                    className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-black text-slate-950 shadow-lg hover:bg-amber-300"
+                  >
+                    {L(`開始本題（${totalOnlinePlayers} 人在線）`, `Start Round (${totalOnlinePlayers} online)`)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeskOpen(true)}
+                    className="rounded-xl border border-white/25 bg-white/10 px-3.5 py-2.5 text-xs font-extrabold hover:bg-white/20"
+                  >
+                    {L('設定／題單', 'Settings / Deck')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLeaveLiveRoom}
+                    className="rounded-xl border border-rose-400/50 bg-rose-600/30 px-3.5 py-2.5 text-xs font-extrabold text-rose-100 hover:bg-rose-600/50"
+                  >
+                    {L('結束連線房', 'Close Room')}
+                  </button>
+                </div>
+              </div>
+
+              {lobbyNotice && (
+                <p className="rounded-xl border border-amber-300/60 bg-amber-500/20 px-4 py-2 text-center text-sm font-black text-amber-200">
+                  {lobbyNotice}
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {[['red', L('紅隊入口（上半場）', 'Red Team (Top)'), studentRedQr, redQueue], ['blue', L('藍隊入口（下半場）', 'Blue Team (Bottom)'), studentBlueQr, blueQueue]].map(([team, label, qr, list]) => (
+                  <div
+                    key={team}
+                    className={`rounded-2xl border-2 p-4 backdrop-blur ${
+                      team === 'red'
+                        ? 'border-rose-400/60 bg-rose-950/40'
+                        : 'border-sky-400/60 bg-sky-950/40'
+                    }`}
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-base font-black">{label}</h3>
+                      <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-black">
+                        {list.filter((p) => p.online).length} / {list.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+                      <div className="shrink-0 rounded-xl bg-white p-2 shadow">
+                        {qr ? <img src={qr} alt={`${team} QR`} className="size-36 sm:size-40" /> : <div className="grid size-36 place-items-center text-xs font-bold text-slate-500">QR…</div>}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        {list.length === 0 ? (
+                          <p className="py-4 text-center text-xs font-bold text-white/65 sm:text-left">
+                            {L('請學生用 iPad／手機掃碼加入隊伍', 'Ask students to scan to join')}
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {list.map((p, idx) => (
+                              <span
+                                key={p.id}
+                                className={`rounded-full px-2.5 py-1 text-xs font-black ${
+                                  p.online ? 'bg-white text-slate-900' : 'bg-white/15 text-white/50 line-through'
+                                }`}
+                              >
+                                {idx + 1}. {p.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <PushCanvas state={activeState} isZh={isZh} />
+        )}
+
+        {/* Reclaim control pill if a Teacher Phone took over this projector */}
+        {appMode === 'room' && !creds?.remote && roomState && roomState.control === false && (
+          <button
+            type="button"
+            onClick={() => { setShowPinError(''); setAppMode('teacher-claim'); }}
+            className="fixed bottom-4 right-4 z-40 rounded-full border border-indigo-300 bg-indigo-600 px-4 py-2 text-xs font-black text-white shadow-xl hover:bg-indigo-700"
+          >
+            {L('接回教師控制', 'Reclaim control')}
+          </button>
+        )}
 
         {/* Result overlay */}
         {activeState?.phase === 'result' && (
@@ -1067,7 +1322,7 @@ export default function PushActivity({
               </p>
               <p className="mt-2 text-lg font-extrabold">{activeState?.prompt?.zh}</p>
               <p className="mt-1 text-base font-black text-indigo-600 dark:text-indigo-300">
-                {(demoDeck[demoIndex % demoDeck.length]?.en) || ''}
+                {activeState?.result?.answer || activeState?.prompt?.en || (appMode === 'demo' ? (demoDeck[demoIndex % demoDeck.length]?.en || '') : '')}
               </p>
               <div className="mt-5 flex justify-center gap-3">
                 <button
@@ -1131,7 +1386,7 @@ export default function PushActivity({
             ) : (
               <div className="mt-4 space-y-3 text-center text-sm">
                 <p className="text-slate-600 dark:text-slate-300">
-                  {L('目前為本機單機預覽模式。輸入教師密碼（或先於首頁登入教師帳號）即可開啟多人 QR 連線房！', 'Currently in local instant demo. Verify as a teacher to open a live QR room.')}
+                  {L('目前為本機單機預覽模式。輸入全站教師密碼（與教師工作台／980000 相同，或先於首頁登入教師帳號）即可開啟多人 QR 連線房！', 'Currently in local instant demo. Enter the site-wide teacher passcode (same as Teacher Hub) to open a live QR room.')}
                 </p>
                 {!isTeacherSessionVerified() && (
                   <input
@@ -1171,6 +1426,7 @@ export default function PushActivity({
         teacherQrUrl={teacherQr}
         isRemoteTeacher={Boolean(creds?.remote)}
         onCommand={handleCommand}
+        onLeaveRoom={appMode === 'room' ? handleLeaveLiveRoom : undefined}
         onReclaim={() => {
           if (creds?.code && creds?.viewer) {
             setShowPinError('');

@@ -139,3 +139,42 @@ test('teacher can extend before cutoff but not past the hard limit, finished roo
   assert.equal(room.expires,room.last);
 });
 
+test('Claw deck editing supports append insert, reorder, replace, delete below 10, bank clamping, and play lock',()=>{
+  const {room,act}=prepare();
+  assert.equal(room.deck.length,10);
+
+  // Append to tail (index === deck.length)
+  act('edit',{op:'insert',index:10,card:{zh:'尾題',en:'Tail',options:['aa','bb','cc','dd'],answer:0}});
+  assert.equal(room.deck.length,11);
+  assert.equal(room.deck[10].zh,'尾題');
+
+  // Reorder & replace
+  act('edit',{op:'order',index:10,to:0});
+  assert.equal(room.deck[0].zh,'尾題');
+  act('edit',{op:'replace',index:0,card:{zh:'已改',en:'Edited',options:['aa','bb','cc','dd'],answer:1}});
+  assert.equal(room.deck[0].zh,'已改');
+  assert.equal(room.deck[0].en,'Edited');
+
+  // Delete below 10 down to 1
+  for(let k=0;k<10;k++){
+    act('edit',{op:'remove',index:0});
+  }
+  assert.equal(room.deck.length,1);
+  // Cannot delete last remaining question
+  act('edit',{op:'remove',index:0});
+  assert.equal(room.deck.length,1);
+
+  // Bank clamps cleanly to 60 total without silently failing
+  const big=Array.from({length:65},(_,i)=>({zh:`題 ${i}`,en:`Q ${i}`,options:['aa','bb','cc','dd'],answer:0}));
+  act('edit',{op:'bank',index:0,deck:big});
+  assert.equal(room.deck.length,60);
+
+  // While playing, round #0 is locked from edit/remove/order
+  act('start');
+  const firstZh=room.deck[0].zh;
+  act('edit',{op:'remove',index:0});
+  assert.equal(room.deck[0].zh,firstZh);
+  act('edit',{op:'order',index:1,to:0});
+  assert.equal(room.deck[0].zh,firstZh);
+});
+

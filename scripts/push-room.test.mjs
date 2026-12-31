@@ -705,3 +705,48 @@ test('Waiting Bench Hint Squad: ≥50% team consensus unlocks translucent hints 
   // Suppress unused variable lint
   assert.equal(blues.length, 3);
 });
+
+test('PushRoom deck editing: order (no dup), insert, replace, remove, bank clamp, and active round lock', () => {
+  const deck = [
+    { zh: '甲', en: 'I run', tokens: ['I', 'run'] },
+    { zh: '乙', en: 'You jump', tokens: ['You', 'jump'] },
+    { zh: '丙', en: 'We swim', tokens: ['We', 'swim'] },
+  ];
+  const room = PushRoom.create({ deck, playersPerTeam: 1 });
+  const teacher = room.identify(room.teacher);
+  const r1 = room.identify(room.join(room.invites.red, 'R1'));
+  room.markOnline(r1.player, true);
+  const now = room.last;
+
+  // Move #2 ('丙') to #0 via op:'order' -> length stays 3 (NO duplication!)
+  room.input(teacher, { type: 'edit', op: 'order', index: 2, to: 0 }, now);
+  assert.equal(room.deck.length, 3);
+  assert.deepEqual(room.deck.map((d) => d.zh), ['丙', '甲', '乙']);
+
+  // Insert next & append end
+  room.input(teacher, { type: 'edit', op: 'insert', index: 0, card: { zh: '新頭', en: 'Go now', tokens: ['Go', 'now'] } }, now);
+  room.input(teacher, { type: 'edit', op: 'insert', index: room.deck.length, card: { zh: '新尾', en: 'Be happy', tokens: ['Be', 'happy'] } }, now);
+  assert.equal(room.deck.length, 5);
+  assert.equal(room.deck[0].zh, '新頭');
+  assert.equal(room.deck[4].zh, '新尾');
+
+  // Replace #1
+  room.input(teacher, { type: 'edit', op: 'replace', index: 1, card: { zh: '改丙', en: 'He swims', tokens: ['He', 'swims'] } }, now);
+  assert.equal(room.deck[1].zh, '改丙');
+
+  // Remove #4
+  room.input(teacher, { type: 'edit', op: 'remove', index: 4 }, now);
+  assert.equal(room.deck.length, 4);
+
+  // Start round -> index 0 is locked, index >= 1 still editable, bank clamps cleanly to MAX_DECK (60)
+  room.input(teacher, { type: 'start', serial: room.serial }, now);
+  room.input(teacher, { type: 'edit', op: 'remove', index: 0 }, now);
+  assert.equal(room.deck[0].zh, '新頭');
+  room.input(teacher, { type: 'edit', op: 'order', index: 2, to: 0 }, now);
+  assert.equal(room.deck[0].zh, '新頭');
+
+  const bigBank = Array.from({ length: 65 }, (_, i) => ({ zh: `題${i}`, en: `Go ${i}`, tokens: ['Go', String(i)] }));
+  room.input(teacher, { type: 'edit', op: 'bank', deck: bigBank }, now);
+  assert.equal(room.deck.length, 60);
+  assert.equal(room.deck[0].zh, '新頭');
+});
