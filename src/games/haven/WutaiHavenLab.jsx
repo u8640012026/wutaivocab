@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   Home,
@@ -9,7 +11,10 @@ import {
   RotateCw,
   RefreshCw,
   Share2,
+  Sunrise,
   Sun,
+  Sunset,
+  MoonStar,
   Moon,
   ZoomIn,
   ZoomOut,
@@ -24,6 +29,7 @@ import {
   ArrowUp,
   ArrowDown,
   Minus,
+  Plus,
   Grid3x3,
   Layers,
   DoorOpen,
@@ -42,6 +48,15 @@ import {
   Armchair,
   Tent,
   Waves,
+  Camera,
+  Check,
+  Undo2,
+  Hand,
+  SlidersHorizontal,
+  Bird,
+  Bug,
+  Fish,
+  Cat,
 } from 'lucide-react';
 import { useI18n } from '../../context/I18nContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -49,6 +64,7 @@ import { soundEngine } from '../../services/audio';
 import {
   GRID_SIZE,
   LOCAL_STORAGE_KEY,
+  cloneGrid,
   createStarterWorld,
   createDemoVillage,
   computeFarmlandSet,
@@ -59,7 +75,32 @@ import {
   encodeWorldToUrlParam,
   decodeWorldFromUrlParam,
 } from './havenEngine';
-import { WutaiClayDioramaController } from './havenClay3D';
+import {
+  WutaiClayDioramaController,
+  DEFAULT_ECOLOGY_COUNTS,
+  ECOLOGY_LIMITS,
+  sanitizeEcologyCounts,
+} from './havenClay3D';
+import PostcardStudioModal from './PostcardStudioModal';
+
+const ECO_STORAGE_KEY = 'wutai_haven_eco_counts_v1';
+const MAX_UNDO_STEPS = 30;
+
+const TIME_OPTIONS = [
+  { id: 'dawn', zh: '清晨', en: 'Dawn', icon: Sunrise },
+  { id: 'day', zh: '白天', en: 'Day', icon: Sun },
+  { id: 'golden', zh: '黃昏', en: 'Golden', icon: Sunset },
+  { id: 'evening', zh: '活躍夜', en: 'Evening', icon: MoonStar },
+  { id: 'deep_night', zh: '深夜', en: 'Deep Night', icon: Moon },
+];
+
+const ECOLOGY_ROWS = [
+  { key: 'birds', zh: '天空小鳥', en: 'Sky Birds', icon: Bird },
+  { key: 'butterflies', zh: '蝴蝶', en: 'Butterflies', icon: Sparkles },
+  { key: 'fireflies', zh: '螢火蟲', en: 'Fireflies', icon: Bug },
+  { key: 'fish', zh: '溪魚', en: 'Stream Fish', icon: Fish },
+  { key: 'cats', zh: '小貓', en: 'House Cats', icon: Cat },
+];
 
 const TOOL_TABS = [
   {
@@ -180,21 +221,44 @@ function loadInitialWorld() {
   return { grid: createDemoVillage(GRID_SIZE), source: 'demo' };
 }
 
+function loadInitialEcology() {
+  try {
+    const raw = localStorage.getItem(ECO_STORAGE_KEY);
+    if (raw) return sanitizeEcologyCounts(JSON.parse(raw));
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_ECOLOGY_COUNTS };
+}
+
 export default function WutaiHavenLab({ onBack }) {
   const { lang, toggleLang } = useI18n();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark } = useTheme();
   const isEn = lang === 'en';
 
   const initialData = useMemo(() => loadInitialWorld(), []);
   const [grid, setGrid] = useState(initialData.grid);
+  const [undoStack, setUndoStack] = useState([]);
   const [isVisitingShared, setIsVisitingShared] = useState(initialData.source === 'shared');
+
+  // UX Mode Separation: 'view' (default clean appreciation) | 'build' | 'postcard'
+  const [uiMode, setUiMode] = useState('view');
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+
+  // Top-right expandable menu + ecology sub-panel
   const [menuOpen, setMenuOpen] = useState(false);
+  const [ecoPanelOpen, setEcoPanelOpen] = useState(false);
+  const [ecoCounts, setEcoCounts] = useState(() => loadInitialEcology());
+
+  // 5 Time-of-Day presets (initialized from site theme, independently selectable)
+  const [timeOfDay, setTimeOfDay] = useState(() => (isDark ? 'evening' : 'day'));
+
   const [activeTab, setActiveTab] = useState('build');
-  const [activeTool, setActiveTool] = useState('wall');
+  const [activeTool, setActiveTool] = useState('wall'); // tool id | 'erase' | 'pan'
   const [roofLifted, setRoofLifted] = useState(false);
   const [toast, setToast] = useState(() =>
     initialData.source === 'shared'
-      ? (isEn ? 'Read-only visit mode: rotate, zoom & lift roof freely.' : '純參觀欣賞模式：可旋轉、縮放、掀屋頂，不會改動你的家園。')
+      ? (isEn ? 'Read-only visit mode: drag to pan, zoom & lift roof freely.' : '純參觀欣賞模式：可拖曳旋轉、縮放、拍明信片，不會改動你的家園。')
       : ''
   );
 
@@ -202,14 +266,19 @@ export default function WutaiHavenLab({ onBack }) {
   const engineRef = useRef(null);
   const gridRef = useRef(grid);
   const toolRef = useRef(activeTool);
+  const uiModeRef = useRef(uiMode);
   const toastTimerRef = useRef(null);
+  const strokeUndoPushedRef = useRef(false);
 
   const pointerStateRef = useRef({
     pointers: new Map(),
     mode: null,
     lastTileKey: null,
+    startX: 0,
+    startY: 0,
     lastX: 0,
     lastY: 0,
+    movedDist: 0,
     pinchStartDist: 0,
   });
 
@@ -220,6 +289,16 @@ export default function WutaiHavenLab({ onBack }) {
   useEffect(() => { gridRef.current = grid; }, [grid]);
   useEffect(() => { farmlandRef.current = farmlandSet; }, [farmlandSet]);
   useEffect(() => { toolRef.current = activeTool; }, [activeTool]);
+  useEffect(() => { uiModeRef.current = uiMode; }, [uiMode]);
+
+  // Sync with site theme toggle
+  const prevSiteDarkRef = useRef(isDark);
+  useEffect(() => {
+    if (prevSiteDarkRef.current !== isDark) {
+      prevSiteDarkRef.current = isDark;
+      setTimeOfDay(isDark ? 'evening' : 'day');
+    }
+  }, [isDark]);
 
   // Auto-save compact blueprint (< 3 KB) to device localStorage (never overwrite while visiting shared link!)
   useEffect(() => {
@@ -231,14 +310,23 @@ export default function WutaiHavenLab({ onBack }) {
     }
   }, [grid, isVisitingShared]);
 
+  // Persist ecology counts to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(ECO_STORAGE_KEY, JSON.stringify(ecoCounts));
+    } catch {
+      // ignore storage errors
+    }
+  }, [ecoCounts]);
+
   // Mount Three.js Handmade Clay Diorama Controller once
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return undefined;
 
-    const controller = new WutaiClayDioramaController(el);
+    const controller = new WutaiClayDioramaController(el, { ecologyCounts: ecoCounts });
     engineRef.current = controller;
-    controller.setDarkMode(isDark);
+    controller.setTimeOfDay(timeOfDay);
     controller.setRoofLifted(roofLifted);
     controller.rebuildWorld(gridRef.current, farmlandRef.current);
     controller.resetView();
@@ -269,12 +357,23 @@ export default function WutaiHavenLab({ onBack }) {
   }, [grid, farmlandSet]);
 
   useEffect(() => {
-    if (engineRef.current) engineRef.current.setDarkMode(isDark);
-  }, [isDark]);
+    if (engineRef.current) engineRef.current.setTimeOfDay(timeOfDay);
+  }, [timeOfDay]);
 
   useEffect(() => {
     if (engineRef.current) engineRef.current.setRoofLifted(roofLifted);
   }, [roofLifted]);
+
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.setEcologyCounts(ecoCounts);
+  }, [ecoCounts]);
+
+  // Hide tile hover highlight whenever not actively painting in build mode
+  useEffect(() => {
+    if (uiMode !== 'build' || activeTool === 'pan') {
+      engineRef.current?.setHoverTile(null);
+    }
+  }, [uiMode, activeTool]);
 
   const showToast = useCallback((msg) => {
     if (!msg) return;
@@ -287,27 +386,56 @@ export default function WutaiHavenLab({ onBack }) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
   }, []);
 
-  // Keyboard shortcuts: Q/E rotate 90°, R lift roof, X clear tool
+  const pushUndoSnapshot = useCallback((snapshotGrid) => {
+    const snap = cloneGrid(snapshotGrid);
+    setUndoStack((prev) => {
+      const next = [...prev, snap];
+      return next.length > MAX_UNDO_STEPS ? next.slice(next.length - MAX_UNDO_STEPS) : next;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setGrid(last);
+      return prev.slice(0, -1);
+    });
+    try { soundEngine.click(); } catch { /* ignore */ }
+  }, []);
+
+  // Keyboard shortcuts: Q/E rotate 90°, R lift roof, X clear tool, Ctrl+Z undo, Esc exit build/postcard
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      if (e.key === 'r' || e.key === 'R') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (uiModeRef.current === 'build') {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        setUiMode('view');
+        setEcoPanelOpen(false);
+      } else if (e.key === 'r' || e.key === 'R') {
         setRoofLifted((v) => !v);
       } else if (e.key === 'q' || e.key === 'Q') {
         engineRef.current?.rotate90(-1);
       } else if (e.key === 'e' || e.key === 'E') {
         engineRef.current?.rotate90(1);
-      } else if (e.key === 'x' || e.key === 'X') {
+      } else if ((e.key === 'x' || e.key === 'X') && uiModeRef.current === 'build') {
         setActiveTool('erase');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleUndo]);
 
   const executeToolOnTile = useCallback((tile, isDrag = false) => {
     if (!tile) return;
     const toolId = toolRef.current;
+    if (toolId === 'pan') return;
     if (isDrag && toolId === 'roof') return;
 
     const prevGrid = gridRef.current;
@@ -315,6 +443,10 @@ export default function WutaiHavenLab({ onBack }) {
     const res = applyToolAt(prevGrid, tile.x, tile.y, toolId, prevFarm);
 
     if (res.ok) {
+      if (!strokeUndoPushedRef.current) {
+        pushUndoSnapshot(prevGrid);
+        strokeUndoPushedRef.current = true;
+      }
       const nextFarm = computeFarmlandSet(res.grid);
       setGrid(res.grid);
       try { soundEngine.click(); } catch { /* ignore */ }
@@ -338,7 +470,7 @@ export default function WutaiHavenLab({ onBack }) {
       const msg = getReasonMessage(res.reason, isEn);
       if (msg) showToast(msg);
     }
-  }, [isEn, showToast]);
+  }, [isEn, pushUndoSnapshot, showToast]);
 
   // ── Pointer & Touch Handlers ──
   const handlePointerDown = (e) => {
@@ -359,19 +491,27 @@ export default function WutaiHavenLab({ onBack }) {
       return;
     }
 
-    // Playful easter-egg tap: poking a resting cat / butterfly / fish nudges it to its next spot!
+    ps.startX = e.clientX;
+    ps.startY = e.clientY;
+    ps.lastX = e.clientX;
+    ps.lastY = e.clientY;
+    ps.movedDist = 0;
+
+    const canBuildNow = uiModeRef.current === 'build' && !isVisitingShared;
+
+    // Right-click, middle-click, Shift+drag, Pan tool, or non-build mode -> safe pan (with tap poke!)
+    if (!canBuildNow || toolRef.current === 'pan' || e.button === 1 || e.button === 2 || e.shiftKey) {
+      ps.mode = 'pan';
+      return;
+    }
+
+    // Playful easter-egg tap in build mode too
     if (e.button === 0 && eng.pokeCreatureAt(e.clientX, e.clientY)) {
       try { soundEngine.click(); } catch { /* ignore */ }
       return;
     }
 
-    if (isVisitingShared || e.button === 1 || e.button === 2 || e.shiftKey) {
-      ps.mode = 'pan';
-      ps.lastX = e.clientX;
-      ps.lastY = e.clientY;
-      return;
-    }
-
+    strokeUndoPushedRef.current = false;
     ps.mode = 'paint';
     const tile = eng.pickTile(e.clientX, e.clientY);
     eng.setHoverTile(tile, gridRef.current, toolRef.current, farmlandRef.current);
@@ -401,13 +541,17 @@ export default function WutaiHavenLab({ onBack }) {
     }
 
     if (ps.mode === 'pan') {
-      eng.panByScreenDelta(e.clientX - ps.lastX, e.clientY - ps.lastY);
+      const dx = e.clientX - ps.lastX;
+      const dy = e.clientY - ps.lastY;
+      ps.movedDist += Math.hypot(dx, dy);
+      eng.panByScreenDelta(dx, dy);
       ps.lastX = e.clientX;
       ps.lastY = e.clientY;
       return;
     }
 
-    if (isVisitingShared) {
+    const canBuildNow = uiModeRef.current === 'build' && !isVisitingShared && toolRef.current !== 'pan';
+    if (!canBuildNow) {
       eng.setHoverTile(null);
       return;
     }
@@ -425,11 +569,19 @@ export default function WutaiHavenLab({ onBack }) {
   };
 
   const handlePointerUp = (e) => {
+    const eng = engineRef.current;
     const ps = pointerStateRef.current;
+    // Pure view / pan mode: short tap (< 6px drag) interacts playfully with creatures (poke cat/butterfly/fish)
+    if (ps.mode === 'pan' && ps.movedDist < 6 && e.button === 0 && eng) {
+      if (eng.pokeCreatureAt(e.clientX, e.clientY)) {
+        try { soundEngine.click(); } catch { /* ignore */ }
+      }
+    }
     ps.pointers.delete(e.pointerId);
     if (ps.pointers.size === 0) {
       ps.mode = null;
       ps.lastTileKey = null;
+      strokeUndoPushedRef.current = false;
     }
   };
 
@@ -439,6 +591,7 @@ export default function WutaiHavenLab({ onBack }) {
   };
 
   const handleLoadDemo = () => {
+    pushUndoSnapshot(gridRef.current);
     setGrid(createDemoVillage(GRID_SIZE));
     setRoofLifted(false);
     try { soundEngine.click(); } catch { /* ignore */ }
@@ -446,6 +599,7 @@ export default function WutaiHavenLab({ onBack }) {
   };
 
   const handleClearBlank = () => {
+    pushUndoSnapshot(gridRef.current);
     setGrid(createStarterWorld(GRID_SIZE));
     setRoofLifted(false);
     try { soundEngine.click(); } catch { /* ignore */ }
@@ -468,18 +622,24 @@ export default function WutaiHavenLab({ onBack }) {
       // ignore storage error
     }
     setIsVisitingShared(false);
+    setUiMode('view');
+    setUndoStack([]);
     setGrid(ownGrid || createDemoVillage(GRID_SIZE));
     setRoofLifted(false);
     try { soundEngine.click(); } catch { /* ignore */ }
     showToast(isEn ? 'Returned to your own Wutai Haven.' : '已回到你自己的霧臺軟陶家園！');
   };
 
-  const handleCopyShareLink = async () => {
+  const shareUrl = useMemo(() => {
     const encoded = encodeWorldToUrlParam(grid);
-    if (!encoded) return;
-    const url = `${window.location.origin}${window.location.pathname}?view=haven-lab&world=${encoded}`;
+    if (!encoded || typeof window === 'undefined') return '';
+    return `${window.location.origin}${window.location.pathname}?view=haven-lab&world=${encoded}`;
+  }, [grid]);
+
+  const handleCopyShareLink = async () => {
+    if (!shareUrl) return;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shareUrl);
       showToast(
         isEn
           ? 'Read-only share link copied! Friends can rotate & inspect only.'
@@ -490,29 +650,51 @@ export default function WutaiHavenLab({ onBack }) {
     }
   };
 
+  const handleStepEcology = (key, delta) => {
+    setEcoCounts((prev) => {
+      const lim = ECOLOGY_LIMITS[key];
+      const nextVal = Math.max(lim.min, Math.min(lim.max, (prev[key] ?? 0) + delta));
+      if (nextVal === prev[key]) return prev;
+      return { ...prev, [key]: nextVal };
+    });
+    try { soundEngine.click(); } catch { /* ignore */ }
+  };
+
+  const handleResetEcology = () => {
+    setEcoCounts({ ...DEFAULT_ECOLOGY_COUNTS });
+    try { soundEngine.click(); } catch { /* ignore */ }
+    showToast(isEn ? 'Ecology counts reset to default.' : '彩蛋生態數量已恢復預設值。');
+  };
+
   const currentTabObj = TOOL_TABS.find((t) => t.id === activeTab) || TOOL_TABS[1];
   const activeToolObj = ALL_TOOLS.find((t) => t.id === activeTool);
 
-  const glassPill = isDark
-    ? 'bg-slate-900/58 hover:bg-slate-800/72 border-slate-600/45 text-slate-100 shadow-lg shadow-black/25 backdrop-blur-xl'
-    : 'bg-white/62 hover:bg-white/80 border-white/70 text-stone-800 shadow-lg shadow-stone-900/10 backdrop-blur-xl';
+  const isNightScene = timeOfDay === 'evening' || timeOfDay === 'deep_night';
+  const uiDark = isDark || isNightScene;
 
-  const glassBtn = isDark
-    ? 'bg-slate-800/65 hover:bg-slate-700/80 border-slate-600/40 text-slate-100'
-    : 'bg-white/65 hover:bg-white/90 border-stone-300/60 text-stone-700';
+  const glassPill = uiDark
+    ? 'bg-slate-900/64 hover:bg-slate-800/76 border-slate-500/45 text-slate-100 shadow-lg shadow-black/30 backdrop-blur-xl'
+    : 'bg-white/68 hover:bg-white/85 border-white/75 text-stone-800 shadow-lg shadow-stone-900/10 backdrop-blur-xl';
+
+  const glassBtn = uiDark
+    ? 'bg-slate-800/68 hover:bg-slate-700/82 border-slate-600/45 text-slate-100'
+    : 'bg-white/70 hover:bg-white/95 border-stone-300/65 text-stone-700';
+
+  const viewportCursorClass =
+    uiMode === 'build' && !isVisitingShared && activeTool !== 'pan'
+      ? 'cursor-crosshair'
+      : 'cursor-grab active:cursor-grabbing';
 
   return (
     <div
       className={`relative h-[100dvh] w-full overflow-hidden select-none ${
-        isDark ? 'bg-[#1A2637] text-slate-100' : 'bg-[#F3F0E4] text-stone-800'
+        uiDark ? 'bg-[#111E38] text-slate-100' : 'bg-[#F3F0E4] text-stone-800'
       }`}
     >
       {/* ── Full-Bleed 3D Clay Diorama Viewport ── */}
       <div
         ref={viewportRef}
-        className={`absolute inset-0 w-full h-full touch-none ${
-          isVisitingShared ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
-        }`}
+        className={`absolute inset-0 w-full h-full touch-none ${viewportCursorClass}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -522,392 +704,630 @@ export default function WutaiHavenLab({ onBack }) {
         onContextMenu={(e) => e.preventDefault()}
       />
 
-      {/* ── Top-Left Minimal Frosted Badge (Title + subtle stats on wider screens, zero emoji) ── */}
-      <div
-        className="pointer-events-none absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div
-          className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl border transition ${glassPill}`}
-        >
-          <span
-            className={`w-6 h-6 rounded-xl flex items-center justify-center ${
-              isDark ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-700/12 text-emerald-800'
-            }`}
-          >
-            {isVisitingShared ? <Binoculars className="w-3.5 h-3.5" /> : <Home className="w-3.5 h-3.5" />}
-          </span>
-          <span className="font-black text-xs sm:text-sm tracking-tight whitespace-nowrap">
-            {isVisitingShared
-              ? (isEn ? 'Shared Haven · View Only' : '參觀分享家園 · 唯讀')
-              : (isEn ? 'Wutai Clay Haven' : '霧臺軟陶家園')}
-          </span>
-          <span
-            className={`hidden md:inline-flex items-center gap-2.5 pl-2 ml-1 border-l text-[11px] font-semibold ${
-              isDark ? 'border-slate-600/50 text-slate-300' : 'border-stone-300/80 text-stone-500'
-            }`}
-          >
-            <span>{isEn ? `Roofs ${stats.houses}` : `石板屋 ${stats.houses}`}</span>
-            <span>{isEn ? `Farm ${stats.farmland}` : `農地 ${stats.farmland}`}</span>
-            <span>{isEn ? `Crops ${stats.crops}` : `作物 ${stats.crops}`}</span>
-          </span>
-        </div>
-
-        {/* Active tool hint pill (desktop only, hidden in visit mode & short landscape phone) */}
-        {!isVisitingShared && (
+      {/* ── Standard HUD (Hidden while in Postcard Mode) ── */}
+      {uiMode !== 'postcard' && (
+        <>
+          {/* Top-Left Minimal Frosted Badge */}
           <div
-            className={`hidden sm:inline-flex [@media(max-height:500px)]:hidden items-center px-3 py-1 rounded-xl text-[11px] font-medium border backdrop-blur-md ${
-              isDark
-                ? 'bg-slate-900/52 border-slate-700/50 text-slate-300'
-                : 'bg-white/58 border-white/65 text-stone-600'
-            }`}
+            className="pointer-events-none absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5"
+            onPointerDown={(e) => e.stopPropagation()}
           >
-            {activeTool === 'erase' ? (
-              <span>
-                <strong className="text-rose-500">{isEn ? 'Clear' : '拆除'}</strong>
-                {' · '}
-                {isEn ? 'Demolish roofs, walls, fences or crops before digging terrain' : '逐層拆除屋頂／牆／柵欄／作物（拆除後才可改地貌）'}
-              </span>
-            ) : activeToolObj ? (
-              <span>
-                <strong className={isDark ? 'text-amber-300' : 'text-emerald-800'}>
-                  {isEn ? activeToolObj.en : activeToolObj.zh}
-                </strong>
-                {' · '}
-                {isEn ? activeToolObj.descEn : activeToolObj.descZh}
-              </span>
-            ) : null}
-          </div>
-        )}
-      </div>
-
-      {/* ── Top-Right Frosted Collapsible `<` Action Drawer + Dedicated Frosted Home Return Key ── */}
-      <div
-        className="absolute top-3 right-3 z-20 flex items-center gap-1.5 max-w-[calc(100vw-24px)]"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        {/* Expandable Frosted Toolbar Capsule */}
-        <div
-          className={`flex items-center gap-1 p-1 rounded-2xl border transition-all duration-200 ${glassPill}`}
-        >
-          {/* Toggle `<` / `>` Chevron */}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            className={`w-8 h-8 rounded-xl flex items-center justify-center transition ${
-              menuOpen
-                ? isDark
-                  ? 'bg-amber-500/25 text-amber-200'
-                  : 'bg-stone-800/10 text-stone-800'
-                : isDark
-                  ? 'hover:bg-slate-700/70 text-slate-200'
-                  : 'hover:bg-stone-900/8 text-stone-700'
-            }`}
-            title={menuOpen ? (isEn ? 'Collapse menu' : '收合選單') : (isEn ? 'Expand tools menu' : '展開功能選單')}
-            aria-label={menuOpen ? 'Collapse menu' : 'Expand menu'}
-          >
-            {menuOpen ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-          </button>
-
-          {/* Always-handy compact Roof Lift icon even when collapsed? Keep ONLY when open for max cleanliness — or show active amber indicator on `<`! */}
-          {menuOpen && (
-            <div className="flex items-center gap-1 pr-0.5 overflow-x-auto max-w-[66vw] sm:max-w-none no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setRoofLifted((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${
-                  roofLifted
-                    ? 'bg-amber-500 text-white border-amber-400 shadow-sm'
-                    : glassBtn
+            <div
+              className={`pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl border transition ${glassPill}`}
+            >
+              <span
+                className={`w-6 h-6 rounded-xl flex items-center justify-center ${
+                  uiDark ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-700/12 text-emerald-800'
                 }`}
-                title={isEn ? 'Lift roofs to inspect inside (R)' : '掀開屋頂透視室內 (R)'}
               >
-                {roofLifted ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">
-                  {roofLifted ? (isEn ? 'Lifted' : '已掀屋頂') : (isEn ? 'Lift Roof' : '掀開屋頂')}
-                </span>
-              </button>
+                {isVisitingShared ? <Binoculars className="w-3.5 h-3.5" /> : <Home className="w-3.5 h-3.5" />}
+              </span>
+              <span className="font-black text-xs sm:text-sm tracking-tight whitespace-nowrap">
+                {isVisitingShared
+                  ? (isEn ? 'Shared Haven · View Only' : '參觀分享家園 · 唯讀')
+                  : (isEn ? 'Wutai Clay Haven' : '霧臺軟陶家園')}
+              </span>
+              <span
+                className={`hidden md:inline-flex items-center gap-2.5 pl-2 ml-1 border-l text-[11px] font-semibold ${
+                  uiDark ? 'border-slate-600/50 text-slate-300' : 'border-stone-300/80 text-stone-500'
+                }`}
+              >
+                <span>{isEn ? `Roofs ${stats.houses}` : `石板屋 ${stats.houses}`}</span>
+                <span>{isEn ? `Farm ${stats.farmland}` : `農地 ${stats.farmland}`}</span>
+                <span>{isEn ? `Crops ${stats.crops}` : `作物 ${stats.crops}`}</span>
+              </span>
+            </div>
 
-              {isVisitingShared ? (
+            {/* Active tool hint pill (Build mode desktop only) */}
+            {uiMode === 'build' && !isVisitingShared && (
+              <div
+                className={`hidden sm:inline-flex [@media(max-height:500px)]:hidden items-center px-3 py-1 rounded-xl text-[11px] font-medium border backdrop-blur-md ${
+                  uiDark
+                    ? 'bg-slate-900/55 border-slate-700/50 text-slate-300'
+                    : 'bg-white/62 border-white/70 text-stone-600'
+                }`}
+              >
+                {activeTool === 'pan' ? (
+                  <span>
+                    <strong className="text-sky-500">{isEn ? 'Pan Camera' : '移動視角'}</strong>
+                    {' · '}
+                    {isEn ? 'Drag to move view safely without placing tiles' : '單指／左鍵安心拖曳平移視角（不誤觸建造）'}
+                  </span>
+                ) : activeTool === 'erase' ? (
+                  <span>
+                    <strong className="text-rose-500">{isEn ? 'Clear' : '拆除'}</strong>
+                    {' · '}
+                    {isEn ? 'Demolish roofs, walls, fences or crops before digging terrain' : '逐層拆除屋頂／牆／柵欄／作物（拆除後才可改地貌）'}
+                  </span>
+                ) : activeToolObj ? (
+                  <span>
+                    <strong className={uiDark ? 'text-amber-300' : 'text-emerald-800'}>
+                      {isEn ? activeToolObj.en : activeToolObj.zh}
+                    </strong>
+                    {' · '}
+                    {isEn ? activeToolObj.descEn : activeToolObj.descZh}
+                  </span>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          {/* Top-Right Frosted Collapsible `<` Action Drawer + Ecology Sub-Panel + Home Return */}
+          <div
+            className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 max-w-[calc(100vw-24px)]"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-1.5 max-w-full">
+              <div
+                className={`flex items-center gap-1 p-1 rounded-2xl border transition-all duration-200 ${glassPill}`}
+              >
                 <button
                   type="button"
-                  onClick={handleReturnToOwnHaven}
-                  className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl text-xs font-bold border bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white whitespace-nowrap transition"
+                  onClick={() => {
+                    setMenuOpen((v) => {
+                      if (v) setEcoPanelOpen(false);
+                      return !v;
+                    });
+                  }}
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center transition ${
+                    menuOpen
+                      ? uiDark
+                        ? 'bg-amber-500/25 text-amber-200'
+                        : 'bg-stone-800/10 text-stone-800'
+                      : uiDark
+                        ? 'hover:bg-slate-700/70 text-slate-200'
+                        : 'hover:bg-stone-900/8 text-stone-700'
+                  }`}
+                  title={menuOpen ? (isEn ? 'Collapse menu' : '收合選單') : (isEn ? 'Expand tools menu' : '展開功能選單')}
+                  aria-label={menuOpen ? 'Collapse menu' : 'Expand menu'}
                 >
-                  <Home className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'My Haven' : '我的家園'}</span>
+                  {menuOpen ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                 </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleLoadDemo}
-                    className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${glassBtn}`}
-                    title={isEn ? 'Load Wutai Demo Village' : '載入示範家園'}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">{isEn ? 'Demo' : '示範'}</span>
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={handleClearBlank}
-                    className={`inline-flex items-center gap-1 px-2 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${glassBtn}`}
-                    title={isEn ? 'Reset Blank Mountain' : '清空重蓋'}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span className="hidden lg:inline">{isEn ? 'Reset' : '清空'}</span>
-                  </button>
+                {menuOpen && (
+                  <div className="flex items-center gap-1 pr-0.5 overflow-x-auto max-w-[68vw] sm:max-w-none no-scrollbar">
+                    {/* 5 Time-of-Day Selector */}
+                    <div
+                      className={`flex items-center gap-0.5 p-0.5 rounded-xl border ${
+                        uiDark ? 'bg-slate-950/45 border-slate-700/60' : 'bg-stone-100/80 border-stone-300/60'
+                      }`}
+                    >
+                      {TIME_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        const active = timeOfDay === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setTimeOfDay(opt.id);
+                              try { soundEngine.click(); } catch { /* ignore */ }
+                            }}
+                            className={`inline-flex items-center gap-1 px-1.5 sm:px-2 h-7 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
+                              active
+                                ? 'bg-amber-500 text-white shadow-sm'
+                                : uiDark
+                                  ? 'text-slate-300 hover:bg-slate-800'
+                                  : 'text-stone-600 hover:bg-white/80'
+                            }`}
+                            title={isEn ? opt.en : opt.zh}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden xl:inline">{isEn ? opt.en : opt.zh}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={handleCopyShareLink}
-                    className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${
-                      isDark
-                        ? 'bg-sky-600/35 hover:bg-sky-500/45 border-sky-400/40 text-sky-100'
-                        : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/50 text-sky-900'
-                    }`}
-                    title={isEn ? 'Copy Read-Only Share Link' : '複製純參觀分享連結'}
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{isEn ? 'Share' : '分享'}</span>
-                  </button>
-                </>
-              )}
+                    {/* Lift Roof */}
+                    <button
+                      type="button"
+                      onClick={() => setRoofLifted((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${
+                        roofLifted
+                          ? 'bg-amber-500 text-white border-amber-400 shadow-sm'
+                          : glassBtn
+                      }`}
+                      title={isEn ? 'Lift roofs to inspect inside (R)' : '掀開屋頂透視室內 (R)'}
+                    >
+                      {roofLifted ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <span className="hidden sm:inline">
+                        {roofLifted ? (isEn ? 'Lifted' : '已掀屋頂') : (isEn ? 'Lift Roof' : '掀開屋頂')}
+                      </span>
+                    </button>
 
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition ${glassBtn}`}
-                title={isEn ? 'Toggle Day / Twilight' : '切換白天／傍晚點燈'}
-              >
-                {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-amber-600" />}
-              </button>
+                    {/* Ecology Tuning Panel Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setEcoPanelOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${
+                        ecoPanelOpen
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : glassBtn
+                      }`}
+                      title={isEn ? 'Ecology Counts' : '彩蛋生態微調'}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span className="hidden md:inline">{isEn ? 'Ecology' : '生態'}</span>
+                    </button>
 
-              <button
-                type="button"
-                onClick={toggleLang}
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition ${glassBtn}`}
-                title={isEn ? 'Switch to 繁體中文' : 'Switch to English'}
-              >
-                <Languages className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Dedicated Top-Right Frosted House Return Button */}
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 transition ${glassPill}`}
-            title={isEn ? 'Return to Portal' : '返回英語學習宇宙首頁'}
-            aria-label={isEn ? 'Return to Portal' : '返回首頁'}
-          >
-            <Home className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-
-      {/* ── Floating Feedback Toast ── */}
-      {toast && (
-        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-[90vw]">
-          <div
-            className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold border text-center ${glassPill}`}
-          >
-            {toast}
-          </div>
-        </div>
-      )}
-
-      {/* ── Right-Side Frosted 90° Rotation & Zoom Cluster ── */}
-      <div
-        className={`absolute right-3 z-20 flex flex-col gap-1.5 ${
-          isVisitingShared
-            ? 'bottom-16'
-            : 'bottom-28 sm:bottom-28 [@media(max-height:500px)]:bottom-14'
-        }`}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className={`flex flex-col gap-1 p-1 rounded-2xl border ${glassPill}`}>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                engineRef.current?.rotate90(-1);
-                try { soundEngine.click(); } catch { /* ignore */ }
-              }}
-              className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
-              title={isEn ? 'Rotate Left 90° (Q)' : '左轉 90° (Q)'}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                engineRef.current?.rotate90(1);
-                try { soundEngine.click(); } catch { /* ignore */ }
-              }}
-              className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
-              title={isEn ? 'Rotate Right 90° (E)' : '右轉 90° (E)'}
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => engineRef.current?.zoomBy(1.16)}
-              className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
-              title={isEn ? 'Zoom In' : '放大'}
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => engineRef.current?.zoomBy(0.86)}
-              className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
-              title={isEn ? 'Zoom Out' : '縮小'}
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => engineRef.current?.resetView()}
-            className={`w-full h-7 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-bold transition ${glassBtn}`}
-            title={isEn ? 'Center View' : '重置視角'}
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>{isEn ? 'Fit' : '置中'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── Bottom Floating Frosted Dock (Visit Mode Pill OR Compact Clay Toolbox) ── */}
-      <div
-        className="pointer-events-none absolute inset-x-2 sm:inset-x-4 bottom-2.5 [@media(max-height:500px)]:bottom-1.5 z-20 flex justify-center"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        {isVisitingShared ? (
-          <div
-            className={`pointer-events-auto max-w-2xl w-full sm:w-auto flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl border text-xs font-bold ${glassPill}`}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <Binoculars className="w-4 h-4 shrink-0" />
-              <span>
-                {isEn
-                  ? 'Read-Only Visit · Drag to pan, ↺/↻ rotate 90°, tap menu to lift roof'
-                  : '純參觀模式（不可改建）· 可拖曳平移、旋轉 90°、展開右上選單掀開屋頂'}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={handleReturnToOwnHaven}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span>{isEn ? 'My Haven' : '回到我的家園'}</span>
-            </button>
-          </div>
-        ) : (
-          <div
-            className={`pointer-events-auto max-w-4xl w-full rounded-2xl border px-2 sm:px-3 py-2 [@media(max-height:500px)]:py-1.5 ${glassPill}`}
-          >
-            <div className="flex flex-col [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-center gap-1.5 sm:gap-2">
-              {/* Row 1: Category Tabs + Demolish */}
-              <div className="flex items-center justify-between gap-1.5 shrink-0">
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {TOOL_TABS.map((tab) => {
-                    const Icon = tab.icon;
-                    const selected = activeTab === tab.id && activeTool !== 'erase';
-                    return (
+                    {isVisitingShared ? (
                       <button
-                        key={tab.id}
                         type="button"
-                        onClick={() => {
-                          setActiveTab(tab.id);
-                          if (!tab.tools.some((t) => t.id === activeTool)) {
-                            setActiveTool(tab.tools[0].id);
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition ${
-                          selected
-                            ? isDark
-                              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                              : 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
-                            : glassBtn
-                        }`}
+                        onClick={handleReturnToOwnHaven}
+                        className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl text-xs font-bold border bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white whitespace-nowrap transition"
                       >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span className="[@media(max-height:500px)]:hidden sm:inline">{isEn ? tab.en : tab.zh}</span>
+                        <Home className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'My Haven' : '我的家園'}</span>
                       </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleLoadDemo}
+                          className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${glassBtn}`}
+                          title={isEn ? 'Load Wutai Demo Village' : '載入示範家園'}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span className="hidden lg:inline">{isEn ? 'Demo' : '示範'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleClearBlank}
+                          className={`inline-flex items-center gap-1 px-2 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${glassBtn}`}
+                          title={isEn ? 'Reset Blank Mountain' : '清空重蓋'}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span className="hidden xl:inline">{isEn ? 'Reset' : '清空'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleCopyShareLink}
+                          className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-xl text-xs font-bold border whitespace-nowrap transition ${
+                            uiDark
+                              ? 'bg-sky-600/35 hover:bg-sky-500/45 border-sky-400/40 text-sky-100'
+                              : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/50 text-sky-900'
+                          }`}
+                          title={isEn ? 'Copy Read-Only Share Link' : '複製純參觀分享連結'}
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{isEn ? 'Share' : '分享'}</span>
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={toggleLang}
+                      className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition ${glassBtn}`}
+                      title={isEn ? 'Switch to 繁體中文' : 'Switch to English'}
+                    >
+                      <Languages className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Dedicated Top-Right Frosted House Return Button */}
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 transition ${glassPill}`}
+                  title={isEn ? 'Return to Portal' : '返回英語學習宇宙首頁'}
+                  aria-label={isEn ? 'Return to Portal' : '返回首頁'}
+                >
+                  <Home className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Ecology Fine-Tuning Sub-Panel */}
+            {menuOpen && ecoPanelOpen && (
+              <div
+                className={`w-64 rounded-2xl border p-3 flex flex-col gap-2 ${glassPill}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black tracking-tight">
+                    {isEn ? 'Ecology Tuning' : '彩蛋生態微調'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetEcology}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition ${glassBtn}`}
+                  >
+                    {isEn ? 'Default' : '預設'}
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {ECOLOGY_ROWS.map((row) => {
+                    const Icon = row.icon;
+                    const val = ecoCounts[row.key] ?? 0;
+                    const lim = ECOLOGY_LIMITS[row.key];
+                    return (
+                      <div key={row.key} className="flex items-center justify-between text-xs font-semibold">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon className="w-3.5 h-3.5 opacity-75" />
+                          <span>{isEn ? row.en : row.zh}</span>
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={val <= lim.min}
+                            onClick={() => handleStepEcology(row.key, -1)}
+                            className={`w-6 h-6 rounded-lg border flex items-center justify-center disabled:opacity-35 transition ${glassBtn}`}
+                            aria-label={`Decrease ${row.en}`}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-6 text-center font-black tabular-nums">{val}</span>
+                          <button
+                            type="button"
+                            disabled={val >= lim.max}
+                            onClick={() => handleStepEcology(row.key, 1)}
+                            className={`w-6 h-6 rounded-lg border flex items-center justify-center disabled:opacity-35 transition ${glassBtn}`}
+                            aria-label={`Increase ${row.en}`}
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Floating Feedback Toast */}
+          {toast && (
+            <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-[90vw]">
+              <div
+                className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold border text-center ${glassPill}`}
+              >
+                {toast}
+              </div>
+            </div>
+          )}
+
+          {/* Right-Side Frosted 90° Rotation & Zoom Cluster */}
+          <div
+            className={`absolute right-3 z-20 flex flex-col gap-1.5 ${
+              uiMode === 'build' && !drawerCollapsed
+                ? 'bottom-36 sm:bottom-36 [@media(max-height:500px)]:bottom-16'
+                : 'bottom-20'
+            }`}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className={`flex flex-col gap-1 p-1 rounded-2xl border ${glassPill}`}>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.rotate90(-1);
+                    try { soundEngine.click(); } catch { /* ignore */ }
+                  }}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
+                  title={isEn ? 'Rotate Left 90° (Q)' : '左轉 90° (Q)'}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineRef.current?.rotate90(1);
+                    try { soundEngine.click(); } catch { /* ignore */ }
+                  }}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
+                  title={isEn ? 'Rotate Right 90° (E)' : '右轉 90° (E)'}
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.zoomBy(1.16)}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
+                  title={isEn ? 'Zoom In' : '放大'}
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.zoomBy(0.86)}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center transition ${glassBtn}`}
+                  title={isEn ? 'Zoom Out' : '縮小'}
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.resetView()}
+                className={`w-full h-7 rounded-xl border flex items-center justify-center gap-1 text-[11px] font-bold transition ${glassBtn}`}
+                title={isEn ? 'Center View' : '重置視角'}
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>{isEn ? 'Fit' : '置中'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Floating Dock: Pure View Capsules OR Collapsible Two-Row Build Drawer */}
+          <div
+            className="pointer-events-none absolute inset-x-2 sm:inset-x-4 bottom-3 [@media(max-height:500px)]:bottom-1.5 z-20 flex justify-center"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {uiMode === 'view' ? (
+              /* ── Pure Appreciation Mode: Minimal Two-Capsule Bottom Bar ── */
+              <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
+                {isVisitingShared ? (
+                  <button
+                    type="button"
+                    onClick={handleReturnToOwnHaven}
+                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-xl shadow-emerald-900/20 transition"
+                  >
+                    <Home className="w-4 h-4" />
+                    <span>{isEn ? 'My Haven' : '回到我的家園'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUiMode('build');
+                      setDrawerCollapsed(false);
+                      setEcoPanelOpen(false);
+                      try { soundEngine.click(); } catch { /* ignore */ }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-xl shadow-emerald-900/25 transition"
+                  >
+                    <Hammer className="w-4 h-4" />
+                    <span>{isEn ? 'Build Town' : '建造小鎮'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
-                  onClick={() => setActiveTool('erase')}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition ${
-                    activeTool === 'erase'
-                      ? 'bg-rose-600 text-white border-rose-500 shadow-sm ring-2 ring-rose-400/50'
-                      : isDark
-                        ? 'bg-rose-950/60 hover:bg-rose-900/70 border-rose-700/60 text-rose-200'
-                        : 'bg-rose-50/85 hover:bg-rose-100 border-rose-300/80 text-rose-700'
-                  }`}
-                  title={isEn ? 'Clear / Demolish (X)' : '拆除工具 (X)'}
+                  onClick={() => {
+                    setUiMode('postcard');
+                    setMenuOpen(false);
+                    setEcoPanelOpen(false);
+                    try { soundEngine.click(); } catch { /* ignore */ }
+                  }}
+                  className={`inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full border font-black text-xs sm:text-sm active:scale-[0.98] transition ${glassPill}`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span className="[@media(max-height:500px)]:hidden sm:inline">{isEn ? 'Clear' : '拆除'}</span>
+                  <Camera className="w-4 h-4 text-amber-500" />
+                  <span>{isEn ? 'Postcard' : '拍明信片'}</span>
                 </button>
               </div>
-
-              {/* Row 2: Active Category Tools with Clay Swatch + Crisp Lucide Vector Icon */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {currentTabObj.tools.map((tool) => {
-                  const ToolIcon = tool.icon;
-                  const selected = activeTool === tool.id;
-                  const isLightDot =
-                    tool.dot === '#F5F1E6' ||
-                    tool.dot === '#FFE082' ||
-                    tool.dot === '#FFCA57' ||
-                    tool.dot === '#EAB942' ||
-                    tool.dot === '#F4B0C0';
-                  return (
-                    <button
-                      key={tool.id}
-                      type="button"
-                      onClick={() => setActiveTool(tool.id)}
-                      className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition ${
-                        selected
-                          ? isDark
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-100 ring-2 ring-amber-400/35'
-                            : 'bg-amber-50/95 border-amber-500 text-amber-950 ring-2 ring-amber-400/40'
-                          : glassBtn
-                      }`}
-                    >
-                      <span
-                        className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 shadow-inner border border-black/15"
-                        style={{
-                          backgroundColor: tool.dot,
-                          color: isLightDot ? '#3B2C22' : '#FFFFFF',
-                        }}
-                      >
-                        <ToolIcon className="w-3.5 h-3.5" />
-                      </span>
-                      <span className="text-xs font-bold whitespace-nowrap">
-                        {isEn ? tool.en : tool.zh}
-                      </span>
-                    </button>
-                  );
-                })}
+            ) : drawerCollapsed ? (
+              /* ── Build Mode (Collapsed Pill) ── */
+              <div className={`pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border ${glassPill}`}>
+                <button
+                  type="button"
+                  onClick={() => setDrawerCollapsed(false)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border transition ${glassBtn}`}
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Tools' : '展開工具'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndo}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border disabled:opacity-35 transition ${glassBtn}`}
+                  title={isEn ? 'Undo (Ctrl+Z)' : '復原 (Ctrl+Z)'}
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isEn ? 'Undo' : '復原'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUiMode('view');
+                    try { soundEngine.click(); } catch { /* ignore */ }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white transition"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'Done' : '完成'}</span>
+                </button>
               </div>
-            </div>
+            ) : (
+              /* ── Build Mode (Two-Row Collapsible Tool Drawer) ── */
+              <div
+                className={`pointer-events-auto max-w-4xl w-full rounded-2xl border px-2 sm:px-3 py-2 [@media(max-height:500px)]:py-1.5 ${glassPill}`}
+              >
+                <div className="flex flex-col gap-1.5 sm:gap-2">
+                  {/* Row 1: Category Tabs + Utility Actions (Pan / Undo / Clear / Collapse / Done) */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      {TOOL_TABS.map((tab) => {
+                        const Icon = tab.icon;
+                        const selected = activeTab === tab.id && activeTool !== 'erase' && activeTool !== 'pan';
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(tab.id);
+                              if (!tab.tools.some((t) => t.id === activeTool)) {
+                                setActiveTool(tab.tools[0].id);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border transition ${
+                              selected
+                                ? uiDark
+                                  ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                                  : 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                                : glassBtn
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">{isEn ? tab.en : tab.zh}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* Pan Camera Tool */}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTool((t) => (t === 'pan' ? currentTabObj.tools[0].id : 'pan'))}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          activeTool === 'pan'
+                            ? 'bg-sky-600 text-white border-sky-500 shadow-sm ring-2 ring-sky-400/40'
+                            : glassBtn
+                        }`}
+                        title={isEn ? 'Pan Camera (or Right-Drag anytime)' : '移動視角（或隨時右鍵拖曳）'}
+                      >
+                        <Hand className="w-3.5 h-3.5" />
+                        <span className="hidden md:inline">{isEn ? 'Pan' : '移動視角'}</span>
+                      </button>
+
+                      {/* Undo (up to 30 steps) */}
+                      <button
+                        type="button"
+                        disabled={undoStack.length === 0}
+                        onClick={handleUndo}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-35 transition ${glassBtn}`}
+                        title={isEn ? `Undo (${undoStack.length})` : `復原 (${undoStack.length})`}
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        <span className="hidden lg:inline">{isEn ? 'Undo' : '復原'}</span>
+                      </button>
+
+                      {/* Clear / Demolish */}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTool('erase')}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          activeTool === 'erase'
+                            ? 'bg-rose-600 text-white border-rose-500 shadow-sm ring-2 ring-rose-400/50'
+                            : uiDark
+                              ? 'bg-rose-950/60 hover:bg-rose-900/70 border-rose-700/60 text-rose-200'
+                              : 'bg-rose-50/85 hover:bg-rose-100 border-rose-300/80 text-rose-700'
+                        }`}
+                        title={isEn ? 'Clear / Demolish (X)' : '拆除工具 (X)'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="hidden md:inline">{isEn ? 'Clear' : '拆除'}</span>
+                      </button>
+
+                      {/* Collapse Drawer */}
+                      <button
+                        type="button"
+                        onClick={() => setDrawerCollapsed(true)}
+                        className={`inline-flex items-center gap-0.5 px-2 py-1.5 rounded-xl text-xs font-bold border transition ${glassBtn}`}
+                        title={isEn ? 'Collapse drawer' : '收合工具列'}
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span className="hidden lg:inline">{isEn ? 'Hide' : '收合'}</span>
+                      </button>
+
+                      {/* Done -> back to Pure View Mode */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUiMode('view');
+                          try { soundEngine.click(); } catch { /* ignore */ }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition"
+                        title={isEn ? 'Finish building' : '完成建造'}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Done' : '完成'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Active Category Tools */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {currentTabObj.tools.map((tool) => {
+                      const ToolIcon = tool.icon;
+                      const selected = activeTool === tool.id;
+                      const isLightDot =
+                        tool.dot === '#F5F1E6' ||
+                        tool.dot === '#FFE082' ||
+                        tool.dot === '#FFCA57' ||
+                        tool.dot === '#EAB942' ||
+                        tool.dot === '#F4B0C0';
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          onClick={() => setActiveTool(tool.id)}
+                          className={`shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition ${
+                            selected
+                              ? uiDark
+                                ? 'bg-amber-500/25 border-amber-400 text-amber-100 ring-2 ring-amber-400/35'
+                                : 'bg-amber-50/95 border-amber-500 text-amber-950 ring-2 ring-amber-400/40'
+                              : glassBtn
+                          }`}
+                        >
+                          <span
+                            className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 shadow-inner border border-black/15"
+                            style={{
+                              backgroundColor: tool.dot,
+                              color: isLightDot ? '#3B2C22' : '#FFFFFF',
+                            }}
+                          >
+                            <ToolIcon className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="text-xs font-bold whitespace-nowrap">
+                            {isEn ? tool.en : tool.zh}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      {/* ── Postcard Studio Overlay ── */}
+      {uiMode === 'postcard' && (
+        <PostcardStudioModal
+          engineRef={engineRef}
+          grid={grid}
+          timeOfDay={timeOfDay}
+          timeOptions={TIME_OPTIONS}
+          onSelectTimeOfDay={setTimeOfDay}
+          shareUrl={shareUrl}
+          isEn={isEn}
+          isDark={uiDark}
+          onClose={() => setUiMode('view')}
+          onNotify={showToast}
+        />
+      )}
     </div>
   );
 }

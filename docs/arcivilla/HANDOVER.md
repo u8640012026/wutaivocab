@@ -1,0 +1,85 @@
+# ArciVilla — 獨立專案交接與商轉規範總手冊
+
+> **專案代號**：`arcivilla`（簡稱 **`ArcV`**；文件與程式命名**不使用** `AV`）  
+> **目前英文名**：**ArciVilla**（暫定／A 開頭好排序；待西語母語者最終確認後可隨時一鍵替換）  
+> **目前中文名**：**陶境**（正簡體 100% 同形；典出陶淵明〈飲酒・其五〉「結廬在人境」＋《桃花源記》）  
+> **目前寄生位置**：`wutaivocab` 倉庫內獨立模組（`?view=haven-lab`）  
+> **未來獨立目標**：獨立 GitHub Repository ＋ Cloudflare Pages ＋ Supabase（零跨站耦合，可整包搬遷商轉）  
+> **最後更新**：2027-01-01
+
+---
+
+## 一、 不可妥協的商轉鐵律（Commercial-Safe Guardrails）
+
+1. **100% 免費可商用素材（Zero License Debt）**：
+   - 所有進入 ArciVilla 的 **3D 模型、貼圖、字型、背景音樂（BGM）、音效（SFX）、圖示與套件**，都必須為：
+     - **自製原創**（如 Blender 自行雕刻建模、程序化 Canvas/GLSL 貼圖、Web Audio 合成音效），或
+     - **明確免費可商用授權**（`CC0`、`MIT`、`ISC`、`SIL OFL`、`Apache-2.0` 等，且優先選**免強制署名**）。
+   - **嚴禁**混入 `CC-BY-NC`（非商業）、不明來源網路音效、或未授權商業字型。
+   - 新增任何外部素材前，必須同步登記於 [`ASSETS_LICENSE.md`](./ASSETS_LICENSE.md)。
+2. **模組完全解耦（Ready to Spin Off）**：
+   - 核心程式集中於 `src/games/haven/`（未來搬遷時更名為 `src/arcivilla/` 或新專案根目錄），3D 模型集中於 `public/assets/haven3d/`，文件集中於 `docs/arcivilla/`。
+   - **不依賴**主站 `StudentContext`、排行榜、金幣、課本題庫或 Supabase 學生資料表。
+   - **與主站日夜主題（`useTheme().isDark`）脫鉤**：ArciVilla 擁有自己獨立的世界時間與光影引擎。
+3. **純前端優先、零不必要伺服器成本**：
+   - 存檔先走 `localStorage` ＋ URL 參數唯讀分享（`?world=...`）。
+   - 明信片合成、手繪塗鴉、QR Code 產生全部於瀏覽器 Canvas 完成。
+   - 未來商轉獨立站再視需求接入自己的 Supabase（帳號、作品展示架、付費造型包等）。
+
+---
+
+## 二、 檔案與模組邊界（搬遷清單）
+
+未來從 `wutaivocab` 拆分至獨立 Repo 時，只需搬移下列範圍：
+
+| 類型 | 路徑 | 說明 |
+| :--- | :--- | :--- |
+| React 入口與 UI | `src/games/haven/WutaiHavenLab.jsx` | 模式分離（純觀賞／建造／拍照）、Undo、生態微調、工具列 |
+| 3D 軟陶引擎 | `src/games/haven/havenClay3D.js` | Three.js 正交微縮景、5 時段光影、柔光暈、BFS 貓咪尋路、縮圖擷取 |
+| 純資料邏輯 | `src/games/haven/havenEngine.js` | 14×14 網格、自動連牆、一鍵屋頂、農地圍籬判定、序列化與 URL 分享編碼 |
+| 明信片工坊 | `src/games/haven/PostcardStudioModal.jsx` | 4 構圖縮圖、SIL OFL 留字、5 色粉彩塗鴉、QR Code、PNG 下載／分享 |
+| 3D 模型資產 | `public/assets/haven3d/*.glb` | 19 件 Blender 5.2 自製軟陶模型 |
+| 獨立文件區 | `docs/arcivilla/` | 本手冊與 [`ASSETS_LICENSE.md`](./ASSETS_LICENSE.md) |
+
+**外部依賴（需移至新 Repo 的 `package.json`）**：
+- `react` / `react-dom`
+- `three`（3D 引擎）
+- `lucide-react`（ISC 授權向量圖示）
+- `qrcode`（MIT 授權純前端 QR 產生器）
+- `tailwindcss`（介面樣式）
+
+> **移除主站依賴待辦（獨立搬遷時處理）**：目前 `WutaiHavenLab.jsx` 僅借用主站的 `I18nContext`、`ThemeContext` 與 `soundEngine.click()`；拆分時換成 ArciVilla 內建的輕量 i18n Hook 與 Web Audio 音效模組即可 100% 獨立運作。
+
+---
+
+## 三、 已定案進度與開發路線圖
+
+### ✅ Phase 1（已完成，2027-01-01）
+1. **模式分離與工具列重構**：預設純觀賞模式（隱藏底部建造列、左鍵／單指拖曳安全平移、點擊純互動戳動物）；底部僅留「建造小鎮」與「拍明信片」兩顆膠囊。點「建造小鎮」展開雙層可收合工具抽屜（附收合、完成、30 步 Undo／`Ctrl+Z`、移動視角）。
+2. **5 時段光影＋柔光暈**：支援 `dawn / day / golden / evening / deep_night`；漸層棚拍背景、`rimLight` 暖邊緣光、火塘／燈籠／窗戶／螢火蟲 `AdditiveBlending` 柔光暈（不增加額外 `PointLight`）。
+3. **彩蛋生態數量微調**：預設精簡為小鳥 1、蝴蝶 2、螢火蟲 5、溪魚 2、小貓 1；右上展開選單內建「生態」微調面板，存於 `localStorage`（`wutai_haven_eco_counts_v1`）。
+4. **明信片拍照工坊**：隱藏 UI、自動算 4 張構圖縮圖、手動旋轉縮放與切時段、按需載入 SIL OFL 字型（Zen Maru Gothic / Noto Sans TC）、5 色粉彩手繪塗鴉（含粗細與復原）、可選附唯讀分享 QR Code、一鍵下載 PNG／原生分享。
+
+### 🔜 Phase 2（已拍板，待實作）
+1. **脫鉤主站主題＋獨立 6 小時世界時間輪動（真實 1 天跑 4 輪）**：
+   - 時段命名：**朝（Dawn 1h）／晝（Day 2h）／暮（Golden 1h）／夜（Evening 1h）／靜（Quiet 1h）**（比例 `4 : 8 : 4 : 4 : 4`）。
+   - `00:00` 為「靜」起點，讓學生在日間上課時段（08:00–16:00）也能自然體驗晝、暮、夜、朝的光影轉換。
+   - **雙軌模式**：預設 **`自動`（世界時間流動＋平滑過渡）**；點任一時段切換為 **臨時手動定格預覽**，並附 `↺` 一鍵回到自動時間。
+   - UI 玻璃面板配色獨立依當前小鎮亮度切換，不再受主站 `useTheme().isDark` 牽動。
+2. **真實世界日期連動（純前端 `new Date()`）**：
+   - **季節配色與氛圍**：春（2–4 月櫻花）、夏（5–8 月盛夏翠綠／螢火蟲活躍）、秋（9–11 月暖橘金黃）、冬（12–1 月清冷微霧／暖燈更亮）。
+   - **節慶小彩蛋**：中秋滿月、聖誕暖串燈、春節／冬至氛圍等。
+   - **月相變化**：依真實日期估算 29.5 天月相，影響「夜／靜」天空亮度。
+3. **品牌更名與音效／BGM 補齊**：
+   - 待確認最終西語／中文名稱後，統一更新標題、分享文案與明信片郵戳。
+   - 導入全免費可商用（`CC0` 或自製 Web Audio）環境音效與輕音樂，並登記於 [`ASSETS_LICENSE.md`](./ASSETS_LICENSE.md)。
+
+### 2. 「ArciVilla · 陶境」品牌文案備忘
+- **品牌名**：`ArciVilla · 陶境`（代號 `ArcV` / 資料夾 `arcivilla`，**禁用** `AV`）
+- **詩意副標**：`結廬在掌心，心遠地自偏。`
+- **產品副標**：`掌心裡的桃花源` / `Shape your tiny clay village, share every golden hour.`
+
+### 🔭 Phase 3（未來商轉獨立站）
+- 搬遷至獨立 GitHub ＋ Cloudflare Pages ＋ Supabase。
+- 帳號系統與個人作品展示牆（TownShelf / Gallery）。
+- 多元建築主題包（例如：台灣山城、地中海石屋、北歐雪村、日式溫泉鄉）。

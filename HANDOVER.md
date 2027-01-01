@@ -166,6 +166,10 @@
     - **雙爪**：題數下限由 `10` 放寬至 `1`（解決預設 10 題房完全不能刪除題目）、允許尾端 `insert`（`index === deck.length`）、每列補齊直接 `▲ / ▼ / 編輯 / 刪除` 與頂部 `＋ 新增題目`（不再鎖死於勾選公開顯示）、拖放防呆禁止移入已鎖定題、上移／下移選取高亮跟隨、任一待出階段皆可載入本機題單。
   - **驗證**：`node --test scripts/push-room.test.mjs scripts/claw-room.test.mjs scripts/claw-classroom.test.mjs` **35/35**、`npm run lint` 0 errors、`npm run build`、`smoke_test.mjs` **6/6** 通過，並重新部署 `wutai-claw-do` Worker 上線。
 
+- **2027-01-01 《ArciVilla · 陶境》Phase 1 體驗升級 ＋ 獨立交接區建立（`?view=haven-lab`）**：
+  - 獨立專案代號 **`ArcV` / `arcivilla`**（暫定英文名 `ArciVilla`、中文名 `陶境`，正簡同形，未來預計拆分至獨立 GitHub／Cloudflare／Supabase 商轉）；所有規格與可商用授權清冊統一維護於獨立交接區 [`docs/arcivilla/HANDOVER.md`](docs/arcivilla/HANDOVER.md) 與 [`docs/arcivilla/ASSETS_LICENSE.md`](docs/arcivilla/ASSETS_LICENSE.md)。
+  - **Phase 1 已完成**：純觀賞／建造模式分離（30 步 Undo／移動視角／收合抽屜）、5 時段光影（`dawn/day/golden/evening/deep_night`＋`rimLight`＋`AdditiveBlending` 柔光暈）、彩蛋生態微調面板（存 `localStorage`）、純前端明信片工坊（4 構圖縮圖、SIL OFL 字型留字、5 色粉彩塗鴉、唯讀 QR Code、PNG 下載／原生分享）。通過 `npm run lint`（0 errors）、`npm run build` 與 6 階段 `smoke_test.mjs`。
+
 - **2026-12-31 《3D 極速賽車》全站正式串接定稿 ＋ 視覺／音效升級 ＋ 獨立「新遊戲全站串接檢核清單」上線（`sunset-city`）**：
   - **三賽道站內整合（`SunsetArena.jsx` / `Lobby.jsx` / `App.jsx` / `solarRace.jsx` / `flightRace.jsx`）**：於單字館 → 競技殿堂「3D 極速賽車」整備室直接提供三組賽道切換：**🌅 夕陽之城（10 題・102s）**、**🪐 太陽系之旅（10 題・102s）**、**🚀 追日飛行（20 題・206s 夕陽→飛躍斷橋→太陽系）**，皆於站內完整掛載 `StudentContext`、`words`、`settings` 與 `qualifyingBook`（原 `/flight/`、`/solar/`、`/skyline/` 獨立頁同步保留供書籤相容）；修復直連網址於 `words` 尚未載入完成時閃現無單字頁問題。
   - **低中高分級小路牌題庫（`src/games/skyline/vocabulary.js`）**：針對高速小答案牌特化（英文選項 $\le 10$ 字元、中文 $\le 6$ 字）：一年級純大寫字母順序填空（`A ___ C`）、二年級大小寫混合字母順序填空（避開 `I`/`l` 互擾）；三年級採中英／英中雙向短單字；四年級採中英雙向單字＋辨拼字／辨錯字＋短答案句子克漏字；五、六年級提高短答案句子克漏字比例（自 `HERE_WE_GO_MCQ_BANK` 各冊 43–90 題短答案克漏字依所選單元／同冊動態抽題）。

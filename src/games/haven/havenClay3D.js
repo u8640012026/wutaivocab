@@ -29,6 +29,306 @@ export const CELL_SIZE = 1.0;
 export const ELEV_STEP = 0.58;
 export const WALL_HEIGHT = 1.16;
 
+export const DEFAULT_ECOLOGY_COUNTS = {
+  birds: 1,
+  butterflies: 2,
+  fireflies: 5,
+  fish: 2,
+  cats: 1,
+};
+
+export const ECOLOGY_LIMITS = {
+  birds: { min: 0, max: 5 },
+  butterflies: { min: 0, max: 8 },
+  fireflies: { min: 0, max: 18 },
+  fish: { min: 0, max: 6 },
+  cats: { min: 0, max: 3 },
+};
+
+export const TIME_OF_DAY_PRESETS = {
+  dawn: {
+    id: 'dawn',
+    isNight: false,
+    backdrop: ['#E9DDF0', '#F8E6DB', '#F4DFC8'],
+    exposure: 1.04,
+    hemiSky: '#FFEFE4',
+    hemiGround: '#B0BA9C',
+    hemiIntensity: 0.94,
+    keyColor: '#FFD6B0',
+    keyIntensity: 1.32,
+    keyPos: [18, 13, -12],
+    fillColor: '#C8DCF2',
+    fillIntensity: 0.48,
+    rimColor: '#FFCC9E',
+    rimIntensity: 0.58,
+    rimPos: [-16, 10, 14],
+    waterColor: '#56C3D3',
+    windowEmissive: 0.62,
+    windowDimEmissive: 0.42,
+    lanternEmissive: 0.85,
+    fireEmissive: 1.45,
+    lightScale: 0.28,
+    haloScale: 0.35,
+    partialSleep: false,
+  },
+  day: {
+    id: 'day',
+    isNight: false,
+    backdrop: ['#E6EEF4', '#F3F0E4', '#EBE4D2'],
+    exposure: 1.07,
+    hemiSky: '#FFFDF5',
+    hemiGround: '#B7C49C',
+    hemiIntensity: 1.04,
+    keyColor: '#FFF3DC',
+    keyIntensity: 1.56,
+    keyPos: [14, 24, -10],
+    fillColor: '#DCEBF8',
+    fillIntensity: 0.46,
+    rimColor: '#FFE8C4',
+    rimIntensity: 0.48,
+    rimPos: [-14, 14, 14],
+    waterColor: '#4EC2D4',
+    windowEmissive: 0.42,
+    windowDimEmissive: 0.42,
+    lanternEmissive: 0.55,
+    fireEmissive: 1.25,
+    lightScale: 0.08,
+    haloScale: 0.16,
+    partialSleep: false,
+  },
+  golden: {
+    id: 'golden',
+    isNight: false,
+    backdrop: ['#F4C39A', '#F6D8B4', '#E6B98E'],
+    exposure: 1.08,
+    hemiSky: '#FFE2BA',
+    hemiGround: '#A98A6C',
+    hemiIntensity: 0.92,
+    keyColor: '#FFAE63',
+    keyIntensity: 1.72,
+    keyPos: [22, 9.5, -14],
+    fillColor: '#B8C4E0',
+    fillIntensity: 0.44,
+    rimColor: '#FFBE78',
+    rimIntensity: 0.82,
+    rimPos: [-18, 9, 14],
+    waterColor: '#46B3C2',
+    windowEmissive: 1.25,
+    windowDimEmissive: 1.15,
+    lanternEmissive: 1.45,
+    fireEmissive: 1.9,
+    lightScale: 0.58,
+    haloScale: 0.62,
+    partialSleep: false,
+  },
+  evening: {
+    id: 'evening',
+    isNight: true,
+    backdrop: ['#1B325E', '#17284A', '#111E38'],
+    exposure: 1.08,
+    hemiSky: '#7AA4DC',
+    hemiGround: '#2C3D58',
+    hemiIntensity: 0.78,
+    keyColor: '#A8CAFA',
+    keyIntensity: 0.82,
+    keyPos: [14, 21, -10],
+    fillColor: '#45638E',
+    fillIntensity: 0.42,
+    rimColor: '#FFD096',
+    rimIntensity: 0.62,
+    rimPos: [-15, 11, 13],
+    waterColor: '#3797B5',
+    windowEmissive: 1.85,
+    windowDimEmissive: 1.75,
+    lanternEmissive: 2.15,
+    fireEmissive: 2.25,
+    lightScale: 1.05,
+    haloScale: 1.0,
+    partialSleep: false,
+  },
+  deep_night: {
+    id: 'deep_night',
+    isNight: true,
+    backdrop: ['#101824', '#162131', '#0E1520'],
+    exposure: 0.98,
+    hemiSky: '#6380AB',
+    hemiGround: '#1E293A',
+    hemiIntensity: 0.56,
+    keyColor: '#98B8E6',
+    keyIntensity: 0.64,
+    keyPos: [14, 24, -10],
+    fillColor: '#2D405B',
+    fillIntensity: 0.28,
+    rimColor: '#8FB2DF',
+    rimIntensity: 0.34,
+    rimPos: [-14, 12, 14],
+    waterColor: '#2B7994',
+    windowEmissive: 1.55,
+    windowDimEmissive: 0.14,
+    lanternEmissive: 1.85,
+    fireEmissive: 2.0,
+    lightScale: 0.82,
+    haloScale: 0.82,
+    partialSleep: true,
+  },
+};
+
+export function sanitizeEcologyCounts(raw) {
+  const next = { ...DEFAULT_ECOLOGY_COUNTS };
+  if (!raw || typeof raw !== 'object') return next;
+  for (const key of Object.keys(DEFAULT_ECOLOGY_COUNTS)) {
+    const val = Number(raw[key]);
+    if (Number.isFinite(val)) {
+      const lim = ECOLOGY_LIMITS[key];
+      next[key] = Math.max(lim.min, Math.min(lim.max, Math.round(val)));
+    }
+  }
+  return next;
+}
+
+/**
+ * Auto-compute 4 smart postcard compositions from the current village grid:
+ *  1. Full Island Panorama
+ *  2. Slate House Front Close-up
+ *  3. Stream Bridge & Farm Corner
+ *  4. Fireside Dusk Close-up (hearth / lantern / courtyard)
+ */
+export function computePostcardPresets(grid) {
+  const size = grid ? grid.length : GRID_SIZE;
+  const toWorld = (gx, gy) => ({
+    x: (gx - size * 0.5) * CELL_SIZE,
+    z: (gy - size * 0.5) * CELL_SIZE,
+  });
+
+  const avgPoint = (pts, fallback) => {
+    if (!pts.length) return fallback;
+    let sx = 0;
+    let sy = 0;
+    for (const p of pts) {
+      sx += p.x + 0.5;
+      sy += p.y + 0.5;
+    }
+    return toWorld(sx / pts.length, sy / pts.length);
+  };
+
+  const housePts = [];
+  const doorPts = [];
+  const streamFarmPts = [];
+  const hearthPts = [];
+  const lanternPts = [];
+
+  if (grid) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const c = grid[y][x];
+        if (c.wall || c.roofId) housePts.push({ x, y });
+        if (c.wall === 'door') doorPts.push({ x, y });
+        if (c.bridge || c.crop || c.fence) streamFarmPts.push({ x, y });
+        if (c.prop === 'hearth') hearthPts.push({ x, y });
+        if (c.prop === 'lantern' || c.prop === 'swing') lanternPts.push({ x, y });
+      }
+    }
+  }
+
+  const houseCenter = avgPoint(housePts, toWorld(3.5, 3.0));
+  // Pick camera azimuth facing the door if possible
+  let houseAzimuth = Math.PI * 0.25;
+  if (doorPts.length > 0 && housePts.length > 0) {
+    const d0 = toWorld(doorPts[0].x + 0.5, doorPts[0].y + 0.5);
+    const dx = d0.x - houseCenter.x;
+    const dz = d0.z - houseCenter.z;
+    if (Math.hypot(dx, dz) > 0.2) {
+      const ang = Math.atan2(dx, dz);
+      // Snap to nearest nice 90-degree isometric quadrant (45/135/225/315 deg)
+      const step = Math.round((ang - Math.PI * 0.25) / (Math.PI * 0.5));
+      houseAzimuth = Math.PI * 0.25 + step * (Math.PI * 0.5);
+    }
+  }
+
+  const streamCenter = avgPoint(streamFarmPts, toWorld(7.5, 7.5));
+  const hearthCenter = avgPoint(
+    hearthPts.length ? hearthPts : lanternPts.length ? lanternPts : housePts,
+    toWorld(6.0, 5.0)
+  );
+
+  return [
+    {
+      id: 'island',
+      zh: '全島全景',
+      en: 'Full Island',
+      panX: 0,
+      panZ: 0,
+      zoom: 1.0,
+      azimuth: Math.PI * 0.25,
+      suggestedTime: null,
+    },
+    {
+      id: 'house',
+      zh: '石板屋特寫',
+      en: 'Slate House',
+      panX: Math.max(-5.5, Math.min(5.5, houseCenter.x)),
+      panZ: Math.max(-5.5, Math.min(5.5, houseCenter.z)),
+      zoom: 1.68,
+      azimuth: houseAzimuth,
+      suggestedTime: null,
+    },
+    {
+      id: 'stream_farm',
+      zh: '溪橋農地',
+      en: 'Stream & Farm',
+      panX: Math.max(-5.5, Math.min(5.5, streamCenter.x)),
+      panZ: Math.max(-5.5, Math.min(5.5, streamCenter.z)),
+      zoom: 1.56,
+      azimuth: Math.PI * 0.25,
+      suggestedTime: null,
+    },
+    {
+      id: 'hearth',
+      zh: '暮色火塘',
+      en: 'Fireside Glow',
+      panX: Math.max(-5.5, Math.min(5.5, hearthCenter.x)),
+      panZ: Math.max(-5.5, Math.min(5.5, hearthCenter.z)),
+      zoom: 1.76,
+      azimuth: Math.PI * 0.25,
+      suggestedTime: 'evening',
+    },
+  ];
+}
+
+function createStudioBackdropTexture(stops) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, stops[0]);
+  grad.addColorStop(0.54, stops[1]);
+  grad.addColorStop(1, stops[2]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createGlowHaloTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  g.addColorStop(0.28, 'rgba(255, 240, 200, 0.58)');
+  g.addColorStop(0.62, 'rgba(255, 210, 130, 0.16)');
+  g.addColorStop(1, 'rgba(255, 190, 100, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // Deterministic hash [0, 1)
 function hash(x, y, salt = 0) {
   let n =
@@ -189,10 +489,12 @@ function gridToWorldXZ(gx, gy, size = GRID_SIZE) {
  * 90-degree smooth rotation, floating golden roof animation, and raycast picking.
  */
 export class WutaiClayDioramaController {
-  constructor(container) {
+  constructor(container, opts = {}) {
     this.container = container;
     this.size = GRID_SIZE;
     this.isDark = false;
+    this.timeOfDay = 'day';
+    this.ecologyCounts = sanitizeEcologyCounts(opts.ecologyCounts);
     this.roofLifted = false;
     this.roofLiftProgress = 0;
 
@@ -216,9 +518,12 @@ export class WutaiClayDioramaController {
     this.waterMesh = null;
     this.roofEntries = []; // { group, baseY, normalRoot, ghostRoot }
     this.nightLights = [];
+    this.glowHalos = []; // { sprite, baseOpacity, baseScale, sleepInDeepNight, type }
     this.glbTemplates = new Map();
     this.lastGrid = null;
     this.lastFarmlandSet = null;
+    this.lastCorners = null;
+    this.backdropTextures = new Map();
 
     // ── Renderer ──
     this.renderer = new THREE.WebGLRenderer({
@@ -239,12 +544,12 @@ export class WutaiClayDioramaController {
 
     // ── Scene & Orthographic Diorama Camera ──
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#F3F0E4');
+    this.scene.background = this.getBackdropTexture('day');
 
     this.frustumSize = 14.2;
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 120);
 
-    // ── Lighting (Warm Tabletop Studio Softbox) ──
+    // ── Lighting (Warm Tabletop Studio Softbox + Warm Rim Light) ──
     this.hemiLight = new THREE.HemisphereLight('#FFFDF5', '#B7C49C', 1.0);
     this.scene.add(this.hemiLight);
 
@@ -267,6 +572,10 @@ export class WutaiClayDioramaController {
     this.fillLight = new THREE.DirectionalLight('#DCEBF8', 0.42);
     this.fillLight.position.set(-14, 12, 14);
     this.scene.add(this.fillLight);
+
+    this.rimLight = new THREE.DirectionalLight('#FFE8C4', 0.48);
+    this.rimLight.position.set(-14, 14, 14);
+    this.scene.add(this.rimLight);
 
     // Subtle tabletop ambient shadow disc under floating diorama island
     const tableShadowGeo = new THREE.PlaneGeometry(24, 24);
@@ -291,12 +600,15 @@ export class WutaiClayDioramaController {
 
     // ── Shared Handmade Clay Materials & Reusable Geometries ──
     this.clayBump = createClayBumpTexture();
+    this.glowHaloTex = createGlowHaloTexture();
     this.initSharedAssets();
     this.loadBlenderClayModels();
 
-    // Dynamic world root & pick mesh
+    // Dynamic world root, dedicated creatures root & pick mesh
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
+    this.creaturesGroup = new THREE.Group();
+    this.scene.add(this.creaturesGroup);
     this.pickMesh = null;
 
     // Hover cursor ring (rounded clay indicator floating gently over hovered tile)
@@ -311,6 +623,38 @@ export class WutaiClayDioramaController {
     this.resize();
     this.updateCameraTransform();
     this.startLoop();
+  }
+
+  getBackdropTexture(presetId) {
+    const key = TIME_OF_DAY_PRESETS[presetId] ? presetId : 'day';
+    if (!this.backdropTextures.has(key)) {
+      this.backdropTextures.set(key, createStudioBackdropTexture(TIME_OF_DAY_PRESETS[key].backdrop));
+    }
+    return this.backdropTextures.get(key);
+  }
+
+  addGlowHalo(parent, x, y, z, colorHex, scale, opts = {}) {
+    const mat = new THREE.SpriteMaterial({
+      map: this.glowHaloTex,
+      color: new THREE.Color(colorHex),
+      transparent: true,
+      opacity: opts.baseOpacity ?? 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(scale, scale, 1);
+    parent.add(sprite);
+    this.glowHalos.push({
+      sprite,
+      baseOpacity: opts.baseOpacity ?? 0.55,
+      baseScale: scale,
+      sleepInDeepNight: Boolean(opts.sleepInDeepNight),
+      type: opts.type || 'lamp',
+      phase: opts.phase ?? 0,
+    });
+    return sprite;
   }
 
   clayMat(color, opts = {}) {
@@ -429,6 +773,11 @@ export class WutaiClayDioramaController {
         emissive: '#FFB84C',
         emissiveIntensity: 0.55,
       }),
+      windowNightDim: this.clayMat('#6B7C90', {
+        roughness: 0.45,
+        emissive: '#FFB84C',
+        emissiveIntensity: 0.55,
+      }),
     };
   }
 
@@ -541,39 +890,154 @@ export class WutaiClayDioramaController {
     this.cursorGroup.userData.fillMat.color.set(color);
   }
 
-  setDarkMode(isDark) {
-    this.isDark = Boolean(isDark);
-    if (this.isDark) {
-      this.scene.background = new THREE.Color('#1A2637');
-      this.hemiLight.color.set('#7A9BC8');
-      this.hemiLight.groundColor.set('#27354A');
-      this.hemiLight.intensity = 0.68;
-      this.keyLight.color.set('#B4D0F5');
-      this.keyLight.intensity = 0.72;
-      this.fillLight.color.set('#3A5170');
-      this.fillLight.intensity = 0.35;
-      this.mats.windowDay.emissiveIntensity = 1.65;
-      this.mats.lanternGlow.emissiveIntensity = 2.0;
-      this.mats.fireGlow.emissiveIntensity = 2.1;
-      this.mats.resinWater.color.set('#338CA8');
-    } else {
-      this.scene.background = new THREE.Color('#F3F0E4');
-      this.hemiLight.color.set('#FFFDF5');
-      this.hemiLight.groundColor.set('#B7C49C');
-      this.hemiLight.intensity = 1.02;
-      this.keyLight.color.set('#FFF3DC');
-      this.keyLight.intensity = 1.55;
-      this.fillLight.color.set('#DCEBF8');
-      this.fillLight.intensity = 0.44;
-      this.mats.windowDay.emissiveIntensity = 0.48;
-      this.mats.lanternGlow.emissiveIntensity = 0.65;
-      this.mats.fireGlow.emissiveIntensity = 1.25;
-      this.mats.resinWater.color.set('#4EC2D4');
-    }
+  setTimeOfDay(mode) {
+    const preset = TIME_OF_DAY_PRESETS[mode] || TIME_OF_DAY_PRESETS.day;
+    this.timeOfDay = preset.id;
+    this.isDark = preset.isNight;
+
+    this.scene.background = this.getBackdropTexture(preset.id);
+    this.renderer.toneMappingExposure = preset.exposure;
+
+    this.hemiLight.color.set(preset.hemiSky);
+    this.hemiLight.groundColor.set(preset.hemiGround);
+    this.hemiLight.intensity = preset.hemiIntensity;
+
+    this.keyLight.color.set(preset.keyColor);
+    this.keyLight.intensity = preset.keyIntensity;
+    this.keyLight.position.set(preset.keyPos[0], preset.keyPos[1], preset.keyPos[2]);
+
+    this.fillLight.color.set(preset.fillColor);
+    this.fillLight.intensity = preset.fillIntensity;
+
+    this.rimLight.color.set(preset.rimColor);
+    this.rimLight.intensity = preset.rimIntensity;
+    this.rimLight.position.set(preset.rimPos[0], preset.rimPos[1], preset.rimPos[2]);
+
+    this.mats.windowDay.emissiveIntensity = preset.windowEmissive;
+    this.mats.windowNightDim.emissiveIntensity = preset.windowDimEmissive;
+    this.mats.windowNightDim.color.set(preset.partialSleep ? '#4A5B72' : '#FFDC8B');
+    this.mats.lanternGlow.emissiveIntensity = preset.lanternEmissive;
+    this.mats.fireGlow.emissiveIntensity = preset.fireEmissive;
+    this.mats.resinWater.color.set(preset.waterColor);
 
     for (const light of this.nightLights) {
-      light.intensity = this.isDark ? light.userData.nightIntensity : light.userData.dayIntensity;
+      const sleepDim = preset.partialSleep && light.userData.sleepInDeepNight;
+      if (sleepDim) {
+        light.intensity = 0;
+      } else {
+        const base = preset.isNight
+          ? light.userData.nightIntensity
+          : Math.max(light.userData.dayIntensity, light.userData.nightIntensity * preset.lightScale);
+        light.intensity = base * (preset.isNight ? preset.lightScale : 1);
+      }
     }
+
+    for (const h of this.glowHalos) {
+      const sleepDim = preset.partialSleep && h.sleepInDeepNight;
+      const mult = h.type === 'hearth'
+        ? Math.max(0.32, preset.haloScale)
+        : sleepDim
+          ? 0
+          : preset.haloScale;
+      h.sprite.visible = mult > 0.02;
+      h.sprite.material.opacity = h.baseOpacity * mult;
+    }
+  }
+
+  setDarkMode(isDark) {
+    this.setTimeOfDay(isDark ? 'evening' : 'day');
+  }
+
+  setEcologyCounts(counts) {
+    this.ecologyCounts = sanitizeEcologyCounts(counts);
+    if (this.lastGrid && this.lastCorners) {
+      this.rebuildCreatures(this.lastGrid, this.lastCorners);
+    }
+  }
+
+  getCameraState() {
+    return {
+      rotationStep: this.rotationStep,
+      targetAzimuth: this.targetAzimuth,
+      currentAzimuth: this.currentAzimuth,
+      targetZoom: this.targetZoom,
+      currentZoom: this.currentZoom,
+      targetPan: this.targetPan.clone(),
+      currentPan: this.currentPan.clone(),
+    };
+  }
+
+  restoreCameraState(st) {
+    if (!st) return;
+    this.rotationStep = st.rotationStep;
+    this.targetAzimuth = st.targetAzimuth;
+    this.currentAzimuth = st.currentAzimuth;
+    this.targetZoom = st.targetZoom;
+    this.currentZoom = st.currentZoom;
+    this.targetPan.copy(st.targetPan);
+    this.currentPan.copy(st.currentPan);
+    this.updateCameraTransform();
+  }
+
+  applyCameraPreset(preset, instant = false) {
+    if (!preset) return;
+    this.targetPan.set(preset.panX || 0, 0, preset.panZ || 0);
+    this.targetZoom = Math.max(0.58, Math.min(2.15, preset.zoom || 1.0));
+    if (typeof preset.azimuth === 'number') {
+      this.targetAzimuth = preset.azimuth;
+      this.rotationStep = Math.round((preset.azimuth - Math.PI * 0.25) / (Math.PI * 0.5));
+    }
+    if (instant) {
+      this.currentPan.copy(this.targetPan);
+      this.currentZoom = this.targetZoom;
+      this.currentAzimuth = this.targetAzimuth;
+      this.updateCameraTransform();
+    }
+  }
+
+  captureCanvasImage(targetW = 1280, targetH = 854) {
+    const prevCursorVis = this.cursorGroup.visible;
+    this.cursorGroup.visible = false;
+    this.renderer.render(this.scene, this.camera);
+    this.cursorGroup.visible = prevCursorVis;
+
+    const src = this.renderer.domElement;
+    const out = document.createElement('canvas');
+    out.width = targetW;
+    out.height = targetH;
+    const ctx = out.getContext('2d');
+    const srcRatio = src.width / Math.max(1, src.height);
+    const dstRatio = targetW / Math.max(1, targetH);
+    let sx = 0;
+    let sy = 0;
+    let sw = src.width;
+    let sh = src.height;
+    if (srcRatio > dstRatio) {
+      sw = src.height * dstRatio;
+      sx = (src.width - sw) * 0.5;
+    } else {
+      sh = src.width / dstRatio;
+      sy = (src.height - sh) * 0.5;
+    }
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    return out;
+  }
+
+  renderPresetThumbnail(preset, timeOfDayOverride = null, width = 320, height = 214) {
+    const savedCam = this.getCameraState();
+    const savedTime = this.timeOfDay;
+    if (timeOfDayOverride && timeOfDayOverride !== savedTime) {
+      this.setTimeOfDay(timeOfDayOverride);
+    }
+    this.applyCameraPreset(preset, true);
+    const canvas = this.captureCanvasImage(width, height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    if (timeOfDayOverride && timeOfDayOverride !== savedTime) {
+      this.setTimeOfDay(savedTime);
+    }
+    this.restoreCameraState(savedCam);
+    this.renderer.render(this.scene, this.camera);
+    return dataUrl;
   }
 
   setRoofLifted(lifted) {
@@ -691,16 +1155,13 @@ export class WutaiClayDioramaController {
     this.clearGroup(this.worldGroup);
     this.animatedSway = [];
     this.animatedSmoke = [];
-    this.animatedFireflies = [];
-    this.animatedButterflies = [];
-    this.animatedBirds = [];
-    this.animatedFish = [];
-    this.animatedCats = [];
     this.waterMesh = null;
     this.roofEntries = [];
     this.nightLights = [];
+    this.glowHalos = [];
 
     const corners = buildSmoothCornerHeights(grid);
+    this.lastCorners = corners;
 
     // 1. Smooth subdivided handmade clay terrain surface + bedrock soil/slate island base
     this.buildSmoothTerrainAndBase(grid, corners, farmlandSet);
@@ -723,12 +1184,22 @@ export class WutaiClayDioramaController {
     // 7. One-Click Whole-Building Clay-Tiled Gable Roofs (with smooth floating golden lift!)
     this.buildWholeBuildingRoofs(grid);
 
-    // 8. Living ecological handmade clay creatures (driven by meadow size, stream size, trees & houses!)
-    this.buildLivingCreatures(grid, corners);
+    // 8. Living ecological handmade clay creatures (configurable counts!)
+    this.rebuildCreatures(grid, corners);
 
-    // Apply current day/night & roof-lift states immediately
-    this.setDarkMode(this.isDark);
+    // Apply current time-of-day & roof-lift states immediately
+    this.setTimeOfDay(this.timeOfDay);
     this.applyRoofLiftVisuals(this.roofLifted ? 1 : 0);
+  }
+
+  rebuildCreatures(grid, corners) {
+    this.clearGroup(this.creaturesGroup);
+    this.animatedFireflies = [];
+    this.animatedButterflies = [];
+    this.animatedBirds = [];
+    this.animatedFish = [];
+    this.animatedCats = [];
+    this.buildLivingCreatures(grid, corners);
   }
 
   clearGroup(group) {
@@ -1547,8 +2018,12 @@ export class WutaiClayDioramaController {
           header.position.set(0, WALL_HEIGHT - 0.02, 0);
 
           // Glowing warm amber clay window pane + cute cross mullions + wooden shutters!
+          const sleepInDeepNight = (x + y) % 2 === 1;
           const glassGeo = createClayRoundedBox(0.42, 0.48, 0.12, 0.02, 1);
-          const glass = new THREE.Mesh(glassGeo, this.mats.windowDay);
+          const glass = new THREE.Mesh(
+            glassGeo,
+            sleepInDeepNight ? this.mats.windowNightDim : this.mats.windowDay
+          );
           glass.position.set(0, 0.70, 0);
 
           const mulV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.48, 0.16), this.mats.woodDark);
@@ -1569,13 +2044,19 @@ export class WutaiClayDioramaController {
           }
 
           winGroup.add(pL, pR, sill, header, glass, mulV, mulH);
+          this.addGlowHalo(winGroup, 0, 0.70, 0.16, '#FFC766', 1.15, {
+            baseOpacity: 0.44,
+            sleepInDeepNight,
+            type: 'window',
+            phase: (x + y) * 0.7,
+          });
           this.worldGroup.add(winGroup);
 
           // Warm amber PointLight glowing out of the window at twilight/night!
           if (this.nightLights.length < 10) {
             const pt = new THREE.PointLight('#FFBA52', 0, 3.8, 2);
             pt.position.set(wp.x, baseY + 0.65, wp.z);
-            pt.userData = { dayIntensity: 0, nightIntensity: 1.45 };
+            pt.userData = { dayIntensity: 0, nightIntensity: 1.45, sleepInDeepNight };
             this.worldGroup.add(pt);
             this.nightLights.push(pt);
           }
@@ -1736,7 +2217,7 @@ export class WutaiClayDioramaController {
               });
             }
 
-            // Attach warm 3D point lights + rising clay smoke puffs to Blender-sculpted hearth & lantern!
+            // Attach warm 3D point lights + rising clay smoke puffs + soft additive glow halos!
             if (cell.prop === 'hearth') {
               for (let s = 0; s < 3; s++) {
                 const puff = new THREE.Mesh(this.geos.sphereLow, this.mats.smokePuff);
@@ -1745,19 +2226,34 @@ export class WutaiClayDioramaController {
                 g.add(puff);
                 this.animatedSmoke.push({ obj: puff, offset: s / 3, baseY: 0.36 });
               }
+              this.addGlowHalo(this.worldGroup, wp.x, baseY + 0.38, wp.z, '#FF943D', 1.65, {
+                baseOpacity: 0.62,
+                sleepInDeepNight: false,
+                type: 'hearth',
+                phase: x * 0.9 + y,
+              });
               if (this.nightLights.length < 10) {
                 const pt = new THREE.PointLight('#FF8830', 0, 4.4, 2);
                 pt.position.set(wp.x, baseY + 0.45, wp.z);
-                pt.userData = { dayIntensity: 0.4, nightIntensity: 2.3 };
+                pt.userData = { dayIntensity: 0.4, nightIntensity: 2.3, sleepInDeepNight: false };
                 this.worldGroup.add(pt);
                 this.nightLights.push(pt);
               }
-            } else if (cell.prop === 'lantern' && this.nightLights.length < 10) {
-              const pt = new THREE.PointLight('#FFC25C', 0, 4.6, 2);
-              pt.position.set(wp.x, baseY + 0.68, wp.z);
-              pt.userData = { dayIntensity: 0, nightIntensity: 2.4 };
-              this.worldGroup.add(pt);
-              this.nightLights.push(pt);
+            } else if (cell.prop === 'lantern') {
+              const sleepInDeepNight = (x + y) % 2 === 1;
+              this.addGlowHalo(this.worldGroup, wp.x, baseY + 0.56, wp.z, '#FFD475', 1.35, {
+                baseOpacity: 0.56,
+                sleepInDeepNight,
+                type: 'lantern',
+                phase: x * 1.1 + y * 0.5,
+              });
+              if (this.nightLights.length < 10) {
+                const pt = new THREE.PointLight('#FFC25C', 0, 4.6, 2);
+                pt.position.set(wp.x, baseY + 0.68, wp.z);
+                pt.userData = { dayIntensity: 0, nightIntensity: 2.4, sleepInDeepNight };
+                this.worldGroup.add(pt);
+                this.nightLights.push(pt);
+              }
             }
           }
 
@@ -1964,10 +2460,16 @@ export class WutaiClayDioramaController {
         this.animatedSmoke.push({ obj: puff, offset: s / 3, baseY: 0.32 });
       }
 
+      this.addGlowHalo(this.worldGroup, wp.x, baseY + 0.36, wp.z, '#FF943D', 1.55, {
+        baseOpacity: 0.6,
+        sleepInDeepNight: false,
+        type: 'hearth',
+        phase: x + y,
+      });
       if (this.nightLights.length < 10) {
         const pt = new THREE.PointLight('#FF8830', 0, 4.2, 2);
         pt.position.set(wp.x, baseY + 0.42, wp.z);
-        pt.userData = { dayIntensity: 0.35, nightIntensity: 2.1 };
+        pt.userData = { dayIntensity: 0.35, nightIntensity: 2.1, sleepInDeepNight: false };
         this.worldGroup.add(pt);
         this.nightLights.push(pt);
       }
@@ -1987,10 +2489,17 @@ export class WutaiClayDioramaController {
       [base, shaft, cap, finial].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
       g.add(base, shaft, core, cap, finial);
 
+      const sleepInDeepNight = (x + y) % 2 === 1;
+      this.addGlowHalo(this.worldGroup, wp.x, baseY + 0.54, wp.z, '#FFD475', 1.32, {
+        baseOpacity: 0.55,
+        sleepInDeepNight,
+        type: 'lantern',
+        phase: x * 1.1 + y,
+      });
       if (this.nightLights.length < 10) {
         const pt = new THREE.PointLight('#FFC25C', 0, 4.5, 2);
         pt.position.set(wp.x, baseY + 0.65, wp.z);
-        pt.userData = { dayIntensity: 0, nightIntensity: 2.2 };
+        pt.userData = { dayIntensity: 0, nightIntensity: 2.2, sleepInDeepNight };
         this.worldGroup.add(pt);
         this.nightLights.push(pt);
       }
@@ -2236,9 +2745,11 @@ export class WutaiClayDioramaController {
       }
     }
 
-    // ── A. Meadow Ecology (>= 12 green meadow tiles): Daytime Butterflies + Nighttime Fireflies! ──
-    if (meadowSpots.length >= 12) {
-      const bfCount = Math.min(5, Math.max(2, Math.floor(meadowSpots.length / 18)));
+    const eco = this.ecologyCounts || DEFAULT_ECOLOGY_COUNTS;
+
+    // ── A. Meadow Ecology: Daytime Butterflies + Nighttime Fireflies (with AdditiveBlending Glow!) ──
+    if (meadowSpots.length >= 6) {
+      const bfCount = Math.max(0, eco.butterflies);
       const bfColors = ['#FFE066', '#8AD8F8', '#FFB399', '#F9C6DC', '#D4F09A'];
       const wingGeo = new THREE.SphereGeometry(0.085, 8, 6);
       const bodyGeo = new THREE.CapsuleGeometry(0.018, 0.07, 4, 6);
@@ -2269,7 +2780,7 @@ export class WutaiClayDioramaController {
         bf.add(leftWing, rightWing);
         bf.position.set(anc.wx, anc.wy + 0.85, anc.wz);
         bf.visible = !this.isDark;
-        this.worldGroup.add(bf);
+        this.creaturesGroup.add(bf);
         this.animatedButterflies.push({
           group: bf,
           leftWing,
@@ -2284,24 +2795,36 @@ export class WutaiClayDioramaController {
         });
       }
 
-      // Nighttime glowing fireflies over meadow & stream
-      const ffCount = Math.min(16, Math.max(6, Math.floor(meadowSpots.length / 6)));
-      const ffMat = new THREE.MeshBasicMaterial({ color: '#FFF08A' });
-      const ffGeo = new THREE.SphereGeometry(0.052, 6, 6);
+      // Nighttime glowing fireflies over meadow & stream with AdditiveBlending halo
+      const ffCount = Math.max(0, eco.fireflies);
+      const ffMat = new THREE.MeshBasicMaterial({ color: '#FFF49C' });
+      const ffGeo = new THREE.SphereGeometry(0.044, 6, 6);
       for (let i = 0; i < ffCount; i++) {
         const spot = meadowSpots[Math.floor(hash(i, 9, 700) * meadowSpots.length)];
         const fy = spot.wy + 0.45 + hash(i, 3, 702) * 0.95;
-        const mesh = new THREE.Mesh(ffGeo, ffMat);
-        mesh.position.set(spot.wx, fy, spot.wz);
-        mesh.visible = this.isDark;
-        this.worldGroup.add(mesh);
-        this.animatedFireflies.push({ mesh, bx: spot.wx, by: fy, bz: spot.wz, phase: i * 1.3 });
+        const ffGroup = new THREE.Group();
+        const core = new THREE.Mesh(ffGeo, ffMat);
+        const haloMat = new THREE.SpriteMaterial({
+          map: this.glowHaloTex,
+          color: new THREE.Color('#FFF07A'),
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const halo = new THREE.Sprite(haloMat);
+        halo.scale.set(0.52, 0.52, 1);
+        ffGroup.add(core, halo);
+        ffGroup.position.set(spot.wx, fy, spot.wz);
+        ffGroup.visible = this.isDark;
+        this.creaturesGroup.add(ffGroup);
+        this.animatedFireflies.push({ mesh: ffGroup, bx: spot.wx, by: fy, bz: spot.wz, phase: i * 1.3 });
       }
     }
 
     // ── B. Daytime Soaring Sky Birds (ZERO birds at night — they go home to roost!) ──
-    if (meadowSpots.length >= 8) {
-      const birdCount = 3;
+    if (meadowSpots.length >= 6 && eco.birds > 0) {
+      const birdCount = eco.birds;
       const bBodyGeo = new THREE.SphereGeometry(0.095, 8, 6);
       const bWingGeo = new THREE.SphereGeometry(0.11, 8, 6);
       const bBeakGeo = new THREE.ConeGeometry(0.026, 0.08, 6);
@@ -2340,14 +2863,14 @@ export class WutaiClayDioramaController {
 
         bird.add(bBody, beak, wingL, wingR);
         bird.visible = !this.isDark;
-        this.worldGroup.add(bird);
+        this.creaturesGroup.add(bird);
 
         this.animatedBirds.push({
           group: bird,
           wingL,
           wingR,
-          orbitR: 3.4 + i * 1.35,
-          heightY: 3.25 + i * 0.52,
+          orbitR: 3.4 + i * 1.15,
+          heightY: 3.25 + i * 0.45,
           speed: 0.26 + i * 0.055,
           phase: i * 2.2,
           dir: i % 2 === 0 ? 1 : -1,
@@ -2356,12 +2879,12 @@ export class WutaiClayDioramaController {
     }
 
     // ── C. Swimming Clay Stream Fish inside the Glossy Turquoise Resin Stream ──
-    if (waterSpots.length >= 2) {
-      const fishColors = ['#FF8E4B', '#FFD166', '#FF756B', '#FFA96B'];
+    if (waterSpots.length >= 2 && eco.fish > 0) {
+      const fishColors = ['#FF8E4B', '#FFD166', '#FF756B', '#FFA96B', '#F4978E', '#F9C74F'];
       const fBodyGeo = new THREE.SphereGeometry(0.085, 8, 6);
       const fTailGeo = new THREE.ConeGeometry(0.06, 0.12, 6);
 
-      const fishCount = Math.min(4, Math.max(1, Math.floor(waterSpots.length / 5)));
+      const fishCount = eco.fish;
       for (let i = 0; i < fishCount; i++) {
         const idxA = Math.floor((i * waterSpots.length) / fishCount);
         const idxB = Math.min(waterSpots.length - 1, idxA + 2);
@@ -2377,7 +2900,7 @@ export class WutaiClayDioramaController {
         fTail.position.z = -0.14;
         fish.add(fBody, fTail);
         fish.position.set(pA.wx, -0.44, pA.wz);
-        this.worldGroup.add(fish);
+        this.creaturesGroup.add(fish);
 
         this.animatedFish.push({
           group: fish,
@@ -2392,8 +2915,8 @@ export class WutaiClayDioramaController {
       }
     }
 
-    // ── D. Cozy House Cat with REAL BFS Pathfinding (walks through doors & bridges, NEVER clips walls!) ──
-    if (hasHouse && houseYardSpots.length >= 2) {
+    // ── D. Cozy House Cats with REAL BFS Pathfinding (walks through doors & bridges, NEVER clips walls!) ──
+    if (hasHouse && houseYardSpots.length >= 2 && eco.cats > 0) {
       // Collect candidate cozy resting spots: patio, doorway-adjacent yard, indoor floor (if reachable via door!), & footpaths
       const candidates = [];
       for (const sp of houseYardSpots) {
@@ -2465,70 +2988,80 @@ export class WutaiClayDioramaController {
       }
 
       if (legs.length >= 1) {
-        const cat = new THREE.Group();
-        const furMain = this.clayMat('#E89A52', { roughness: 0.82 });
-        const furCream = this.clayMat('#FAF4E8', { roughness: 0.80 });
+        const catPalettes = [
+          ['#E89A52', '#FAF4E8'], // Orange tabby
+          ['#6E7B8B', '#F4F1EA'], // Slate tuxedo
+          ['#EBD7B7', '#FFFDF8'], // Cream milk-tea
+        ];
         const earInner = this.clayMat('#F2B6B6', { roughness: 0.78 });
         const eyeMat = new THREE.MeshStandardMaterial({ color: '#222222', roughness: 0.25 });
 
-        const bodyGroup = new THREE.Group();
-        const body = new THREE.Mesh(this.geos.sphereLow, furMain);
-        body.scale.set(0.145, 0.125, 0.21);
-        body.position.set(0, 0.15, 0);
-        body.castShadow = true;
+        for (let cIdx = 0; cIdx < eco.cats; cIdx++) {
+          const [mainHex, creamHex] = catPalettes[cIdx % catPalettes.length];
+          const cat = new THREE.Group();
+          const furMain = this.clayMat(mainHex, { roughness: 0.82 });
+          const furCream = this.clayMat(creamHex, { roughness: 0.80 });
 
-        const belly = new THREE.Mesh(this.geos.sphereLow, furCream);
-        belly.scale.set(0.11, 0.08, 0.14);
-        belly.position.set(0, 0.11, 0.06);
+          const bodyGroup = new THREE.Group();
+          const body = new THREE.Mesh(this.geos.sphereLow, furMain);
+          body.scale.set(0.145, 0.125, 0.21);
+          body.position.set(0, 0.15, 0);
+          body.castShadow = true;
 
-        const head = new THREE.Mesh(this.geos.sphereLow, furMain);
-        head.scale.set(0.13, 0.12, 0.125);
-        head.position.set(0, 0.26, 0.16);
-        head.castShadow = true;
+          const belly = new THREE.Mesh(this.geos.sphereLow, furCream);
+          belly.scale.set(0.11, 0.08, 0.14);
+          belly.position.set(0, 0.11, 0.06);
 
-        const earGeo = new THREE.ConeGeometry(0.045, 0.095, 5);
-        const earL = new THREE.Mesh(earGeo, furMain); earL.position.set(-0.075, 0.37, 0.15); earL.rotation.z = 0.22;
-        const earR = new THREE.Mesh(earGeo, furMain); earR.position.set(0.075, 0.37, 0.15); earR.rotation.z = -0.22;
-        const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), furCream);
-        muzzle.scale.set(1.2, 0.75, 0.75);
-        muzzle.position.set(0, 0.23, 0.265);
-        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), earInner);
-        nose.position.set(0, 0.245, 0.295);
+          const head = new THREE.Mesh(this.geos.sphereLow, furMain);
+          head.scale.set(0.13, 0.12, 0.125);
+          head.position.set(0, 0.26, 0.16);
+          head.castShadow = true;
 
-        const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
-        const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.052, 0.275, 0.265);
-        const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.052, 0.275, 0.265);
+          const earGeo = new THREE.ConeGeometry(0.045, 0.095, 5);
+          const earL = new THREE.Mesh(earGeo, furMain); earL.position.set(-0.075, 0.37, 0.15); earL.rotation.z = 0.22;
+          const earR = new THREE.Mesh(earGeo, furMain); earR.position.set(0.075, 0.37, 0.15); earR.rotation.z = -0.22;
+          const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), furCream);
+          muzzle.scale.set(1.2, 0.75, 0.75);
+          muzzle.position.set(0, 0.23, 0.265);
+          const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), earInner);
+          nose.position.set(0, 0.245, 0.295);
 
-        const tailPivot = new THREE.Group();
-        tailPivot.position.set(0, 0.17, -0.18);
-        const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.17, 4, 7), furMain);
-        tailMesh.rotation.x = -0.85;
-        tailMesh.position.set(0, 0.06, -0.08);
-        tailMesh.castShadow = true;
-        tailPivot.add(tailMesh);
+          const eyeGeo = new THREE.SphereGeometry(0.016, 6, 6);
+          const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.052, 0.275, 0.265);
+          const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.052, 0.275, 0.265);
 
-        const pawGeo = new THREE.SphereGeometry(0.042, 7, 6);
-        const pawFL = new THREE.Mesh(pawGeo, furCream); pawFL.position.set(-0.075, 0.045, 0.11);
-        const pawFR = new THREE.Mesh(pawGeo, furCream); pawFR.position.set(0.075, 0.045, 0.11);
-        const pawBL = new THREE.Mesh(pawGeo, furCream); pawBL.position.set(-0.08, 0.045, -0.10);
-        const pawBR = new THREE.Mesh(pawGeo, furCream); pawBR.position.set(0.08, 0.045, -0.10);
+          const tailPivot = new THREE.Group();
+          tailPivot.position.set(0, 0.17, -0.18);
+          const tailMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.17, 4, 7), furMain);
+          tailMesh.rotation.x = -0.85;
+          tailMesh.position.set(0, 0.06, -0.08);
+          tailMesh.castShadow = true;
+          tailPivot.add(tailMesh);
 
-        bodyGroup.add(body, belly, head, earL, earR, muzzle, nose, eyeL, eyeR, tailPivot);
-        cat.add(bodyGroup, pawFL, pawFR, pawBL, pawBR);
-        const firstPt = legs[0].worldPath[0];
-        cat.position.set(firstPt.wx, firstPt.wy, firstPt.wz);
-        this.worldGroup.add(cat);
+          const pawGeo = new THREE.SphereGeometry(0.042, 7, 6);
+          const pawFL = new THREE.Mesh(pawGeo, furCream); pawFL.position.set(-0.075, 0.045, 0.11);
+          const pawFR = new THREE.Mesh(pawGeo, furCream); pawFR.position.set(0.075, 0.045, 0.11);
+          const pawBL = new THREE.Mesh(pawGeo, furCream); pawBL.position.set(-0.08, 0.045, -0.10);
+          const pawBR = new THREE.Mesh(pawGeo, furCream); pawBR.position.set(0.08, 0.045, -0.10);
 
-        this.animatedCats.push({
-          group: cat,
-          bodyGroup,
-          tailPivot,
-          paws: [pawFL, pawFR, pawBL, pawBR],
-          legs,
-          cycleSec: 18, // 13.5s cozy resting/napping + 4.5s tile-by-tile BFS stroll!
-          timeOffset: 0,
-          pokeHop: 0,
-        });
+          bodyGroup.add(body, belly, head, earL, earR, muzzle, nose, eyeL, eyeR, tailPivot);
+          cat.add(bodyGroup, pawFL, pawFR, pawBL, pawBR);
+          const startLeg = legs[cIdx % legs.length];
+          const firstPt = startLeg.worldPath[0];
+          cat.position.set(firstPt.wx, firstPt.wy, firstPt.wz);
+          this.creaturesGroup.add(cat);
+
+          this.animatedCats.push({
+            group: cat,
+            bodyGroup,
+            tailPivot,
+            paws: [pawFL, pawFR, pawBL, pawBR],
+            legs,
+            cycleSec: 18 + cIdx * 2.5,
+            timeOffset: cIdx * 21.5,
+            pokeHop: 0,
+          });
+        }
       }
     }
   }
@@ -2639,6 +3172,15 @@ export class WutaiClayDioramaController {
         sm.obj.position.x = Math.sin(elapsed * 1.5 + sm.offset * 6) * 0.06;
         const sc = 0.06 + p * 0.11;
         sm.obj.scale.setScalar(sc);
+      }
+
+      // Subtle breathing pulse on AdditiveBlending hearth / lantern / window halos
+      for (const h of this.glowHalos) {
+        if (!h.sprite.visible) continue;
+        const speed = h.type === 'hearth' ? 4.2 : 2.0;
+        const amp = h.type === 'hearth' ? 0.10 : 0.045;
+        const sc = h.baseScale * (1 + Math.sin(elapsed * speed + h.phase) * amp);
+        h.sprite.scale.set(sc, sc, 1);
       }
 
       // Night fireflies
@@ -2775,9 +3317,13 @@ export class WutaiClayDioramaController {
   dispose() {
     cancelAnimationFrame(this.rafId);
     this.clearGroup(this.worldGroup);
+    this.clearGroup(this.creaturesGroup);
     Object.values(this.geos).forEach((g) => g.dispose());
     Object.values(this.mats).forEach((m) => m.dispose());
     if (this.clayBump) this.clayBump.dispose();
+    if (this.glowHaloTex) this.glowHaloTex.dispose();
+    this.backdropTextures.forEach((tex) => tex.dispose());
+    this.backdropTextures.clear();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
