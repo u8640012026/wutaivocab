@@ -1114,3 +1114,121 @@ export function computeWorldStats(grid, farmlandSet) {
     props,
   };
 }
+
+/**
+ * Expand a player's editable grid (e.g. 10×10 or 14×14) into a SINGLE unified
+ * seamless countryside grid (e.g. 30×30 or 34×34) for View & Postcard modes.
+ *
+ * ZERO seam possible because the inner player village and outer valley share
+ * the EXACT same terrain mesh, vertex normals, stream shader, trees & ecology!
+ * Never modifies the player's saved grid or localStorage blueprint.
+ */
+export function buildSeamlessExpandedGrid(grid, pad = 10) {
+  const innerSize = grid.length;
+  const fullSize = innerSize + pad * 2;
+  const expanded = Array.from({ length: fullSize }, () =>
+    Array.from({ length: fullSize }, () => createEmptyTile(0))
+  );
+
+  // Deterministic lightweight hash for natural rolling scenery
+  const hRand = (x, y, salt = 0) => {
+    let n = Math.imul(x + 97, 374761393) + Math.imul(y + 53, 668265263) + Math.imul(salt + 17, 1442695041);
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+
+  // 1. Copy the player's real village untouched into the exact center!
+  for (let y = 0; y < innerSize; y++) {
+    for (let x = 0; x < innerSize; x++) {
+      expanded[y + pad][x + pad] = { ...grid[y][x] };
+    }
+  }
+
+  // 2. Collect border stream exits (so player rivers meander naturally into the valley!)
+  const exits = [];
+  for (let x = 0; x < innerSize; x++) {
+    if (isWaterTile(grid[0][x])) exits.push({ x: x + pad, y: pad, dx: 0, dy: -1 });
+    if (isWaterTile(grid[innerSize - 1][x])) exits.push({ x: x + pad, y: pad + innerSize - 1, dx: 0, dy: 1 });
+  }
+  for (let y = 0; y < innerSize; y++) {
+    if (isWaterTile(grid[y][0])) exits.push({ x: pad, y: y + pad, dx: -1, dy: 0 });
+    if (isWaterTile(grid[y][innerSize - 1])) exits.push({ x: pad + innerSize - 1, y: y + pad, dx: 1, dy: 0 });
+  }
+
+  // 3. Carve continuous meandering rivers extending outward from every border water tile
+  const waterMask = new Set();
+  for (const ex of exits) {
+    let cx = ex.x + ex.dx;
+    let cy = ex.y + ex.dy;
+    const perpX = -ex.dy;
+    const perpY = ex.dx;
+    for (let step = 0; step < pad + 4; step++) {
+      // Gentle S-curve drift starting smoothly after tile 1 so the seam aligns flush!
+      const drift = step < 2 ? 0 : Math.round(Math.sin(step * 0.55) * 0.85);
+      const rx = cx + perpX * drift;
+      const ry = cy + perpY * drift;
+      if (inBounds(rx, ry, fullSize)) {
+        // Keep river 1–2 tiles wide naturally
+        expanded[ry][rx].h = -1;
+        waterMask.add(`${rx},${ry}`);
+        const rx2 = rx + perpX;
+        const ry2 = ry + perpY;
+        if (step >= 2 && step % 2 === 0 && inBounds(rx2, ry2, fullSize)) {
+          const isInside = rx2 >= pad && rx2 < pad + innerSize && ry2 >= pad && ry2 < pad + innerSize;
+          if (!isInside) {
+            expanded[ry2][rx2].h = -1;
+            waterMask.add(`${rx2},${ry2}`);
+          }
+        }
+      }
+      cx += ex.dx;
+      cy += ex.dy;
+    }
+  }
+
+  // 4. Smoothly propagate player border elevations outward into gentle rolling countryside hills
+  for (let y = 0; y < fullSize; y++) {
+    for (let x = 0; x < fullSize; x++) {
+      const isInside = x >= pad && x < pad + innerSize && y >= pad && y < pad + innerSize;
+      if (isInside || waterMask.has(`${x},${y}`)) continue;
+
+      const nx = Math.max(0, Math.min(innerSize - 1, x - pad));
+      const ny = Math.max(0, Math.min(innerSize - 1, y - pad));
+      const edgeH = Math.max(0, grid[ny][nx].h); // never accidentally extend dry edge as water
+      const dOut = Math.hypot(
+        Math.max(0, Math.abs(x - (pad + (innerSize - 1) * 0.5)) - innerSize * 0.5),
+        Math.max(0, Math.abs(y - (pad + (innerSize - 1) * 0.5)) - innerSize * 0.5)
+      );
+
+      if (dOut <= 2.2) {
+        expanded[y][x].h = edgeH;
+      } else {
+        // Gentle distant rolling hill contours (stays calm ±0/+1 matching clay style!)
+        const wave = Math.sin(x * 0.34 + 0.8) * Math.cos(y * 0.31 - 0.5) + Math.sin(x * 0.19 - y * 0.22) * 0.6;
+        expanded[y][x].h = wave > 0.32 ? 1 : 0;
+      }
+
+      // 5. Naturally scatter authentic clay trees, sakura, lilies & fern rocks across the surrounding valley!
+      if (dOut >= 1.5 && dOut <= pad - 0.5) {
+        // Avoid placing trees directly adjacent to river or player's front view edge
+        const r = hRand(x, y, 711);
+        const nearWater =
+          (inBounds(x - 1, y, fullSize) && isWaterTile(expanded[y][x - 1])) ||
+          (inBounds(x + 1, y, fullSize) && isWaterTile(expanded[y][x + 1])) ||
+          (inBounds(x, y - 1, fullSize) && isWaterTile(expanded[y - 1][x])) ||
+          (inBounds(x, y + 1, fullSize) && isWaterTile(expanded[y + 1][x]));
+
+        if (!nearWater) {
+          if (r > 0.90) expanded[y][x].prop = 'mountain_tree';
+          else if (r > 0.865) expanded[y][x].prop = 'cherry_tree';
+          else if (r > 0.845) expanded[y][x].prop = 'fern_rock';
+          else if (r > 0.83) expanded[y][x].prop = 'lily';
+        } else if (r > 0.82) {
+          expanded[y][x].prop = r > 0.91 ? 'lily' : 'fern_rock';
+        }
+      }
+    }
+  }
+
+  return expanded;
+}

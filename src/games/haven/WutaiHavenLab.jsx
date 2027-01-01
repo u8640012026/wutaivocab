@@ -89,7 +89,7 @@ import { getWorldTimeState } from './arcivillaTime';
 import PostcardStudioModal from './PostcardStudioModal';
 
 const ECO_STORAGE_KEY = 'wutai_haven_eco_counts_v1';
-const GUEST_STORAGE_KEY = 'arcivilla_guest_world_v1';
+const GUEST_STORAGE_KEY = 'arcivilla_guest_world_v2'; // bumped so old broken bridge caches refresh cleanly!
 const MAX_UNDO_STEPS = 30;
 
 const TIME_OPTION_META = [
@@ -354,6 +354,7 @@ export default function WutaiHavenLab({
       ecologyCounts: ecoCounts,
       season: worldClock.season,
       moonPhase: worldClock.moonPhase,
+      vistaEnabled: uiModeRef.current !== 'build',
     });
     engineRef.current = controller;
     controller.setTimeOfDay(timeOfDay);
@@ -401,6 +402,13 @@ export default function WutaiHavenLab({
   useEffect(() => {
     if (engineRef.current) engineRef.current.setEcologyCounts(ecoCounts);
   }, [ecoCounts]);
+
+  // Show Surrounding Vista Ring + atmospheric fog in View & Postcard modes; crisp editable slab in Build mode!
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setVistaEnabled(uiMode !== 'build');
+    }
+  }, [uiMode]);
 
   useEffect(() => {
     if (uiMode !== 'build' || activeTool === 'pan' || effectiveLocked) {
@@ -1133,7 +1141,7 @@ export default function WutaiHavenLab({
                 </button>
               ) : (
                 <div
-                  className={`pointer-events-auto w-56 max-h-full flex flex-col rounded-3xl border overflow-hidden ${glassSurface}`}
+                  className={`pointer-events-auto w-60 max-h-full flex flex-col rounded-3xl border overflow-hidden ${glassSurface}`}
                 >
                   {/* Drawer Header: Undo / Pan / Clear / Collapse / Done */}
                   <div className="flex items-center justify-between gap-1 px-2.5 py-2 border-b border-current/10">
@@ -1184,9 +1192,9 @@ export default function WutaiHavenLab({
                       <button
                         type="button"
                         onClick={() => setUiMode('view')}
-                        className="h-8 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 transition"
+                        className="h-8 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 whitespace-nowrap shrink-0 transition"
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5 shrink-0" />
                         <span>{str.doneBtn}</span>
                       </button>
                     </div>

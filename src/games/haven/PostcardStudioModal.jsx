@@ -24,6 +24,130 @@ const OFL_FONT_LINK_ID = 'haven-ofl-fonts-link';
 const OFL_FONT_URL =
   'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap';
 
+const PHOTO_STYLES = [
+  { id: 'diorama', zh: '實景微距', en: 'Diorama' },
+  { id: 'promist', zh: '柔光電影', en: 'Pro-Mist' },
+  { id: 'cyanotype', zh: '和風藍晒', en: 'Cyanotype' },
+  { id: 'film', zh: '底片暖調', en: 'Film' },
+];
+
+function clampC(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function applyProMist(ctx, img, x, y, w, h) {
+  ctx.drawImage(img, x, y, w, h);
+  const glow = document.createElement('canvas');
+  glow.width = w;
+  glow.height = h;
+  const gCtx = glow.getContext('2d');
+  gCtx.filter = 'brightness(1.2) contrast(1.45) blur(14px)';
+  gCtx.drawImage(img, 0, 0, w, h);
+  gCtx.filter = 'none';
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = 0.28;
+  ctx.drawImage(glow, x, y);
+  ctx.restore();
+}
+
+function applyCyanotype(ctx, img, x, y, w, h) {
+  const sample = document.createElement('canvas');
+  sample.width = w;
+  sample.height = h;
+  const sCtx = sample.getContext('2d');
+  sCtx.drawImage(img, 0, 0, w, h);
+  const imgData = sCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+    const t = Math.max(0, Math.min(1, lum * 1.08 - 0.04));
+    const s = t * t * (3 - 2 * t);
+    if (s < 0.5) {
+      const u = s / 0.5;
+      d[i] = clampC(22 + (56 - 22) * u);
+      d[i + 1] = clampC(54 + (104 - 54) * u);
+      d[i + 2] = clampC(94 + (150 - 94) * u);
+    } else {
+      const u = (s - 0.5) / 0.5;
+      d[i] = clampC(56 + (248 - 56) * u);
+      d[i + 1] = clampC(104 + (243 - 104) * u);
+      d[i + 2] = clampC(150 + (232 - 150) * u);
+    }
+  }
+  sCtx.putImageData(imgData, 0, 0);
+  ctx.drawImage(sample, x, y);
+}
+
+function applyPortraFilm(ctx, img, x, y, w, h) {
+  const sample = document.createElement('canvas');
+  sample.width = w;
+  sample.height = h;
+  const sCtx = sample.getContext('2d');
+  sCtx.drawImage(img, 0, 0, w, h);
+  const imgData = sCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  let seed = 400;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+    const shadowLift = (1 - lum) * 16;
+    const hiWarm = Math.max(0, lum - 0.55) * 22;
+    const grain = (rand() - 0.5) * 5;
+    d[i] = clampC(d[i] * 0.94 + shadowLift * 1.05 + hiWarm * 0.9 + grain);
+    d[i + 1] = clampC(d[i + 1] * 0.95 + shadowLift + hiWarm * 0.55 + grain);
+    d[i + 2] = clampC(d[i + 2] * 0.91 + shadowLift * 1.12 - hiWarm * 0.15 + grain);
+  }
+  sCtx.putImageData(imgData, 0, 0);
+  ctx.drawImage(sample, x, y);
+  const vig = ctx.createRadialGradient(x + w * 0.5, y + h * 0.54, w * 0.26, x + w * 0.5, y + h * 0.54, w * 0.68);
+  vig.addColorStop(0, 'rgba(255,250,238,0)');
+  vig.addColorStop(1, 'rgba(34,26,20,0.20)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(x, y, w, h);
+}
+
+function applyTiltShiftDiorama(ctx, img, x, y, w, h) {
+  const blurC = document.createElement('canvas');
+  blurC.width = w;
+  blurC.height = h;
+  const bCtx = blurC.getContext('2d');
+  bCtx.filter = 'blur(5.5px) saturate(1.12) brightness(1.03)';
+  bCtx.drawImage(img, 0, 0, w, h);
+  bCtx.filter = 'none';
+
+  ctx.save();
+  ctx.filter = 'saturate(1.08) contrast(1.04) brightness(1.02)';
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+
+  const mask = document.createElement('canvas');
+  mask.width = w;
+  mask.height = h;
+  const mCtx = mask.getContext('2d');
+  mCtx.drawImage(blurC, 0, 0);
+  mCtx.globalCompositeOperation = 'destination-in';
+  const g = mCtx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+  g.addColorStop(0.22, 'rgba(0,0,0,0.38)');
+  g.addColorStop(0.38, 'rgba(0,0,0,0)');
+  g.addColorStop(0.68, 'rgba(0,0,0,0)');
+  g.addColorStop(0.86, 'rgba(0,0,0,0.38)');
+  g.addColorStop(1.0, 'rgba(0,0,0,0.88)');
+  mCtx.fillStyle = g;
+  mCtx.fillRect(0, 0, w, h);
+  ctx.drawImage(mask, x, y);
+
+  const vig = ctx.createRadialGradient(x + w * 0.5, y + h * 0.54, w * 0.25, x + w * 0.5, y + h * 0.54, w * 0.68);
+  vig.addColorStop(0, 'rgba(255,250,238,0)');
+  vig.addColorStop(1, 'rgba(34,26,20,0.18)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(x, y, w, h);
+}
+
 const FONT_OPTIONS = [
   { id: 'zen', labelZh: '圓體', labelEn: 'Rounded', family: '"Zen Maru Gothic", "Noto Sans TC", sans-serif' },
   { id: 'noto', labelZh: '黑體', labelEn: 'Sans', family: '"Noto Sans TC", sans-serif' },
@@ -74,7 +198,8 @@ export default function PostcardStudioModal({
   onNotify,
 }) {
   const [step, setStep] = useState('frame'); // 'frame' | 'decorate'
-  const [activePresetId, setActivePresetId] = useState('tree_vista');
+  const [activePresetId, setActivePresetId] = useState('scenic_village');
+  const [photoStyle, setPhotoStyle] = useState('diorama'); // 'diorama' | 'clean' | 'seurat'
   const [thumbs, setThumbs] = useState({});
   const [capturedImg, setCapturedImg] = useState(null); // HTMLImageElement
   const [caption, setCaption] = useState(() =>
@@ -222,7 +347,15 @@ export default function PostcardStudioModal({
       ctx.closePath();
       ctx.clip();
 
-      ctx.drawImage(capturedImg, pad, pad, photoW, photoH);
+      if (photoStyle === 'promist') {
+        applyProMist(ctx, capturedImg, pad, pad, photoW, photoH);
+      } else if (photoStyle === 'cyanotype') {
+        applyCyanotype(ctx, capturedImg, pad, pad, photoW, photoH);
+      } else if (photoStyle === 'film') {
+        applyPortraFilm(ctx, capturedImg, pad, pad, photoW, photoH);
+      } else {
+        applyTiltShiftDiorama(ctx, capturedImg, pad, pad, photoW, photoH);
+      }
 
       // Draw all hand-drawn pastel doodle strokes inside photo area
       const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
@@ -304,7 +437,7 @@ export default function PostcardStudioModal({
         ctx.restore();
       }
     },
-    [capturedImg, strokes, caption, activeFont, includeQr, qrImg]
+    [capturedImg, photoStyle, strokes, caption, activeFont, includeQr, qrImg]
   );
 
   useEffect(() => {
@@ -605,7 +738,7 @@ export default function PostcardStudioModal({
             </span>
             <div>
               <h2 className="text-sm sm:text-base font-black leading-tight">
-                {isEn ? 'Postcard Studio' : '霧臺軟陶明信片工坊'}
+                {isEn ? 'ArciVilla Postcard Studio' : 'ArciVilla · 陶境明信片工坊'}
               </h2>
               <p className="hidden sm:block text-[11px] opacity-70">
                 {isEn
@@ -651,6 +784,29 @@ export default function PostcardStudioModal({
 
           {/* Right Controls Column */}
           <div className="flex flex-col gap-3">
+            {/* Render Style Switcher */}
+            <div className={`p-3 rounded-2xl border ${isDark ? 'bg-slate-800/55 border-slate-700/60' : 'bg-stone-50/90 border-stone-200/80'}`}>
+              <span className="block text-xs font-black mb-1.5">
+                {isEn ? 'Postcard Style' : '明信片質感'}
+              </span>
+              <div className="grid grid-cols-2 gap-1">
+                {PHOTO_STYLES.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setPhotoStyle(st.id)}
+                    className={`py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                      photoStyle === st.id
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                        : pillBtn
+                    }`}
+                  >
+                    {isEn ? st.en : st.zh}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Caption & SIL OFL Font */}
             <div className={`p-3 rounded-2xl border ${isDark ? 'bg-slate-800/55 border-slate-700/60' : 'bg-stone-50/90 border-stone-200/80'}`}>
               <div className="flex items-center justify-between mb-1.5">

@@ -22,6 +22,7 @@ import {
   collectRoofGroups,
   isCatWalkableTile,
   findWalkablePath,
+  buildSeamlessExpandedGrid,
   CLAY_MODEL_KEYS,
 } from './havenEngine';
 
@@ -323,43 +324,46 @@ export function computePostcardPresets(grid) {
 
   return [
     {
-      id: 'tree_vista',
-      cameraType: 'perspective',
-      zh: '樹下望村',
-      en: 'Under Tree',
-      pos: treeCamPos,
-      lookAt: vistaTarget,
-      fov: 48,
+      id: 'scenic_village',
+      cameraType: 'ortho',
+      zh: '村景全覽',
+      en: 'Village Vista',
+      panX: (houseCenter.x + farmCenter.x) * 0.25,
+      panZ: (houseCenter.z + farmCenter.z) * 0.25,
+      zoom: 1.24,
+      azimuth: Math.PI * 0.25,
       suggestedTime: null,
     },
     {
-      id: 'bridge_eye',
-      cameraType: 'perspective',
-      zh: '溪橋漫步',
-      en: 'Bridge View',
-      pos: bridgeCamPos,
-      lookAt: bridgeTarget,
-      fov: 46,
+      id: 'bridge_swing',
+      cameraType: 'ortho',
+      zh: '溪橋鞦韆',
+      en: 'Bridge & Swing',
+      panX: Math.max(-5, Math.min(5, bridgeCenter.x * 0.58 + swingCenter.x * 0.42)),
+      panZ: Math.max(-5, Math.min(5, bridgeCenter.z * 0.58 + swingCenter.z * 0.42)),
+      zoom: 1.62,
+      azimuth: Math.PI * 0.25 - Math.PI * 0.5,
       suggestedTime: null,
     },
     {
-      id: 'hearth_eye',
-      cameraType: 'perspective',
+      id: 'hearth_dusk',
+      cameraType: 'ortho',
       zh: '暮色火塘',
-      en: 'Fireside',
-      pos: hearthCamPos,
-      lookAt: hearthTarget,
-      fov: 44,
+      en: 'Fireside Dusk',
+      panX: Math.max(-5, Math.min(5, hearthCenter.x)),
+      panZ: Math.max(-5, Math.min(5, hearthCenter.z)),
+      zoom: 1.72,
+      azimuth: Math.PI * 0.25,
       suggestedTime: 'evening',
     },
     {
-      id: 'island',
+      id: 'house_garden',
       cameraType: 'ortho',
-      zh: '全島全景',
-      en: 'Full Island',
-      panX: 0,
-      panZ: 0,
-      zoom: 1.0,
+      zh: '石屋農園',
+      en: 'House & Farm',
+      panX: Math.max(-5, Math.min(5, houseCenter.x * 0.52 + farmCenter.x * 0.48)),
+      panZ: Math.max(-5, Math.min(5, houseCenter.z * 0.52 + farmCenter.z * 0.48)),
+      zoom: 1.48,
       azimuth: Math.PI * 0.25,
       suggestedTime: null,
     },
@@ -683,11 +687,15 @@ export class WutaiClayDioramaController {
     this.initSharedAssets();
     this.loadBlenderClayModels();
 
-    // Dynamic world root, dedicated creatures root & pick mesh
+    // Dynamic world root, dedicated creatures root, scenic outer vista ring & pick mesh
+    this.vistaEnabled = Boolean(opts.vistaEnabled);
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
     this.creaturesGroup = new THREE.Group();
     this.scene.add(this.creaturesGroup);
+    this.vistaGroup = new THREE.Group();
+    this.vistaGroup.visible = this.vistaEnabled;
+    this.scene.add(this.vistaGroup);
     this.pickMesh = null;
 
     // Hover cursor ring (rounded clay indicator floating gently over hovered tile)
@@ -980,6 +988,16 @@ export class WutaiClayDioramaController {
       : 1.0;
 
     this.scene.background = this.getBackdropTexture(preset.id);
+    // Linear distance fog starts AFTER the camera's focus target (radius 26),
+    // keeping the village 100% vibrant & sharp while outer hills melt softly into mist!
+    const fogHex = preset.backdrop[1];
+    if (this.vistaEnabled) {
+      this.scene.fog = new THREE.Fog(fogHex, 30, 56);
+      if (this.tableShadow) this.tableShadow.visible = false;
+    } else {
+      this.scene.fog = null;
+      if (this.tableShadow) this.tableShadow.visible = true;
+    }
     this.renderer.toneMappingExposure = preset.exposure * (preset.isNight ? fullMoonFactor : 1);
 
     this.hemiLight.color.set(preset.hemiSky);
@@ -1307,46 +1325,261 @@ export class WutaiClayDioramaController {
    * Rebuild the entire handmade clay island cleanly from (grid, farmlandSet).
    * Runs in < 12ms even on tablets thanks to InstancedMesh batching!
    */
+  setVistaEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (this.vistaEnabled === next) return;
+    this.vistaEnabled = next;
+    this.vistaGroup.visible = false; // no longer needed as a separate mismatched skirt!
+    if (this.lastGrid && this.lastFarmlandSet) {
+      this.rebuildWorld(this.lastGrid, this.lastFarmlandSet);
+    } else {
+      this.setTimeOfDay(this.timeOfDay);
+    }
+  }
+
+  /**
+   * Build the non-editable Surrounding Vista Ring (rolling clay countryside hills,
+   * extended turquoise streams at border water tiles, and soft scattered distant trees)
+   * so View & Postcard modes look like a living landscape instead of a floating block!
+   */
+  buildSurroundingVista(grid, corners) {
+    this.clearGroup(this.vistaGroup);
+    const size = grid.length;
+    const half = size * 0.5;
+    const span = 54;
+    const segs = 68;
+
+    const seasonPalettes = {
+      spring: { light: '#9CCB6E', mid: '#86B65C', deep: '#6F9C4C' },
+      summer: { light: '#90C45A', mid: '#76AA4A', deep: '#5C8C3A' },
+      autumn: { light: '#C2B66A', mid: '#A79953', deep: '#8C7D42' },
+      winter: { light: '#9DB690', mid: '#87A17F', deep: '#6F886C' },
+    };
+    const sp = seasonPalettes[this.season] || seasonPalettes.spring;
+    const cLight = new THREE.Color(sp.light);
+    const cMid = new THREE.Color(sp.mid);
+    const cDeep = new THREE.Color(sp.deep);
+    const cRiver = new THREE.Color('#47B4C4');
+    const cBank = new THREE.Color('#A8805B');
+    const tmp = new THREE.Color();
+
+    // Detect stream exit directions along the 4 outer edges of the editable grid
+    const waterExits = [];
+    for (let x = 0; x < size; x++) {
+      if (isWaterTile(grid[0][x])) waterExits.push({ x: x + 0.5 - half, z: -half, dx: 0, dz: -1 });
+      if (isWaterTile(grid[size - 1][x])) waterExits.push({ x: x + 0.5 - half, z: half, dx: 0, dz: 1 });
+    }
+    for (let y = 0; y < size; y++) {
+      if (isWaterTile(grid[y][0])) waterExits.push({ x: -half, z: y + 0.5 - half, dx: -1, dz: 0 });
+      if (isWaterTile(grid[y][size - 1])) waterExits.push({ x: half, z: y + 0.5 - half, dx: 1, dz: 0 });
+    }
+
+    const geo = new THREE.PlaneGeometry(span, span, segs, segs);
+    geo.rotateX(-Math.PI * 0.5);
+    const pos = geo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+
+    const sampleEdgeHeight = (wx, wz) => {
+      const gx = Math.max(0, Math.min(size, wx + half));
+      const gy = Math.max(0, Math.min(size, wz + half));
+      return sampleCornerHeight(corners, gx, gy, size, false) * ELEV_STEP;
+    };
+
+    const distToWaterExit = (wx, wz) => {
+      let best = Infinity;
+      for (const ex of waterExits) {
+        const vx = wx - ex.x;
+        const vz = wz - ex.z;
+        const along = vx * ex.dx + vz * ex.dz;
+        if (along < -0.5) continue;
+        // Gentle meandering S-curve as river extends out into the misty valley
+        const perp = vx * -ex.dz + vz * ex.dx + Math.sin(along * 0.35) * 0.9;
+        const d = Math.abs(perp);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i);
+      const wz = pos.getZ(i);
+      const ax = Math.abs(wx);
+      const az = Math.abs(wz);
+      const dxEdge = Math.max(0, ax - (half - 0.08));
+      const dzEdge = Math.max(0, az - (half - 0.08));
+      const outDist = Math.hypot(dxEdge, dzEdge);
+
+      if (ax < half - 0.14 && az < half - 0.14) {
+        // Tuck cleanly below editable island core (zero z-fighting!)
+        pos.setY(i, -1.55);
+        tmp.copy(cDeep);
+      } else {
+        const edgeH = sampleEdgeHeight(wx, wz);
+        const blend = Math.min(1, outDist / 3.2);
+        const smoothB = blend * blend * (3 - 2 * blend);
+
+        // Soft rolling clay hills clearly ABOVE water level except along river ribbons!
+        const rolling =
+          0.18 +
+          Math.sin(wx * 0.16 + 0.6) * Math.cos(wz * 0.15 - 0.4) * 0.85 +
+          Math.sin(wx * 0.09 - wz * 0.11) * 1.15 +
+          Math.min(2.4, outDist * 0.075);
+
+        const waterD = distToWaterExit(wx, wz);
+        const inRiver = waterD < 1.05;
+        const nearRiver = waterD < 1.85;
+
+        let h = edgeH * (1 - smoothB) + Math.max(0.06, rolling * 0.65) * smoothB;
+        if (inRiver) {
+          h = Math.min(h, -0.38 - (1.05 - waterD) * 0.14);
+        }
+        // Subtle tuck under editable island edge to eliminate z-fighting
+        if (outDist < 0.22) h -= 0.04;
+        pos.setY(i, h);
+
+        if (inRiver) {
+          tmp.copy(cRiver);
+        } else if (nearRiver && h < 0.14) {
+          tmp.copy(cBank).lerp(cMid, (waterD - 1.05) / 0.8);
+        } else {
+          const mottle = 0.5 + 0.5 * Math.sin(wx * 0.24 + Math.cos(wz * 0.21) * 1.2);
+          tmp.copy(cMid).lerp(mottle > 0.5 ? cLight : cDeep, Math.abs(mottle - 0.5) * 1.1);
+        }
+      }
+
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    geo.computeVertexNormals();
+
+    const vistaMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.89,
+      metalness: 0.01,
+      bumpMap: this.clayBump,
+      bumpScale: 0.012,
+    });
+    const vistaMesh = new THREE.Mesh(geo, vistaMat);
+    vistaMesh.receiveShadow = true;
+    this.vistaGroup.add(vistaMesh);
+
+    // Glossy translucent extended water plane tucked gently below meadows so only river ribbons show water!
+    if (waterExits.length > 0) {
+      const wPlaneGeo = new THREE.PlaneGeometry(span, span, 1, 1);
+      wPlaneGeo.rotateX(-Math.PI * 0.5);
+      const wPlane = new THREE.Mesh(wPlaneGeo, this.mats.resinWater);
+      wPlane.position.y = -0.30;
+      this.vistaGroup.add(wPlane);
+    }
+
+    // Scattered soft distant clay trees (single InstancedMesh canopy + trunk = 2 draw calls!)
+    const treeCoords = [];
+    for (let i = 0; i < 64; i++) {
+      const ang = (i / 64) * Math.PI * 2 + hash(i, 1, 901) * 0.25;
+      const dist = half + 2.6 + hash(i, 2, 902) * 14.5;
+      const tx = Math.cos(ang) * dist;
+      const tz = Math.sin(ang) * dist;
+      // Avoid river exits & front camera approach band so view stays unobstructed
+      if (distToWaterExit(tx, tz) < 2.2) continue;
+      const sc = 0.72 + hash(i, 3, 903) * 0.75;
+      const edgeH = sampleEdgeHeight(tx, tz);
+      const outD = Math.hypot(Math.max(0, Math.abs(tx) - half), Math.max(0, Math.abs(tz) - half));
+      const b = Math.min(1, outD / 3.2);
+      const rolling =
+        Math.sin(tx * 0.18 + 0.6) * Math.cos(tz * 0.16 - 0.4) * 1.15 +
+        Math.sin(tx * 0.09 - tz * 0.11) * 1.45 +
+        Math.min(2.2, outD * 0.06);
+      const ty = edgeH * (1 - b) + Math.max(0.06, rolling * 0.65) * b;
+      if (ty < -0.10) continue; // Never place trees inside the river!
+      treeCoords.push({ x: tx, y: ty, z: tz, sc, isPink: i % 9 === 0 });
+    }
+
+    if (treeCoords.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.65, 6);
+      const crownGeo = new THREE.IcosahedronGeometry(0.46, 1);
+      const tInst = new THREE.InstancedMesh(trunkGeo, this.mats.woodDark, treeCoords.length);
+      const cInst = new THREE.InstancedMesh(crownGeo, this.mats.slateWhiteBase, treeCoords.length);
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      treeCoords.forEach((tr, idx) => {
+        m.compose(new THREE.Vector3(tr.x, tr.y + 0.28 * tr.sc, tr.z), q, new THREE.Vector3(tr.sc, tr.sc, tr.sc));
+        tInst.setMatrixAt(idx, m);
+        m.compose(new THREE.Vector3(tr.x, tr.y + 0.86 * tr.sc, tr.z), q, new THREE.Vector3(tr.sc, tr.sc * 0.92, tr.sc));
+        cInst.setMatrixAt(idx, m);
+        cInst.setColorAt(
+          idx,
+          new THREE.Color(tr.isPink ? '#F0B6C6' : idx % 2 === 0 ? sp.mid : sp.deep)
+        );
+      });
+      tInst.instanceMatrix.needsUpdate = true;
+      cInst.instanceMatrix.needsUpdate = true;
+      if (cInst.instanceColor) cInst.instanceColor.needsUpdate = true;
+      this.vistaGroup.add(tInst, cInst);
+    }
+
+    this.vistaGroup.visible = this.vistaEnabled;
+  }
+
   rebuildWorld(grid, farmlandSet) {
-    this.size = grid.length;
-    this.frustumSize = Math.max(10.8, this.size * 1.02);
-    this.resize();
+    const baseSize = grid.length;
     this.lastGrid = grid;
     this.lastFarmlandSet = farmlandSet;
+
+    // Lock camera frustum to the player's REAL editable island size so Build <-> View never jumps!
+    this.frustumSize = Math.max(10.8, baseSize * 1.02);
+    this.resize();
+
+    // In View & Postcard modes, expand into a SINGLE UNIFIED seamless valley grid (ZERO seam!)
+    const pad = this.vistaEnabled ? 9 : 0;
+    const activeGrid = this.vistaEnabled ? buildSeamlessExpandedGrid(grid, pad) : grid;
+    const activeFarm = new Set();
+    if (farmlandSet) {
+      for (const k of farmlandSet) {
+        const [fx, fy] = k.split(',').map(Number);
+        activeFarm.add(`${fx + pad},${fy + pad}`);
+      }
+    }
+
+    this.size = activeGrid.length;
     this.clearGroup(this.worldGroup);
+    this.clearGroup(this.vistaGroup);
     this.animatedSway = [];
     this.animatedSmoke = [];
     this.waterMesh = null;
     this.roofEntries = [];
     this.nightLights = [];
     this.glowHalos = [];
+    this.lipInst = null;
 
-    const corners = buildSmoothCornerHeights(grid);
+    const corners = buildSmoothCornerHeights(activeGrid);
     this.lastCorners = corners;
 
-    // 1. Smooth subdivided handmade clay terrain surface + bedrock soil/slate island base
-    this.buildSmoothTerrainAndBase(grid, corners, farmlandSet);
+    // 1. Unified seamless terrain surface (bedrock slab shown ONLY in Build mode!)
+    this.buildSmoothTerrainAndBase(activeGrid, corners, activeFarm);
 
-    // 2. Translucent glossy turquoise epoxy-resin stream, pebbles & front waterfall spill
-    this.buildResinStreamAndWaterfall(grid, corners);
+    // 2. Unified glossy turquoise epoxy-resin stream & pebbles (continuous across whole valley!)
+    this.buildResinStreamAndWaterfall(activeGrid, corners);
 
     // 3. Context-aware auto details (stone terrace steps, empty meadow sprouts)
-    this.buildContextDetails(grid, corners, farmlandSet);
+    this.buildContextDetails(activeGrid, corners, activeFarm);
 
-    // 4. Batched Instanced Slate Floors & Individually Jiggled Rounded Slate Walls + Auto Posts/Beams
-    this.buildSlateFloorsAndWalls(grid);
+    // 4. Batched Instanced Slate Floors & Rounded Slate Walls + Auto Posts/Beams
+    this.buildSlateFloorsAndWalls(activeGrid);
 
     // 5. Auto-connecting Chunky Rounded Wooden Fences
-    this.buildWoodenFences(grid);
+    this.buildWoodenFences(activeGrid);
 
-    // 6. Plump Polymer-Clay Crops & Scenic Wutai Flora/Props
-    this.buildCropsAndProps(grid);
+    // 6. Plump Polymer-Clay Crops & Scenic Wutai Flora/Props (including outer valley trees!)
+    this.buildCropsAndProps(activeGrid);
 
-    // 7. One-Click Whole-Building Clay-Tiled Gable Roofs (with smooth floating golden lift!)
-    this.buildWholeBuildingRoofs(grid);
+    // 7. One-Click Whole-Building Clay-Tiled Gable Roofs
+    this.buildWholeBuildingRoofs(activeGrid);
 
-    // 8. Living ecological handmade clay creatures (configurable counts!)
-    this.rebuildCreatures(grid, corners);
+    // 8. Living ecological creatures roaming across the ENTIRE unified valley!
+    this.rebuildCreatures(activeGrid, corners);
 
     // Apply current time-of-day & roof-lift states immediately
     this.setTimeOfDay(this.timeOfDay);
@@ -1380,7 +1613,7 @@ export class WutaiClayDioramaController {
    */
   buildSmoothTerrainAndBase(grid, corners, farmlandSet) {
     const size = grid.length;
-    const sub = 4; // 56×56 smooth clay subdivisions across 14×14 grid!
+    const sub = this.vistaEnabled ? 2 : 4; // Fast silky mesh for unified 28×28 / 32×32 valley!
     const segs = size * sub;
     const half = size * 0.5;
 
@@ -1492,6 +1725,11 @@ export class WutaiClayDioramaController {
     this.worldGroup.add(terrainMesh);
     this.pickMesh = terrainMesh;
 
+    // In seamless View / Postcard mode, skip the outer soil rim, grass lip & bedrock slab completely!
+    if (this.vistaEnabled) {
+      return;
+    }
+
     // ── Continuous Sculpted Warm-Brown Clay Soil Rim Skirt along all 4 outer island edges ──
     // Connects every perimeter terrain vertex smoothly down to y = -0.74 (never pokes through grass or stream!)
     const rimBottomY = -0.74;
@@ -1579,6 +1817,8 @@ export class WutaiClayDioramaController {
       }
       lipInst.instanceMatrix.needsUpdate = true;
       if (lipInst.instanceColor) lipInst.instanceColor.needsUpdate = true;
+      lipInst.visible = !this.vistaEnabled;
+      this.lipInst = lipInst;
       this.worldGroup.add(lipInst);
     }
 
@@ -1746,7 +1986,7 @@ export class WutaiClayDioramaController {
 
         // Glossy Epoxy-Resin Curved Waterfall Spill wherever stream reaches an outer edge!
         const checkSpill = (isEdge, ox, oz, rotY) => {
-          if (!isEdge) return;
+          if (this.vistaEnabled || !isEdge) return;
           const fallH = 1.24;
           const fallGeo = createClayRoundedBox(0.96, fallH, 0.22, 0.09, 2);
           const fall = new THREE.Mesh(fallGeo, this.mats.resinWaterfall);
@@ -3486,6 +3726,7 @@ export class WutaiClayDioramaController {
     cancelAnimationFrame(this.rafId);
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.creaturesGroup);
+    this.clearGroup(this.vistaGroup);
     Object.values(this.geos).forEach((g) => g.dispose());
     Object.values(this.mats).forEach((m) => m.dispose());
     if (this.clayBump) this.clayBump.dispose();
