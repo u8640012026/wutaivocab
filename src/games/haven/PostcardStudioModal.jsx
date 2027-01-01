@@ -74,11 +74,11 @@ export default function PostcardStudioModal({
   onNotify,
 }) {
   const [step, setStep] = useState('frame'); // 'frame' | 'decorate'
-  const [activePresetId, setActivePresetId] = useState('island');
+  const [activePresetId, setActivePresetId] = useState('tree_vista');
   const [thumbs, setThumbs] = useState({});
   const [capturedImg, setCapturedImg] = useState(null); // HTMLImageElement
   const [caption, setCaption] = useState(() =>
-    isEn ? 'Greetings from Wutai Clay Haven' : '來自霧臺軟陶小鎮的問候'
+    isEn ? 'Greetings from ArciVilla' : '來自陶境 ArciVilla 的問候'
   );
   const [fontId, setFontId] = useState('zen');
   const [includeQr, setIncludeQr] = useState(false);
@@ -116,6 +116,10 @@ export default function PostcardStudioModal({
         }
       }
       setThumbs(nextThumbs);
+      // Immediately enter the scenic human-eye "Under the Tree" perspective shot!
+      if (presets[0]) {
+        eng.applyCameraPreset(presets[0], true);
+      }
     });
 
     return () => {
@@ -266,7 +270,7 @@ export default function PostcardStudioModal({
       ctx.fillStyle = '#8B7968';
       ctx.font = `500 18px ${activeFont.family}`;
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
-      ctx.fillText(`WUTAI CLAY HAVEN  ·  ${todayStr}`, pad + 8, footerY + 94);
+      ctx.fillText(`ARCIVILLA · 陶境  ·  ${todayStr}`, pad + 8, footerY + 94);
 
       if (includeQr && qrImg) {
         const qrSize = 112;
@@ -294,9 +298,9 @@ export default function PostcardStudioModal({
         ctx.fillStyle = 'rgba(180, 114, 78, 0.72)';
         ctx.font = `700 13px ${activeFont.family}`;
         ctx.textAlign = 'center';
-        ctx.fillText('WUTAI', sx, sy - 6);
+        ctx.fillText('ARCIVILLA', sx, sy - 6);
         ctx.font = `500 11px ${activeFont.family}`;
-        ctx.fillText('CLAY HAVEN', sx, sy + 12);
+        ctx.fillText('陶境', sx, sy + 12);
         ctx.restore();
       }
     },

@@ -188,15 +188,18 @@ export function sanitizeEcologyCounts(raw) {
 
 /**
  * Auto-compute 4 smart postcard compositions from the current village grid:
- *  1. Full Island Panorama
- *  2. Slate House Front Close-up
- *  3. Stream Bridge & Farm Corner
- *  4. Fireside Dusk Close-up (hearth / lantern / courtyard)
+ *  1. Under the Tree Vista (human-eye PerspectiveCamera across stream/bridge toward house & farm!)
+ *  2. Stream Bridge Walk (human-eye PerspectiveCamera beside bridge/stream looking along water)
+ *  3. Fireside Dusk Eye-Level (intimate low PerspectiveCamera beside hearth & warm glowing house)
+ *  4. Full Island Panorama (classic OrthographicCamera diorama overview)
+ *
+ * Works naturally on ANY village — even an empty meadow returns serene eye-level grass vistas!
  */
 export function computePostcardPresets(grid) {
   const size = grid ? grid.length : GRID_SIZE;
-  const toWorld = (gx, gy) => ({
+  const toWorld = (gx, gy, h = 0) => ({
     x: (gx - size * 0.5) * CELL_SIZE,
+    y: h * ELEV_STEP,
     z: (gy - size * 0.5) * CELL_SIZE,
   });
 
@@ -204,16 +207,21 @@ export function computePostcardPresets(grid) {
     if (!pts.length) return fallback;
     let sx = 0;
     let sy = 0;
+    let sh = 0;
     for (const p of pts) {
       sx += p.x + 0.5;
       sy += p.y + 0.5;
+      sh += p.h ?? 0;
     }
-    return toWorld(sx / pts.length, sy / pts.length);
+    return toWorld(sx / pts.length, sy / pts.length, sh / pts.length);
   };
 
   const housePts = [];
-  const doorPts = [];
-  const streamFarmPts = [];
+  const farmPts = [];
+  const bridgePts = [];
+  const waterPts = [];
+  const treePts = [];
+  const swingPts = [];
   const hearthPts = [];
   const lanternPts = [];
 
@@ -221,39 +229,132 @@ export function computePostcardPresets(grid) {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const c = grid[y][x];
-        if (c.wall || c.roofId) housePts.push({ x, y });
-        if (c.wall === 'door') doorPts.push({ x, y });
-        if (c.bridge || c.crop || c.fence) streamFarmPts.push({ x, y });
-        if (c.prop === 'hearth') hearthPts.push({ x, y });
-        if (c.prop === 'lantern' || c.prop === 'swing') lanternPts.push({ x, y });
+        const pt = { x, y, h: c.h };
+        if (c.wall || c.roofId) housePts.push(pt);
+        if (c.crop || c.fence) farmPts.push(pt);
+        if (c.bridge) bridgePts.push(pt);
+        if (isWaterTile(c)) waterPts.push(pt);
+        if (c.prop === 'cherry_tree' || c.prop === 'mountain_tree') treePts.push(pt);
+        if (c.prop === 'swing') swingPts.push(pt);
+        if (c.prop === 'hearth') hearthPts.push(pt);
+        if (c.prop === 'lantern') lanternPts.push(pt);
       }
     }
   }
 
-  const houseCenter = avgPoint(housePts, toWorld(3.5, 3.0));
-  // Pick camera azimuth facing the door if possible
-  let houseAzimuth = Math.PI * 0.25;
-  if (doorPts.length > 0 && housePts.length > 0) {
-    const d0 = toWorld(doorPts[0].x + 0.5, doorPts[0].y + 0.5);
-    const dx = d0.x - houseCenter.x;
-    const dz = d0.z - houseCenter.z;
-    if (Math.hypot(dx, dz) > 0.2) {
-      const ang = Math.atan2(dx, dz);
-      // Snap to nearest nice 90-degree isometric quadrant (45/135/225/315 deg)
-      const step = Math.round((ang - Math.PI * 0.25) / (Math.PI * 0.5));
-      houseAzimuth = Math.PI * 0.25 + step * (Math.PI * 0.5);
+  const houseCenter = avgPoint(housePts, toWorld(size * 0.25, size * 0.25, 0));
+  const farmCenter = avgPoint(farmPts, toWorld(size * 0.42, size * 0.62, 0));
+  const bridgeCenter = avgPoint(
+    bridgePts.length ? bridgePts : waterPts,
+    toWorld(size * 0.62, size * 0.45, -0.3)
+  );
+  const swingCenter = avgPoint(swingPts, bridgeCenter);
+
+  // Target for "Under the Tree" vista: weighted midpoint so house sits left/back and farm in center
+  const vistaTarget = {
+    x: houseCenter.x * 0.52 + farmCenter.x * 0.48,
+    y: Math.max(0.25, (houseCenter.y + farmCenter.y) * 0.5 + 0.55),
+    z: houseCenter.z * 0.52 + farmCenter.z * 0.48,
+  };
+
+  // Pick a tree on the far/east side (maximizing distance from house across the stream!)
+  let bestTree = null;
+  let bestScore = -Infinity;
+  for (const t of treePts) {
+    const tw = toWorld(t.x + 0.5, t.y + 0.5, t.h);
+    const distHouse = Math.hypot(tw.x - houseCenter.x, tw.z - houseCenter.z);
+    // Prefer trees roughly across the bridge from the house
+    const distBridge = Math.hypot(tw.x - bridgeCenter.x, tw.z - bridgeCenter.z);
+    const score = distHouse * 1.1 - Math.abs(distBridge - 2.6) * 0.6;
+    if (score > bestScore) {
+      bestScore = score;
+      bestTree = tw;
     }
   }
+  const treeOrigin = bestTree || toWorld(size * 0.85, size * 0.72, 0);
+  // Step slightly inward/lower toward swing & bridge so tree leaves softly frame the foreground edge
+  const toTarget = new THREE.Vector2(vistaTarget.x - treeOrigin.x, vistaTarget.z - treeOrigin.z);
+  const distToTarget = Math.max(0.1, toTarget.length());
+  toTarget.divideScalar(distToTarget);
+  const sideVec = new THREE.Vector2(-toTarget.y, toTarget.x);
+  const treeCamPos = {
+    x: treeOrigin.x - toTarget.x * 0.35 + sideVec.x * 0.55,
+    y: Math.max(1.25, treeOrigin.y + 1.38),
+    z: treeOrigin.z - toTarget.y * 0.35 + sideVec.y * 0.55,
+  };
 
-  const streamCenter = avgPoint(streamFarmPts, toWorld(7.5, 7.5));
+  // Bridge eye-level shot: stand on bank near bridge/stream looking across to courtyard & house
+  const bridgeDirX = houseCenter.x - bridgeCenter.x;
+  const bridgeDirZ = houseCenter.z - bridgeCenter.z;
+  const bridgeLen = Math.max(0.5, Math.hypot(bridgeDirX, bridgeDirZ));
+  const bxN = bridgeDirX / bridgeLen;
+  const bzN = bridgeDirZ / bridgeLen;
+  const bridgeCamPos = {
+    x: bridgeCenter.x - bxN * 3.1 - bzN * 2.2,
+    y: Math.max(1.12, bridgeCenter.y + 1.35),
+    z: bridgeCenter.z - bzN * 3.1 + bxN * 2.2,
+  };
+  const bridgeTarget = {
+    x: bridgeCenter.x * 0.45 + houseCenter.x * 0.35 + swingCenter.x * 0.2,
+    y: Math.max(0.32, houseCenter.y * 0.5 + 0.55),
+    z: bridgeCenter.z * 0.45 + houseCenter.z * 0.35 + swingCenter.z * 0.2,
+  };
+
+  // Fireside dusk intimate human-eye shot
   const hearthCenter = avgPoint(
     hearthPts.length ? hearthPts : lanternPts.length ? lanternPts : housePts,
-    toWorld(6.0, 5.0)
+    toWorld(size * 0.45, size * 0.38, 0.2)
   );
+  const hDx = hearthCenter.x - houseCenter.x;
+  const hDz = hearthCenter.z - houseCenter.z;
+  const hLen = Math.max(0.4, Math.hypot(hDx, hDz));
+  const hxN = hDx / hLen;
+  const hzN = hDz / hLen;
+  const hearthCamPos = {
+    x: hearthCenter.x + hxN * 2.7 - hzN * 1.9,
+    y: Math.max(1.05, hearthCenter.y + 1.18),
+    z: hearthCenter.z + hzN * 2.7 + hxN * 1.9,
+  };
+  const hearthTarget = {
+    x: hearthCenter.x * 0.65 + houseCenter.x * 0.35,
+    y: Math.max(0.45, hearthCenter.y + 0.58),
+    z: hearthCenter.z * 0.65 + houseCenter.z * 0.35,
+  };
 
   return [
     {
+      id: 'tree_vista',
+      cameraType: 'perspective',
+      zh: '樹下望村',
+      en: 'Under Tree',
+      pos: treeCamPos,
+      lookAt: vistaTarget,
+      fov: 48,
+      suggestedTime: null,
+    },
+    {
+      id: 'bridge_eye',
+      cameraType: 'perspective',
+      zh: '溪橋漫步',
+      en: 'Bridge View',
+      pos: bridgeCamPos,
+      lookAt: bridgeTarget,
+      fov: 46,
+      suggestedTime: null,
+    },
+    {
+      id: 'hearth_eye',
+      cameraType: 'perspective',
+      zh: '暮色火塘',
+      en: 'Fireside',
+      pos: hearthCamPos,
+      lookAt: hearthTarget,
+      fov: 44,
+      suggestedTime: 'evening',
+    },
+    {
       id: 'island',
+      cameraType: 'ortho',
       zh: '全島全景',
       en: 'Full Island',
       panX: 0,
@@ -261,36 +362,6 @@ export function computePostcardPresets(grid) {
       zoom: 1.0,
       azimuth: Math.PI * 0.25,
       suggestedTime: null,
-    },
-    {
-      id: 'house',
-      zh: '石板屋特寫',
-      en: 'Slate House',
-      panX: Math.max(-5.5, Math.min(5.5, houseCenter.x)),
-      panZ: Math.max(-5.5, Math.min(5.5, houseCenter.z)),
-      zoom: 1.68,
-      azimuth: houseAzimuth,
-      suggestedTime: null,
-    },
-    {
-      id: 'stream_farm',
-      zh: '溪橋農地',
-      en: 'Stream & Farm',
-      panX: Math.max(-5.5, Math.min(5.5, streamCenter.x)),
-      panZ: Math.max(-5.5, Math.min(5.5, streamCenter.z)),
-      zoom: 1.56,
-      azimuth: Math.PI * 0.25,
-      suggestedTime: null,
-    },
-    {
-      id: 'hearth',
-      zh: '暮色火塘',
-      en: 'Fireside Glow',
-      panX: Math.max(-5.5, Math.min(5.5, hearthCenter.x)),
-      panZ: Math.max(-5.5, Math.min(5.5, hearthCenter.z)),
-      zoom: 1.76,
-      azimuth: Math.PI * 0.25,
-      suggestedTime: 'evening',
     },
   ];
 }
@@ -550,6 +621,12 @@ export class WutaiClayDioramaController {
 
     this.frustumSize = 14.2;
     this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 120);
+    // Dedicated human-eye PerspectiveCamera for immersive scenic postcard photography!
+    this.perspCamera = new THREE.PerspectiveCamera(46, 1.5, 0.1, 160);
+    this.cameraMode = 'ortho'; // 'ortho' | 'perspective'
+    this.perspTarget = new THREE.Vector3(0, 0.5, 0);
+    this.perspPos = new THREE.Vector3(6, 1.5, 6);
+    this.perspFov = 46;
 
     // ── Lighting (Warm Tabletop Studio Softbox + Warm Rim Light) ──
     this.hemiLight = new THREE.HemisphereLight('#FFFDF5', '#B7C49C', 1.0);
@@ -973,8 +1050,13 @@ export class WutaiClayDioramaController {
     }
   }
 
+  getActiveCamera() {
+    return this.cameraMode === 'perspective' ? this.perspCamera : this.camera;
+  }
+
   getCameraState() {
     return {
+      cameraMode: this.cameraMode,
       rotationStep: this.rotationStep,
       targetAzimuth: this.targetAzimuth,
       currentAzimuth: this.currentAzimuth,
@@ -982,11 +1064,15 @@ export class WutaiClayDioramaController {
       currentZoom: this.currentZoom,
       targetPan: this.targetPan.clone(),
       currentPan: this.currentPan.clone(),
+      perspPos: this.perspPos.clone(),
+      perspTarget: this.perspTarget.clone(),
+      perspFov: this.perspFov,
     };
   }
 
   restoreCameraState(st) {
     if (!st) return;
+    this.cameraMode = st.cameraMode || 'ortho';
     this.rotationStep = st.rotationStep;
     this.targetAzimuth = st.targetAzimuth;
     this.currentAzimuth = st.currentAzimuth;
@@ -994,11 +1080,27 @@ export class WutaiClayDioramaController {
     this.currentZoom = st.currentZoom;
     this.targetPan.copy(st.targetPan);
     this.currentPan.copy(st.currentPan);
+    if (st.perspPos) this.perspPos.copy(st.perspPos);
+    if (st.perspTarget) this.perspTarget.copy(st.perspTarget);
+    if (typeof st.perspFov === 'number') this.perspFov = st.perspFov;
     this.updateCameraTransform();
   }
 
   applyCameraPreset(preset, instant = false) {
     if (!preset) return;
+    if (preset.cameraType === 'perspective' && preset.pos && preset.lookAt) {
+      this.cameraMode = 'perspective';
+      this.perspPos.set(preset.pos.x, preset.pos.y, preset.pos.z);
+      this.perspTarget.set(preset.lookAt.x, preset.lookAt.y, preset.lookAt.z);
+      this.perspFov = preset.fov || 46;
+      this.perspCamera.fov = this.perspFov;
+      this.perspCamera.position.copy(this.perspPos);
+      this.perspCamera.lookAt(this.perspTarget);
+      this.perspCamera.updateProjectionMatrix();
+      return;
+    }
+
+    this.cameraMode = 'ortho';
     this.targetPan.set(preset.panX || 0, 0, preset.panZ || 0);
     this.targetZoom = Math.max(0.58, Math.min(2.15, preset.zoom || 1.0));
     if (typeof preset.azimuth === 'number') {
@@ -1016,7 +1118,7 @@ export class WutaiClayDioramaController {
   captureCanvasImage(targetW = 1280, targetH = 854) {
     const prevCursorVis = this.cursorGroup.visible;
     this.cursorGroup.visible = false;
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.getActiveCamera());
     this.cursorGroup.visible = prevCursorVis;
 
     const src = this.renderer.domElement;
@@ -1054,7 +1156,7 @@ export class WutaiClayDioramaController {
       this.setTimeOfDay(savedTime);
     }
     this.restoreCameraState(savedCam);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.getActiveCamera());
     return dataUrl;
   }
 
@@ -1063,15 +1165,44 @@ export class WutaiClayDioramaController {
   }
 
   rotate90(dir = 1) {
+    if (this.cameraMode === 'perspective') {
+      // Smoothly orbit human-eye camera 35 degrees around the scenic target
+      const offset = this.perspPos.clone().sub(this.perspTarget);
+      const angle = dir * (Math.PI / 5);
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+      this.perspPos.copy(this.perspTarget).add(offset);
+      this.perspCamera.position.copy(this.perspPos);
+      this.perspCamera.lookAt(this.perspTarget);
+      return;
+    }
     this.rotationStep += dir;
     this.targetAzimuth = Math.PI * 0.25 + this.rotationStep * (Math.PI * 0.5);
   }
 
   zoomBy(factor) {
+    if (this.cameraMode === 'perspective') {
+      // Lens zoom in human-eye mode (28° telephoto .. 68° wide)
+      this.perspFov = Math.max(28, Math.min(68, this.perspFov / factor));
+      this.perspCamera.fov = this.perspFov;
+      this.perspCamera.updateProjectionMatrix();
+      return;
+    }
     this.targetZoom = Math.max(0.58, Math.min(2.15, this.targetZoom * factor));
   }
 
   panByScreenDelta(dxPx, dyPx) {
+    if (this.cameraMode === 'perspective') {
+      // Smooth eye-level orbit & gentle vertical eye tilt around the target
+      const offset = this.perspPos.clone().sub(this.perspTarget);
+      const yaw = -dxPx * 0.0055;
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      const nextY = Math.max(0.55, Math.min(5.5, offset.y + dyPx * 0.012));
+      offset.y = nextY;
+      this.perspPos.copy(this.perspTarget).add(offset);
+      this.perspCamera.position.copy(this.perspPos);
+      this.perspCamera.lookAt(this.perspTarget);
+      return;
+    }
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const aspect = rect.width / rect.height;
@@ -1123,6 +1254,10 @@ export class WutaiClayDioramaController {
     this.camera.bottom = -halfH;
     this.camera.zoom = this.currentZoom;
     this.camera.updateProjectionMatrix();
+    if (this.perspCamera) {
+      this.perspCamera.aspect = aspect;
+      this.perspCamera.updateProjectionMatrix();
+    }
   }
 
   updateCameraTransform() {
@@ -1138,6 +1273,12 @@ export class WutaiClayDioramaController {
     this.camera.lookAt(this.currentPan.x, this.currentPan.y + 0.1, this.currentPan.z);
     this.camera.zoom = this.currentZoom;
     this.camera.updateProjectionMatrix();
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    if (this.perspCamera) {
+      this.perspCamera.aspect = w / h;
+      this.perspCamera.updateProjectionMatrix();
+    }
   }
 
   /**
@@ -3336,7 +3477,7 @@ export class WutaiClayDioramaController {
         }
       }
 
-      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.getActiveCamera());
     };
     this.rafId = requestAnimationFrame(animate);
   }

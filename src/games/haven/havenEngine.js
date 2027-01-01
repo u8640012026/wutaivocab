@@ -127,7 +127,7 @@ export function createStarterWorld(size = GRID_SIZE) {
       }
     }
     const guestStream = [
-      [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [7, 4], [7, 5], [7, 6], [7, 7], [7, 8], [7, 9],
+      [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [6, 5], [7, 6], [7, 7], [7, 8], [7, 9],
     ];
     for (const [sx, sy] of guestStream) {
       if (inBounds(sx, sy, size)) grid[sy][sx].h = -1;
@@ -182,12 +182,17 @@ export function createDemoVillage(size = GRID_SIZE) {
   const grid = createStarterWorld(size);
 
   if (size <= 10) {
-    // Cozy 10×10 guest demo villa (4×3 house, small farm, stream bridge, swing & cherry tree)
+    // Rich cozy 10×10 guest demo villa (4×3 house, farm, 2-tile bridge, spaced swing & full Rukai details!)
     for (let y = 1; y <= 3; y++) {
       for (let x = 1; x <= 4; x++) {
         grid[y][x].h = 1;
         grid[y][x].floor = true;
       }
+    }
+    // Front courtyard slate apron
+    for (let x = 1; x <= 4; x++) {
+      grid[4][x].h = 1;
+      if (x >= 2 && x <= 3) grid[4][x].floor = true;
     }
     for (let x = 1; x <= 4; x++) {
       grid[1][x].wall = 'wall';
@@ -203,7 +208,7 @@ export function createDemoVillage(size = GRID_SIZE) {
     const r = applyRoofAt(grid, 2, 2);
     const ng = r.ok ? r.grid : grid;
 
-    // Small 3×3 fenced farm
+    // Small 4×4 fenced farm planted with all 3 signature crops
     for (let x = 1; x <= 4; x++) {
       ng[5][x].fence = true;
       ng[8][x].fence = true;
@@ -217,17 +222,23 @@ export function createDemoVillage(size = GRID_SIZE) {
     ng[6][3].crop = 'millet';
     ng[7][3].crop = 'taro';
 
-    // Bridge, path, hearth & trees
+    // Arched wooden bridge cleanly spanning the 1-tile stream at [6,4] (connects flush to west & east banks!)
     ng[4][6].bridge = true;
+    // Stepping-stone path linking courtyard -> bridge -> east bank (with breathing room before swing!)
     ng[4][4].path = true;
     ng[4][5].path = true;
     ng[4][7].path = true;
-    ng[4][8].prop = 'swing';
-    ng[2][5].prop = 'hearth';
-    ng[4][1].prop = 'lantern';
-    ng[1][8].prop = 'cherry_tree';
+    ng[4][8].path = true;
+
+    // Curated Rukai details with generous lawn breathing room (cozy & balanced, never overcrowded!)
+    ng[2][8].prop = 'swing';       // Open grass space away from bridge exit
+    ng[6][9].prop = 'slate_table'; // Cozy east-bank tea corner
+    ng[2][5].prop = 'hearth';      // Warm fireside next to slate house
+    ng[4][1].prop = 'lantern';     // Front porch lantern
+    ng[1][8].prop = 'cherry_tree'; // Back-right sakura framing for eye-level postcard!
     ng[7][8].prop = 'mountain_tree';
     ng[8][6].prop = 'lily';
+    ng[9][3].prop = 'fern_rock';
     return ng;
   }
 
