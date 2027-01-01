@@ -6,8 +6,11 @@ import {
   fetchCommunitySettings,
   fetchPublicCommunityBoard,
   fetchPrivateBoardMessages,
-  postCommunityMessage
+  postCommunityMessage,
+  teacherFetchCommunityBoard,
+  teacherReplyCommunityMessage
 } from '../services/supabase';
+import { isSuperuserSession, getTeacherRpcToken } from '../services/teacherAuthService';
 import { soundEngine } from '../services/audio';
 import {
   MessageSquareText,
@@ -50,6 +53,10 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'error' | 'ok', text: string }
 
+  const isAdminStudentId = String(currentStudent?.student_id || '') === '980000';
+  const teacherRpcToken = getTeacherRpcToken();
+  const canManagePrivateBoard = Boolean(isSuperuserSession() && teacherRpcToken);
+
   const isRegularStudent = Boolean(isLoggedIn && currentStudent && !isGuestStudent(currentStudent));
   const authorId = isRegularStudent
     ? String(currentStudent.student_id || currentStudent.id || '')
@@ -62,11 +69,15 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
   const loadBoard = useCallback(async (tab = activeTab) => {
     setIsLoading(true);
     try {
+      const token = getTeacherRpcToken();
+      const useAdminPrivate = tab === 'private' && Boolean(isSuperuserSession() && token);
       const [settings, rows] = await Promise.all([
         fetchCommunitySettings(),
-        tab === 'private'
-          ? fetchPrivateBoardMessages(authorId)
-          : fetchPublicCommunityBoard(30)
+        useAdminPrivate
+          ? teacherFetchCommunityBoard('private', 100, token)
+          : tab === 'private'
+            ? fetchPrivateBoardMessages(authorId)
+            : fetchPublicCommunityBoard(30)
       ]);
       setAllowGuestPost(settings.allowGuestPost);
       setItems(rows);
@@ -123,30 +134,45 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
   };
 
   const handleReplySubmit = async (parentId) => {
-    if (isSubmitting || !canPost) return;
     const trimmed = replyDraft.trim();
-    if (!trimmed) return;
+    if (isSubmitting || !trimmed) return;
+    const useAdminReply = activeTab === 'private' && canManagePrivateBoard;
+    if (!useAdminReply && !canPost) return;
 
     setIsSubmitting(true);
     setFeedback(null);
     try {
-      const res = await postCommunityMessage({
-        parentId,
-        visibility: activeTab,
-        authorId,
-        authorName,
-        authorRole,
-        content: trimmed
-      });
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: res.error });
-        return;
+      if (useAdminReply) {
+        await teacherReplyCommunityMessage(
+          parentId,
+          trimmed,
+          lang === 'zh-TW' ? '管理者' : 'Admin',
+          getTeacherRpcToken()
+        );
+      } else {
+        const res = await postCommunityMessage({
+          parentId,
+          visibility: activeTab,
+          authorId,
+          authorName,
+          authorRole,
+          content: trimmed
+        });
+        if (!res.ok) {
+          setFeedback({ type: 'error', text: res.error });
+          return;
+        }
       }
       soundEngine.click();
       setReplyDraft('');
       setReplyingToId(null);
       setFeedback({ type: 'ok', text: t.communitySentOk });
       await loadBoard(activeTab);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || (lang === 'zh-TW' ? '回覆失敗，請稍後再試' : 'Reply failed.')
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -239,11 +265,23 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
             </button>
           </div>
           <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center">
-            {activeTab === 'public' ? t.communityPublicHint : t.communityPrivateHint}
+            {activeTab === 'public'
+              ? t.communityPublicHint
+              : canManagePrivateBoard
+                ? (lang === 'zh-TW' ? '管理者收件匣模式：顯示所有給管理者的私訊，可直接回覆' : 'Admin inbox: showing all private messages.')
+                : t.communityPrivateHint}
           </p>
+          {activeTab === 'private' && isAdminStudentId && !canManagePrivateBoard && (
+            <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center">
+              {lang === 'zh-TW'
+                ? '已登入 980000 管理者帳號；請先完成「教師工作台」後台驗證，才能安全讀取所有人的私訊。'
+                : 'Signed in as 980000. Complete Teacher Hub password verification to view all private messages.'}
+            </div>
+          )}
         </div>
 
-        {/* 留言輸入區 */}
+        {/* 留言輸入區（管理者檢視私訊收件匣時隱藏輸入框，留給閱讀與逐則回覆） */}
+        {!(activeTab === 'private' && canManagePrivateBoard) && (
         <form
           onSubmit={handleSubmit}
           className="px-3 sm:px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-2"
@@ -307,6 +345,22 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
             </div>
           )}
         </form>
+        )}
+
+        {activeTab === 'private' && canManagePrivateBoard && feedback && (
+          <div className="px-3 sm:px-4 pt-2.5 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
+            <div
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                feedback.type === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+              }`}
+            >
+              {feedback.type === 'error' ? <AlertCircle className="w-3.5 h-3.5 shrink-0" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+              <span>{feedback.text}</span>
+            </div>
+          </div>
+        )}
 
         {/* 留言列表區 */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/40">
@@ -316,7 +370,11 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
             </div>
           ) : items.length === 0 ? (
             <div className="py-10 text-center text-xs sm:text-sm font-bold text-slate-400 dark:text-slate-500">
-              {activeTab === 'public' ? t.communityEmptyPublic : t.communityEmptyPrivate}
+              {activeTab === 'public'
+                ? t.communityEmptyPublic
+                : canManagePrivateBoard
+                  ? (lang === 'zh-TW' ? '目前還沒有任何給管理者的話' : 'No private messages yet.')
+                  : t.communityEmptyPrivate}
             </div>
           ) : (
             items.map((item) => (
@@ -372,8 +430,8 @@ export const CommunityBoardModal = ({ isOpen, onClose }) => {
                   </div>
                 )}
 
-                {/* 公開留言單層回覆按鈕 */}
-                {activeTab === 'public' && canPost && (
+                {/* 公開留言回覆 或 管理者直接回覆私訊 */}
+                {((activeTab === 'public' && canPost) || (activeTab === 'private' && canManagePrivateBoard)) && (
                   <div>
                     {replyingToId === item.id ? (
                       <div className="flex items-center gap-1.5 pt-1">
