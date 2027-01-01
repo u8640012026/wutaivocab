@@ -19,7 +19,7 @@ import {
   Compass, Music, VolumeX, MessageSquare, Sun, Moon, Box, Plane, X
 } from 'lucide-react';
 
-export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
+export const WutaiTownGame = ({ onBack, onSwitchTo3D, onOpenHaven }) => {
   const { lang } = useI18n();
   const { isDark, toggleTheme, isAuto } = useTheme();
   const { effectiveSeason } = useTownSeason();
@@ -208,11 +208,25 @@ export const WutaiTownGame = ({ onBack, onSwitchTo3D }) => {
                     onSwitchTo3D();
                   }}
                   className="px-2 py-1 rounded-xl bg-emerald-500/30 hover:bg-emerald-500/50 border border-emerald-300/50 text-emerald-200 text-[11px] font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
-                  title={lang === 'zh-TW' ? '搶先體驗 3D 沉浸版霧臺小鎮' : 'Explore 3D Wutai Town'}
+                  title={lang === 'zh-TW' ? '進入 3D 霧臺小鎮' : 'Enter 3D Wutai Town'}
                 >
                   <Box className="w-3.5 h-3.5" />
-                  <span>{lang === 'zh-TW' ? '3D 試玩' : '3D'}</span>
+                  <span>{lang === 'zh-TW' ? '3D 小鎮' : '3D'}</span>
                 </button>
+                {onOpenHaven && (
+                  <button
+                    onClick={() => {
+                      stopSpeech();
+                      soundEngine.stopSceneBgm();
+                      onOpenHaven();
+                    }}
+                    className="px-2 py-1 rounded-xl bg-amber-500/30 hover:bg-amber-500/50 border border-amber-300/50 text-amber-100 text-[11px] font-black flex items-center gap-1 shadow cursor-pointer active:scale-95 transition-all"
+                    title={lang === 'zh-TW' ? '前往 ArciVilla · 陶境' : 'Visit ArciVilla'}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{lang === 'zh-TW' ? '陶境' : 'ArciVilla'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     soundEngine.click();

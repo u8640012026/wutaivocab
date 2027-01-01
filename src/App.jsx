@@ -130,9 +130,12 @@ export function App() {
     isLoading: isStudentLoading,
     isModalOpen,
     openModal,
+    coins,
+    spendCoins,
     dailyAdventureState,
     startDailyAdventureSession
   } = useStudent();
+  const [arcivillaPassTick, setArcivillaPassTick] = useState(0);
   const [hideGlobalHeader, setHideGlobalHeader] = useState(false);
 
   const [isDailyAdvModalOpen, setIsDailyAdvModalOpen] = useState(false);
@@ -857,17 +860,50 @@ export function App() {
             />
           )}
 
-          {currentView === 'haven-lab' && (
-            <Suspense
-              fallback={
-                <div className="h-[100dvh] w-full flex items-center justify-center bg-[#EEF4E6] dark:bg-[#0F1826] text-stone-700 dark:text-slate-200 font-bold">
-                  Loading Wutai Haven Lab...
-                </div>
+          {currentView === 'haven-lab' && (() => {
+            const sid = currentStudent?.student_id || '';
+            const isGuest = !isLoggedIn || !sid || sid === 'guest' || sid === '999999';
+            const isTeacher = /^9800\d{2}$/.test(sid);
+            const passKey = `arcivilla_pass_until_${sid}`;
+            let passUntil = 0;
+            if (!isGuest && !isTeacher) {
+              try {
+                passUntil = Number(localStorage.getItem(passKey) || 0);
+              } catch {
+                passUntil = 0;
               }
-            >
-              <WutaiHavenLab onBack={() => handleNavigate('portal')} />
-            </Suspense>
-          )}
+            }
+            const passLocked = !isGuest && !isTeacher && arcivillaPassTick >= 0 && Date.now() >= passUntil;
+            return (
+              <Suspense
+                fallback={
+                  <div className="h-[100dvh] w-full flex items-center justify-center bg-[#EFECE0] text-stone-700 font-bold">
+                    Loading ArciVilla...
+                  </div>
+                }
+              >
+                <WutaiHavenLab
+                  onBack={() => handleNavigate('portal')}
+                  islandSize={isGuest ? 10 : 14}
+                  isGuestMode={isGuest}
+                  passLocked={passLocked}
+                  coinBalance={typeof coins === 'number' ? coins : (currentStudent?.coins || 0)}
+                  passCost={20}
+                  onPurchasePass={async () => {
+                    const ok = await spendCoins(20);
+                    if (!ok) return false;
+                    try {
+                      localStorage.setItem(passKey, String(Date.now() + 24 * 60 * 60 * 1000));
+                    } catch {
+                      // ignore storage error
+                    }
+                    setArcivillaPassTick((t) => t + 1);
+                    return true;
+                  }}
+                />
+              </Suspense>
+            );
+          })()}
 
           {currentView === 'leaderboard' && (
             <LeaderboardView
@@ -1143,6 +1179,7 @@ export function App() {
           {currentView === 'town' && (
             <WutaiTownGame
               onBack={() => handleNavigate('portal')}
+              onOpenHaven={() => handleNavigate('haven-lab')}
               onSwitchTo3D={(sceneId) => {
                 setTown3dInitialScene(sceneId || 'wutai');
                 handleNavigate('town-3d');

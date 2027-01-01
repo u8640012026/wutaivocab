@@ -14,6 +14,7 @@
  */
 
 export const GRID_SIZE = 14;
+export const GUEST_GRID_SIZE = 10;
 export const MIN_HEIGHT = -1;
 export const MAX_HEIGHT = 1;
 
@@ -116,6 +117,24 @@ export function createStarterWorld(size = GRID_SIZE) {
     Array.from({ length: size }, () => createEmptyTile(0))
   );
 
+  if (size <= 10) {
+    // Cozy 10×10 guest island: gentle +1 northwest corner & narrow curved stream
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if ((x <= 3 && y <= 3) || (x <= 4 && y <= 1)) {
+          grid[y][x].h = 1;
+        }
+      }
+    }
+    const guestStream = [
+      [6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [7, 4], [7, 5], [7, 6], [7, 7], [7, 8], [7, 9],
+    ];
+    for (const [sx, sy] of guestStream) {
+      if (inBounds(sx, sy, size)) grid[sy][sx].h = -1;
+    }
+    return grid;
+  }
+
   // Gentle +1 mountain terrace on the back-left (north-west)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -161,6 +180,56 @@ export function createStarterWorld(size = GRID_SIZE) {
  */
 export function createDemoVillage(size = GRID_SIZE) {
   const grid = createStarterWorld(size);
+
+  if (size <= 10) {
+    // Cozy 10×10 guest demo villa (4×3 house, small farm, stream bridge, swing & cherry tree)
+    for (let y = 1; y <= 3; y++) {
+      for (let x = 1; x <= 4; x++) {
+        grid[y][x].h = 1;
+        grid[y][x].floor = true;
+      }
+    }
+    for (let x = 1; x <= 4; x++) {
+      grid[1][x].wall = 'wall';
+      grid[3][x].wall = 'wall';
+    }
+    for (let y = 1; y <= 3; y++) {
+      grid[y][1].wall = 'wall';
+      grid[y][4].wall = 'wall';
+    }
+    grid[3][2].wall = 'door';
+    grid[3][3].wall = 'window';
+    grid[2][4].wall = 'window';
+    const r = applyRoofAt(grid, 2, 2);
+    const ng = r.ok ? r.grid : grid;
+
+    // Small 3×3 fenced farm
+    for (let x = 1; x <= 4; x++) {
+      ng[5][x].fence = true;
+      ng[8][x].fence = true;
+    }
+    for (let y = 5; y <= 8; y++) {
+      ng[y][1].fence = true;
+      ng[y][4].fence = true;
+    }
+    ng[6][2].crop = 'taro';
+    ng[7][2].crop = 'quinoa';
+    ng[6][3].crop = 'millet';
+    ng[7][3].crop = 'taro';
+
+    // Bridge, path, hearth & trees
+    ng[4][6].bridge = true;
+    ng[4][4].path = true;
+    ng[4][5].path = true;
+    ng[4][7].path = true;
+    ng[4][8].prop = 'swing';
+    ng[2][5].prop = 'hearth';
+    ng[4][1].prop = 'lantern';
+    ng[1][8].prop = 'cherry_tree';
+    ng[7][8].prop = 'mountain_tree';
+    ng[8][6].prop = 'lily';
+    return ng;
+  }
 
   // Level a cozy 5×4 plateau on the +1 terrace for the Rukai slate house
   for (let y = 1; y <= 4; y++) {

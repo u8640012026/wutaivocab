@@ -494,6 +494,8 @@ export class WutaiClayDioramaController {
     this.size = GRID_SIZE;
     this.isDark = false;
     this.timeOfDay = 'day';
+    this.season = opts.season || 'spring';
+    this.moonPhase = typeof opts.moonPhase === 'number' ? opts.moonPhase : 0.5;
     this.ecologyCounts = sanitizeEcologyCounts(opts.ecologyCounts);
     this.roofLifted = false;
     this.roofLiftProgress = 0;
@@ -895,15 +897,20 @@ export class WutaiClayDioramaController {
     this.timeOfDay = preset.id;
     this.isDark = preset.isNight;
 
+    // Real-world moon phase gently brightens or deepens nights (0.5 = full moon)
+    const fullMoonFactor = preset.isNight
+      ? 0.88 + (1 - Math.abs(this.moonPhase - 0.5) * 2) * 0.22
+      : 1.0;
+
     this.scene.background = this.getBackdropTexture(preset.id);
-    this.renderer.toneMappingExposure = preset.exposure;
+    this.renderer.toneMappingExposure = preset.exposure * (preset.isNight ? fullMoonFactor : 1);
 
     this.hemiLight.color.set(preset.hemiSky);
     this.hemiLight.groundColor.set(preset.hemiGround);
-    this.hemiLight.intensity = preset.hemiIntensity;
+    this.hemiLight.intensity = preset.hemiIntensity * fullMoonFactor;
 
     this.keyLight.color.set(preset.keyColor);
-    this.keyLight.intensity = preset.keyIntensity;
+    this.keyLight.intensity = preset.keyIntensity * fullMoonFactor;
     this.keyLight.position.set(preset.keyPos[0], preset.keyPos[1], preset.keyPos[2]);
 
     this.fillLight.color.set(preset.fillColor);
@@ -941,6 +948,17 @@ export class WutaiClayDioramaController {
           : preset.haloScale;
       h.sprite.visible = mult > 0.02;
       h.sprite.material.opacity = h.baseOpacity * mult;
+    }
+  }
+
+  setSeasonAndMoon(season, moonPhase) {
+    const changed = season !== this.season;
+    if (season) this.season = season;
+    if (typeof moonPhase === 'number') this.moonPhase = moonPhase;
+    if (changed && this.lastGrid && this.lastFarmlandSet) {
+      this.rebuildWorld(this.lastGrid, this.lastFarmlandSet);
+    } else {
+      this.setTimeOfDay(this.timeOfDay);
     }
   }
 
@@ -1150,6 +1168,8 @@ export class WutaiClayDioramaController {
    */
   rebuildWorld(grid, farmlandSet) {
     this.size = grid.length;
+    this.frustumSize = Math.max(10.8, this.size * 1.02);
+    this.resize();
     this.lastGrid = grid;
     this.lastFarmlandSet = farmlandSet;
     this.clearGroup(this.worldGroup);
@@ -1229,9 +1249,16 @@ export class WutaiClayDioramaController {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    const cGrassLight = new THREE.Color('#97C46B');
-    const cGrassMid = new THREE.Color('#83B35B');
-    const cGrassDeep = new THREE.Color('#6F9E4C');
+    const seasonPalettes = {
+      spring: { light: '#9CCB6E', mid: '#86B65C', deep: '#709F4D' },
+      summer: { light: '#92C75C', mid: '#78AD4C', deep: '#5D8F3B' },
+      autumn: { light: '#C4B86B', mid: '#A99C54', deep: '#8E8044' },
+      winter: { light: '#9FB892', mid: '#8AA482', deep: '#718A6E' },
+    };
+    const sp = seasonPalettes[this.season] || seasonPalettes.spring;
+    const cGrassLight = new THREE.Color(sp.light);
+    const cGrassMid = new THREE.Color(sp.mid);
+    const cGrassDeep = new THREE.Color(sp.deep);
     const cSoilSlope = new THREE.Color('#AC7A50');
     const cFarmDark = new THREE.Color('#6D4A31');
     const cFarmRidge = new THREE.Color('#865D3F');
